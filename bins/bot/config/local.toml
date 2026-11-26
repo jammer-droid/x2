@@ -1,5 +1,0 @@
-[host]
-name = "bot"
-log_level = "info"
-
-[service]
