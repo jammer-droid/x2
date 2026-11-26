@@ -34,7 +34,7 @@ N1
 
 - `net.rs`: `PeerId { Tcp(SocketAddr), Udp(SocketAddr) }`, `Delivery { ReliableOrdered, ReliableUnordered, Unreliable }`, `Event`, `PeerSender`. `PeerSender::send(Delivery, Bytes)`는 `MAX_MESSAGE_LEN`을 넘으면 채널에 넣지 않고 에러를 돌려준다. 값은 UDP 한 메시지(1188B)다.
 - `net::tcp`: rnet `tcp.rs`, `frame.rs` 그대로. `Event`에 `PeerId::Tcp`를 쓰고, `Delivery`는 무시한다.
-- `net::udp`: rnet `udp::serve`와 `PeerTable`만. 받은 datagram을 그대로 `Message`로 넘긴다.
+- `net::udp`: rnet `udp::serve`와 `PeerTable`만. 받은 datagram을 그대로 `Message`로 넘긴다. shutdown 때 남은 peer마다 `Disconnected`를 보낸다(rnet에는 없던 것, ADR 0002).
 - `examples/chat.rs`: rnet `t5-chat`의 hub. `tcp::serve`와 `udp::serve`가 같은 `events` 채널로 보낸다. README의 hub가 아니라 net을 확인하는 서버라 `examples`에 둔다. 진짜 hub는 hub 작업에서 `src/bin/hub.rs`로 만든다.
 - 확인: `cargo run --example chat`으로 띄우고 rnet `t4-client`(TCP)와 `nc -u`(UDP)로 붙는다. 한쪽에서 보낸 메시지가 다른 쪽에 보이고, 끊으면 `left`가 찍힌다. `MAX_MESSAGE_LEN` 경계는 단위 테스트로 본다.
 
@@ -53,6 +53,6 @@ N2
 
 | 단계 | 상태 | 코드 | 확인한 것 |
 |---|---|---|---|
-| N1 | 대기 | | |
+| N1 | 완료 | `94188ed`, `bb8f34e`, `724d6db` | `cargo test` 27개 통과(`MAX_MESSAGE_LEN` 경계 포함). `cargo run --example chat`에 `t4-client`와 `nc -u`로 붙어 TCP↔UDP 메시지 전달, 끊을 때 `left` 확인. SIGINT 한 번에 두 serve가 종료되고 UDP peer도 `left`, TCP 클라이언트는 FIN(EOF) 수신. 접두어가 붙어 1188B를 넘는 브로드캐스트는 `TooLarge`로 로그. |
 | N2 | 대기 | | |
 | N3 | 대기 | | |
