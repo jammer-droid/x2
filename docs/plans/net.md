@@ -1,0 +1,55 @@
+# net 계층 이관 계획
+
+작성: 2026-11-26. rnet의 TCP/UDP 코드를 x2의 `net` 모듈로 옮기고, 그 위에서 hub가 도는 데까지. 결정 배경은 [ADR 0001](../adr/0001-udp-only-game-links.md), [ADR 0002](../adr/0002-net-common-interface.md).
+
+## 진행 방법
+
+- 상세 계획은 다음 한두 단계만 잡는다. 나머지는 앞 단계를 해 본 뒤에 구체화한다.
+- 한 단계는 실행해서 확인할 수 있는 상태로 끝난다.
+- rnet 코드는 그 단계에서 실행되는 것만 옮긴다.
+
+## 모양
+
+```text
+src/
+  lib.rs               pub mod net;
+  net.rs               PeerId, Delivery, Event, Tx, MAX_MESSAGE_LEN
+  net/tcp.rs           serve, FrameReader, FrameWriter        (rnet tcp.rs)
+  net/tcp/frame.rs     길이 접두 코덱                         (rnet frame.rs)
+  net/udp.rs           serve, Peer, PeerTable                 (rnet udp.rs)
+  net/udp/reliable.rs  PacketHeader, ack, ReliableSender ...  (N2에서 rnet udp.rs)
+  bin/hub.rs           브로드캐스트 hub + main
+```
+
+## 단계
+
+| 단계 | 만드는 것 | 확인 방법 |
+|---|---|---|
+| N1 | 공통 인터페이스(`net.rs`), `net::tcp` 이관, `net::udp`에 지금 모양의 `serve`와 `PeerTable`만 이관, TCP와 UDP를 함께 받아 브로드캐스트하는 hub | 아래 |
+| N2 | UDP 신뢰 계층을 `udp::serve`에 연결 | 아래 |
+| N3 | 분할·재조립 | N2 뒤에 정한다 |
+
+N1
+
+- `net.rs`: `PeerId { Tcp(SocketAddr), Udp(SocketAddr) }`, `Delivery { Reliable, Unreliable }`, `Event`, `Tx`. `Tx::send(Delivery, Bytes)`는 `MAX_MESSAGE_LEN`을 넘으면 채널에 넣지 않고 에러를 돌려준다. 값은 UDP 한 메시지(1188B)다.
+- `net::tcp`: rnet `tcp.rs`, `frame.rs` 그대로. `Event`에 `PeerId::Tcp`를 쓰고, `Delivery`는 무시한다.
+- `net::udp`: rnet `udp::serve`와 `PeerTable`만. 받은 datagram을 그대로 `Message`로 넘긴다.
+- `bin/hub.rs`: rnet `t5-chat`의 hub. `tcp::serve`와 `udp::serve`가 같은 `events` 채널로 보낸다.
+- 확인: hub를 띄우고 rnet `t4-client`(TCP)와 `nc -u`(UDP)로 붙는다. 한쪽에서 보낸 메시지가 다른 쪽에 보이고, 끊으면 `left`가 찍힌다. `MAX_MESSAGE_LEN` 경계는 단위 테스트로 본다.
+
+N2
+
+- `Peer`가 `RecvAckState`, `ReliableSender`, `OrderedRecvBuffer`를 갖는다. rnet `u6-ordered`의 송신 루프와 수신 루프를 peer 하나 안에서 양방향으로 합친다.
+- 패킷 안 메시지마다 종류(Reliable/Unreliable)를 표시한다. 지금 포맷은 모든 메시지가 신뢰 메시지라고 가정한다.
+- Unreliable 패킷도 ack를 받도록 같은 `seq` 공간에서 번호를 받는다. 지금은 `ReliableSender`가 `seq`를 소유한다.
+- tick마다 `poll_packets`로 재전송하고, 보낼 것이 없으면 `build_ack_only`를 보내 heartbeat를 겸한다. `MaxRetriesExceeded`는 `Disconnected`로 바꾼다.
+- 먼저 말을 거는 쪽(connect)이 필요하다. 지금 `udp::serve`는 받은 쪽만 peer로 만든다. 확인용 클라이언트가 같은 계층을 써야 해서 이 단계에 넣는다.
+- 확인: macOS dummynet(`dnctl`/`pfctl`)으로 손실을 주고, Reliable 송신 수와 수신 수가 같고 순서가 유지되는지 본다.
+
+## 진행 기록
+
+| 단계 | 상태 | 코드 | 확인한 것 |
+|---|---|---|---|
+| N1 | 대기 | | |
+| N2 | 대기 | | |
+| N3 | 대기 | | |
