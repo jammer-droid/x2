@@ -18,14 +18,15 @@ src/
   net/tcp/frame.rs     길이 접두 코덱                         (rnet frame.rs)
   net/udp.rs           serve, Peer, PeerTable                 (rnet udp.rs)
   net/udp/reliable.rs  PacketHeader, ack, ReliableSender ...  (N2에서 rnet udp.rs)
-  bin/hub.rs           브로드캐스트 hub + main
+examples/
+  chat.rs              확인용 브로드캐스트 서버 + main        (rnet t5-chat)
 ```
 
 ## 단계
 
 | 단계 | 만드는 것 | 확인 방법 |
 |---|---|---|
-| N1 | 공통 인터페이스(`net.rs`), `net::tcp` 이관, `net::udp`에 지금 모양의 `serve`와 `PeerTable`만 이관, TCP와 UDP를 함께 받아 브로드캐스트하는 hub | 아래 |
+| N1 | 공통 인터페이스(`net.rs`), `net::tcp` 이관, `net::udp`에 지금 모양의 `serve`와 `PeerTable`만 이관, TCP와 UDP를 함께 받아 브로드캐스트하는 확인용 서버 | 아래 |
 | N2 | UDP 신뢰 계층을 `udp::serve`에 연결 | 아래 |
 | N3 | 분할·재조립 | N2 뒤에 정한다 |
 
@@ -34,8 +35,8 @@ N1
 - `net.rs`: `PeerId { Tcp(SocketAddr), Udp(SocketAddr) }`, `Delivery { ReliableOrdered, ReliableUnordered, Unreliable }`, `Event`, `PeerSender`. `PeerSender::send(Delivery, Bytes)`는 `MAX_MESSAGE_LEN`을 넘으면 채널에 넣지 않고 에러를 돌려준다. 값은 UDP 한 메시지(1188B)다.
 - `net::tcp`: rnet `tcp.rs`, `frame.rs` 그대로. `Event`에 `PeerId::Tcp`를 쓰고, `Delivery`는 무시한다.
 - `net::udp`: rnet `udp::serve`와 `PeerTable`만. 받은 datagram을 그대로 `Message`로 넘긴다.
-- `bin/hub.rs`: rnet `t5-chat`의 hub. `tcp::serve`와 `udp::serve`가 같은 `events` 채널로 보낸다.
-- 확인: hub를 띄우고 rnet `t4-client`(TCP)와 `nc -u`(UDP)로 붙는다. 한쪽에서 보낸 메시지가 다른 쪽에 보이고, 끊으면 `left`가 찍힌다. `MAX_MESSAGE_LEN` 경계는 단위 테스트로 본다.
+- `examples/chat.rs`: rnet `t5-chat`의 hub. `tcp::serve`와 `udp::serve`가 같은 `events` 채널로 보낸다. README의 hub가 아니라 net을 확인하는 서버라 `examples`에 둔다. 진짜 hub는 hub 작업에서 `src/bin/hub.rs`로 만든다.
+- 확인: `cargo run --example chat`으로 띄우고 rnet `t4-client`(TCP)와 `nc -u`(UDP)로 붙는다. 한쪽에서 보낸 메시지가 다른 쪽에 보이고, 끊으면 `left`가 찍힌다. `MAX_MESSAGE_LEN` 경계는 단위 테스트로 본다.
 
 N2
 
@@ -45,6 +46,7 @@ N2
 - Unreliable 패킷도 ack를 받도록 같은 `seq` 공간에서 번호를 받는다. 지금은 `ReliableSender`가 `seq`를 소유한다.
 - tick마다 `poll_packets`로 재전송하고, 보낼 것이 없으면 `build_ack_only`를 보내 heartbeat를 겸한다. `MaxRetriesExceeded`는 `Disconnected`로 바꾼다.
 - 먼저 말을 거는 쪽(connect)이 필요하다. 지금 `udp::serve`는 받은 쪽만 peer로 만든다. 확인용 클라이언트가 같은 계층을 써야 해서 이 단계에 넣는다.
+- connect와 짝으로 disconnect 알림 패킷을 둔다. 지금 UDP의 `Disconnected`는 로컬 이벤트일 뿐이라 상대는 자기 timeout으로만 끊김을 안다(TCP는 소켓을 닫으면 FIN이 간다). shutdown 때 남은 peer에 보내고, 받은 쪽은 timeout을 기다리지 않고 `Disconnected`를 낸다. 손실 대비 재전송 횟수와 종료 대기 시간을 정한다. 알림은 앱이 아니라 `udp::serve` 안에서 보낸다. 앱이 `Disconnected`를 받을 때는 peer가 이미 테이블에서 빠져 송신이 버려진다.
 - 확인: macOS dummynet(`dnctl`/`pfctl`)으로 손실을 주고, ReliableOrdered는 송신 수와 수신 수가 같고 순서가 유지되는지, ReliableUnordered는 송신 수와 수신 수가 같고 중복이 없는지 본다.
 
 ## 진행 기록
