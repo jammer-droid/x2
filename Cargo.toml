@@ -1,0 +1,11 @@
+[package]
+name = "x2"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tokio = { version = "1.54.1", features = ["full"] }
+bytes = "1.12.2"
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["full", "test-util"] }
