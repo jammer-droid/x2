@@ -11,3 +11,7 @@ The five canonical triage roles, each label string equal to its name. See `docs/
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+### Workflow
+
+Code review, review reports, and PR bodies: read `docs/agents/workflow.md` before `/implement`, `/code-review`, or opening a PR.
