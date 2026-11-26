@@ -1,0 +1,5 @@
+[host]
+name = "server"
+log_level = "info"
+
+[service]
