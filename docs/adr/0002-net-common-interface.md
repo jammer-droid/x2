@@ -1,14 +1,14 @@
 # net은 공통 인터페이스 하나와 전송별 구현으로 나눈다
 
-앱(gw·hub·node)은 `Event`, `Tx::send(Delivery, Bytes)`, `PeerId`, `Delivery`만 보고, 소켓을 다루는 코드는 `net::tcp`와 `net::udp`에 따로 둔다. 두 소켓은 상대 관리(상대마다 소켓 vs 소켓 하나), 데이터 단위(스트림 vs datagram), 신뢰성이 달라서 소켓 수준에서 합치면 한쪽을 억지로 맞추게 된다. Mirror의 `Transport`와 같은 방식이다. 게임 경로에 TCP 상대는 아직 없지만([0001](0001-udp-only-game-links.md)), rnet에서 검증한 TCP 코드를 같은 경계 아래 둔다.
+앱(gw·hub·node)은 `Event`, `PeerSender::send(Delivery, Bytes)`, `PeerId`, `Delivery`만 보고, 소켓을 다루는 코드는 `net::tcp`와 `net::udp`에 따로 둔다. 두 소켓은 상대 관리(상대마다 소켓 vs 소켓 하나), 데이터 단위(스트림 vs datagram), 신뢰성이 달라서 소켓 수준에서 합치면 한쪽을 억지로 맞추게 된다. Mirror의 `Transport`와 같은 방식이다. 게임 경로에 TCP 상대는 아직 없지만([0001](0001-udp-only-game-links.md)), rnet에서 검증한 TCP 코드를 같은 경계 아래 둔다.
 
 ## Considered Options
 
 - I/O를 메시지 단위로 맞추고 신뢰 계층을 공용 단계로 얹기(Unity Transport): 신뢰 계층을 얹을 I/O가 UDP 하나뿐이라 단계 추상화가 지우는 코드가 없다.
-- `trait Transport`: 전송 종류가 TCP·UDP로 닫혀 있어 `Tx` 내부 enum으로 충분하다. 바깥에서 전송을 추가해야 할 때 다시 본다.
+- `trait Transport`: 전송 종류가 TCP·UDP로 닫혀 있어 `PeerSender` 내부 enum으로 충분하다. 바깥에서 전송을 추가해야 할 때 다시 본다.
 
 ## Consequences
 
-- 메시지 최대 크기는 `net`의 `MAX_MESSAGE_LEN` 하나로 `Tx::send`에서 검사한다. 전송마다 따로 검사하면 같은 `send`가 전송에 따라 소켓 task 안에서 조용히 실패한다.
+- 메시지 최대 크기는 `net`의 `MAX_MESSAGE_LEN` 하나로 `PeerSender::send`에서 검사한다. 전송마다 따로 검사하면 같은 `send`가 전송에 따라 소켓 task 안에서 조용히 실패한다.
 - peer마다 `Connected` 1번 → `Message` 0번 이상 → `Disconnected` 1번 순서를 두 `serve`가 모두 지킨다.
-- TCP는 `Delivery`를 무시한다. 늘 신뢰·순서 보장으로 보낸다.
+- TCP는 `Delivery`를 무시한다. 세 종류 모두 신뢰·순서 보장으로 보낸다. `ReliableOrdered`보다 약한 보장을 요청해도 더 강하게 보내는 것이라 계약을 어기지 않는다.
