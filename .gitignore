@@ -1,6 +1,6 @@
 /target
 
-# 편집기와 OS
+# editor, os
 .idea/
 .vscode/
 .DS_Store
