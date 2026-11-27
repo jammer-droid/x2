@@ -1,0 +1,366 @@
+use bytes::{Buf, BufMut, Bytes, BytesMut};
+
+use super::MAX_PACKET_SIZE;
+use crate::error::{Error, Result};
+use crate::net::Delivery;
+
+/*
+ * 데이터: [type=0: u8][seq: u16][ack: u16][ack_bits: u32]  // 9 bytes
+ *         [delivery: u8][msg_id: u16][len: u16][payload]   // 5 bytes + @, 반복
+ * 제어:   [type=1 connect | 2 accept | 3 disconnect: u8][conn_id: u32]  // 5 bytes
+ */
+
+const DATA: u8 = 0;
+const CONNECT: u8 = 1;
+const ACCEPT: u8 = 2;
+const DISCONNECT: u8 = 3;
+
+pub const PACKET_HEADER_LEN: usize = 9;
+pub const MSG_HEADER_LEN: usize = 5; // delivery: u8 + msg_id: u16 + len: u16
+const CONTROL_LEN: usize = 5;
+pub const MAX_BATCH_BYTES: usize = MAX_PACKET_SIZE - PACKET_HEADER_LEN;
+
+/*
+ * 미수신 상태 규약
+ * - 상대에게 패킷을 한 번도 받기 전에는
+ *      - ack = u16::MAX, ack_bits = 0 을 사용한다.
+ */
+#[derive(Debug, PartialEq, Eq)]
+pub struct PacketHeader {
+    pub seq: u16,
+    pub ack: u16,
+    pub ack_bits: u32,
+}
+
+impl PacketHeader {
+    pub fn new(seq: u16, ack: u16, ack_bits: u32) -> Self {
+        Self { seq, ack, ack_bits }
+    }
+}
+
+/// 연결을 맺고 끊는 패킷. conn_id는 connect를 보낸 쪽이 정하고, 같은 연결의 제어 패킷은 모두 같은 값을 싣는다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    Connect,
+    Accept,
+    Disconnect,
+}
+
+impl Control {
+    pub fn encode(self, conn_id: u32) -> Bytes {
+        let mut buf = BytesMut::with_capacity(CONTROL_LEN);
+        buf.put_u8(match self {
+            Control::Connect => CONNECT,
+            Control::Accept => ACCEPT,
+            Control::Disconnect => DISCONNECT,
+        });
+        buf.put_u32(conn_id);
+        buf.freeze()
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Packet {
+    Data(PacketHeader, Vec<Msg>),
+    Control(Control, u32),
+}
+
+impl Packet {
+    pub fn decode(mut buf: &[u8]) -> Result<Packet> {
+        if buf.is_empty() {
+            return Err(Error::Malformed("empty packet"));
+        }
+        let control = match buf.get_u8() {
+            DATA => {
+                if buf.len() < PACKET_HEADER_LEN - 1 {
+                    return Err(Error::Malformed("packet too short"));
+                }
+                let header = PacketHeader {
+                    seq: buf.get_u16(),
+                    ack: buf.get_u16(),
+                    ack_bits: buf.get_u32(),
+                };
+                return Ok(Packet::Data(header, Msg::decode_message(buf)?));
+            }
+            CONNECT => Control::Connect,
+            ACCEPT => Control::Accept,
+            DISCONNECT => Control::Disconnect,
+            _ => return Err(Error::Malformed("unknown packet type")),
+        };
+        if buf.len() != CONTROL_LEN - 1 {
+            return Err(Error::Malformed("bad control packet length"));
+        }
+        Ok(Packet::Control(control, buf.get_u32()))
+    }
+}
+
+fn encode_delivery(delivery: Delivery) -> u8 {
+    match delivery {
+        Delivery::ReliableOrdered => 0,
+        Delivery::ReliableUnordered => 1,
+        Delivery::Unreliable => 2,
+    }
+}
+
+fn decode_delivery(byte: u8) -> Result<Delivery> {
+    match byte {
+        0 => Ok(Delivery::ReliableOrdered),
+        1 => Ok(Delivery::ReliableUnordered),
+        2 => Ok(Delivery::Unreliable),
+        _ => Err(Error::Malformed("unknown delivery")),
+    }
+}
+
+// [delivery: u8][msg_id: u16][len: u16][payload]
+// Unreliable 메시지는 msg_id를 쓰지 않고 0으로 보낸다.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Msg {
+    pub delivery: Delivery,
+    pub msg_id: u16,
+    pub payload: Bytes,
+}
+
+impl Msg {
+    pub fn encode_packet(header: &PacketHeader, msgs: &[Msg], dst: &mut BytesMut) -> Result<()> {
+        let mut total_len: usize = PACKET_HEADER_LEN;
+
+        total_len += msgs
+            .iter()
+            .map(|msg| MSG_HEADER_LEN + msg.payload.len())
+            .sum::<usize>();
+
+        if total_len > MAX_PACKET_SIZE {
+            return Err(Error::TooLarge);
+        }
+
+        dst.reserve(total_len);
+
+        // assemble packet header
+        dst.put_u8(DATA);
+        dst.put_u16(header.seq);
+        dst.put_u16(header.ack);
+        dst.put_u32(header.ack_bits);
+
+        // assemble msgs
+        for msg in msgs {
+            dst.put_u8(encode_delivery(msg.delivery));
+            dst.put_u16(msg.msg_id);
+            dst.put_u16(msg.payload.len() as u16);
+            dst.extend_from_slice(&msg.payload);
+        }
+
+        Ok(())
+    }
+
+    /// buf: 9바이트 패킷 헤더를 제외한 나머지 메시지 전용 바이트
+    pub fn decode_message(mut buf: &[u8]) -> Result<Vec<Msg>> {
+        let mut msgs: Vec<Msg> = Vec::new();
+
+        while !buf.is_empty() {
+            // 미완성 헤더
+            if buf.len() < MSG_HEADER_LEN {
+                return Err(Error::Malformed("incomplete header"));
+            }
+            let delivery = decode_delivery(buf.get_u8())?;
+            let msg_id = buf.get_u16();
+            let msg_len = buf.get_u16() as usize;
+
+            if buf.len() < msg_len {
+                return Err(Error::Malformed("incomplete payload"));
+            }
+
+            let payload = Bytes::copy_from_slice(&buf[..msg_len]);
+            buf.advance(msg_len);
+            msgs.push(Msg {
+                delivery,
+                msg_id,
+                payload,
+            });
+        }
+
+        Ok(msgs)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::net::Delivery::{ReliableOrdered, ReliableUnordered, Unreliable};
+    use crate::net::MAX_MESSAGE_LEN;
+
+    fn msg(delivery: Delivery, msg_id: u16, payload: Bytes) -> Msg {
+        Msg {
+            delivery,
+            msg_id,
+            payload,
+        }
+    }
+
+    fn decode_packet(pkt: &[u8]) -> (PacketHeader, Vec<Msg>) {
+        match Packet::decode(pkt).unwrap() {
+            Packet::Data(header, msgs) => (header, msgs),
+            other => panic!("expected data packet, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn data_packet_decode_rejects_short_header() {
+        for short in [&[][..], &[DATA][..], &[0u8; PACKET_HEADER_LEN - 1][..]] {
+            let err = Packet::decode(short).unwrap_err();
+            assert!(matches!(err, Error::Malformed(_)));
+        }
+    }
+
+    #[test]
+    fn control_packet_round_trip() {
+        for control in [Control::Connect, Control::Accept, Control::Disconnect] {
+            let buf = control.encode(0xdead_beef);
+            assert_eq!(buf.len(), CONTROL_LEN);
+            assert_eq!(
+                Packet::decode(&buf).unwrap(),
+                Packet::Control(control, 0xdead_beef)
+            );
+        }
+    }
+
+    #[test]
+    fn packet_decode_rejects_unknown_type_and_bad_control_length() {
+        // 텍스트 datagram은 첫 바이트가 알 수 없는 type이 된다.
+        let err = Packet::decode(b"raw text").unwrap_err();
+        assert!(matches!(err, Error::Malformed(_)));
+
+        for bad in [&[CONNECT, 0, 0, 0][..], &[ACCEPT, 0, 0, 0, 0, 0][..]] {
+            let err = Packet::decode(bad).unwrap_err();
+            assert!(matches!(err, Error::Malformed(_)));
+        }
+    }
+
+    #[test]
+    fn encode_and_decode_ack_only_packet() {
+        let header = PacketHeader::new(125, 125, 8);
+        let mut buf = BytesMut::new();
+
+        Msg::encode_packet(&header, &[], &mut buf).unwrap();
+        assert_eq!(buf.len(), PACKET_HEADER_LEN);
+        assert_eq!(decode_packet(&buf), (header, vec![]));
+    }
+
+    #[test]
+    fn encode_and_decode_batched_messages_round_trip() {
+        let header = PacketHeader::new(0x0102, 0x0304, 0x0506_0708);
+        let msgs = vec![
+            msg(ReliableOrdered, 0x0001, Bytes::from_static(b"hello")),
+            msg(ReliableUnordered, 0x0002, Bytes::new()), // 빈 payload 메시지
+            msg(Unreliable, 0, Bytes::from_static(b"world!")),
+        ];
+        let mut buf = BytesMut::new();
+
+        Msg::encode_packet(&header, &msgs, &mut buf).unwrap();
+
+        #[rustfmt::skip]
+        let expected_wire: &[u8] = &[
+            // type=0, PacketHeader: seq=0x0102, ack=0x0304, ack_bits=0x05060708
+            0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+            // msg 1: ReliableOrdered, id=0x0001, len=5, "hello"
+            0x00, 0x00, 0x01, 0x00, 0x05, b'h', b'e', b'l', b'l', b'o',
+            // msg 2: ReliableUnordered, id=0x0002, len=0, ""
+            0x01, 0x00, 0x02, 0x00, 0x00,
+            // msg 3: Unreliable, id=0, len=6, "world!"
+            0x02, 0x00, 0x00, 0x00, 0x06, b'w', b'o', b'r', b'l', b'd', b'!',
+        ];
+        assert_eq!(&buf[..], expected_wire);
+
+        assert_eq!(decode_packet(&buf), (header, msgs));
+    }
+
+    #[test]
+    fn encode_packet_size_boundary_and_overflow() {
+        let header = PacketHeader::new(1, 0, 0);
+
+        // MAX_MESSAGE_LEN 메시지 하나가 패킷 한 개(1200B)를 꽉 채운다.
+        let max_msg = vec![msg(
+            ReliableOrdered,
+            10,
+            Bytes::from(vec![0xaa; MAX_MESSAGE_LEN]),
+        )];
+        let mut buf = BytesMut::new();
+        Msg::encode_packet(&header, &max_msg, &mut buf).unwrap();
+        assert_eq!(buf.len(), MAX_PACKET_SIZE);
+        assert_eq!(decode_packet(&buf), (PacketHeader::new(1, 0, 0), max_msg));
+
+        // 단일 메시지 최대 크기 + 1 -> InvalidInput, dst 미변경
+        let over_single = vec![msg(
+            ReliableOrdered,
+            11,
+            Bytes::from(vec![0xbb; MAX_MESSAGE_LEN + 1]),
+        )];
+        let mut untouched = BytesMut::new();
+        let err = Msg::encode_packet(&header, &over_single, &mut untouched).unwrap_err();
+        assert!(matches!(err, Error::TooLarge));
+        assert!(untouched.is_empty());
+
+        // 다중 메시지 합산이 정확히 MAX_PACKET_SIZE(9 + (5 + 590) + (5 + 591) = 1200)이면 성공
+        let exact_batch = vec![
+            msg(ReliableOrdered, 1, Bytes::from(vec![0x11; 590])),
+            msg(ReliableOrdered, 2, Bytes::from(vec![0x22; 591])),
+        ];
+        let mut exact_buf = BytesMut::new();
+        Msg::encode_packet(&header, &exact_batch, &mut exact_buf).unwrap();
+        assert_eq!(exact_buf.len(), MAX_PACKET_SIZE);
+
+        // 개별 메시지는 한도 이하이지만 합산이 MAX_PACKET_SIZE를 1바이트 초과하면 실패, dst 미변경
+        let over_batch = vec![
+            msg(ReliableOrdered, 1, Bytes::from(vec![0x11; 591])),
+            msg(ReliableOrdered, 2, Bytes::from(vec![0x22; 591])),
+        ];
+        let mut untouched_batch = BytesMut::from(&b"keep"[..]);
+        let err = Msg::encode_packet(&header, &over_batch, &mut untouched_batch).unwrap_err();
+        assert!(matches!(err, Error::TooLarge));
+        assert_eq!(&untouched_batch[..], b"keep");
+    }
+
+    #[test]
+    fn decode_message_rejects_truncated_header() {
+        // 남은 바이트가 1..MSG_HEADER_LEN인 경우
+        for len in 1..MSG_HEADER_LEN {
+            let buf = vec![0u8; len];
+            let err = Msg::decode_message(&buf).unwrap_err();
+            assert!(matches!(err, Error::Malformed(_)));
+        }
+
+        // 정상 메시지 뒤에 잘린 헤더가 붙은 경우
+        let trailing_truncated: &[u8] = &[
+            0x00, 0x00, 0x01, 0x00, 0x02, b'o', b'k', // 정상 메시지 1개
+            0x00, 0x00, 0x02, // 3바이트만 남은 잘린 헤더
+        ];
+        let err = Msg::decode_message(trailing_truncated).unwrap_err();
+        assert!(matches!(err, Error::Malformed(_)));
+    }
+
+    #[test]
+    fn decode_message_rejects_truncated_payload() {
+        // len = 5인데 payload가 0바이트 또는 3바이트만 남은 경우
+        let missing_all: &[u8] = &[0x00, 0x00, 0x01, 0x00, 0x05];
+        let err = Msg::decode_message(missing_all).unwrap_err();
+        assert!(matches!(err, Error::Malformed(_)));
+
+        let partial_payload: &[u8] = &[0x00, 0x00, 0x01, 0x00, 0x05, b'h', b'e', b'l'];
+        let err = Msg::decode_message(partial_payload).unwrap_err();
+        assert!(matches!(err, Error::Malformed(_)));
+
+        // 첫 메시지는 정상이지만 두 번째 메시지의 payload가 잘린 경우
+        let second_truncated: &[u8] = &[
+            0x00, 0x00, 0x01, 0x00, 0x02, b'h', b'i', // 정상 메시지
+            0x00, 0x00, 0x02, 0x00, 0x04, b'a', b'b', // 2바이트 부족
+        ];
+        let err = Msg::decode_message(second_truncated).unwrap_err();
+        assert!(matches!(err, Error::Malformed(_)));
+    }
+
+    #[test]
+    fn decode_message_rejects_unknown_delivery() {
+        let unknown: &[u8] = &[0x03, 0x00, 0x01, 0x00, 0x00];
+        let err = Msg::decode_message(unknown).unwrap_err();
+        assert!(matches!(err, Error::Malformed(_)));
+    }
+}
