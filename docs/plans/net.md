@@ -192,7 +192,7 @@ N3-6 메시지 protobuf
 | N2 | 완료 (손실 검증 미룸) | `1707bda`, `3eb57fa`, `2a8d45d`, `f05e0cb` | `cargo test` 72개 통과(패킷 코덱, ack, 재전송, 재시도 한도, 순서·중복 처리, connect/accept/disconnect, conn_id 재연결). `chat` + `chat_client` 두 개로 UDP 메시지 전달, stdin 종료 시 disconnect로 즉시 `left`, 서버 SIGINT 시 클라이언트 즉시 `disconnected`, 서버 없을 때 10초 뒤 `TimedOut`. `loss_check` 손실 없이 세 종류 1000/1000. 손실 아래 검증은 lossy sender 뒤로 미룸. |
 | N3-1 | 완료 | `3e7324e` | `cargo test` 73개 통과(기존 72개 + `util`의 `seq_gt`). `net`과 examples는 바뀌지 않음. 경고 없음. |
 | N3-2 | 완료 | `4c31eab`, `824fb7a`, `66b4da2` | `cargo test` 73개 통과(util 테스트 이동으로 72, TCP `Error` reason 테스트 추가로 73. UDP 테스트가 `Remote`·`Timeout`·`Replaced`·`Shutdown`·`RetriesExceeded`를 확인). `chat` + `chat_client` 두 개 + TCP `nc`: stdin 종료 `left reason=Remote`, 강제 종료한 클라이언트로 보내던 메시지가 있을 때 `RetriesExceeded`(그 전 `RUST_LOG=debug`에서 `retransmit` 20줄), 메시지가 없을 때 10초 뒤 `Timeout`, `nc`로 보낸 텍스트는 `read failed error=malformed: frame too large` 다음 `left reason=Error`, SIGINT에 서버 쪽 `Shutdown`과 클라이언트 쪽 `Remote`. `loss_check` 손실 없이 세 종류 1000/1000. `src`에 `println!`·`eprintln!`·`io::Result`·`SendError`·`MaxRetriesExceeded` 없음. stdin을 열어 둔 `chat_client`는 `disconnected`를 찍은 뒤에도 프로세스가 끝나지 않았다. tokio stdin의 blocking 읽기가 런타임 종료를 붙잡는 것으로 보이며, 이 단계에서 고치지 않았다. |
-| N3-3 | 대기 | | |
+| N3-3 | 완료 | `f088966` | `cargo test` 73개 통과, 테스트 이름 73개가 N3-2 끝과 같다(packet 9, ack 10, reliable 15, peer 5, udp 14). 경고 없음. 테스트 helper `msg`, `decode_packet`은 packet과 reliable 테스트에 하나씩 복사했다. `chat` + `chat_client` 두 개로 메시지 전달, stdin 종료 `Remote`, SIGINT에 서버 `Shutdown`·클라이언트 `Remote`. `loss_check` 손실 없이 세 종류 1000/1000. |
 | N3-4 | 대기 | | |
 | N3-5 | 대기 | | |
 | N3-6 | 대기 | | |
