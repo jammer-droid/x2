@@ -3,7 +3,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use tokio::net::{TcpListener, UdpSocket};
-use tokio::{io, sync::mpsc};
+use tokio::sync::mpsc;
+use x2::error::Result;
 use x2::net::{Delivery, Event, PeerId, PeerSender, tcp, udp};
 
 const IDLE: Duration = Duration::from_secs(10);
@@ -34,16 +35,16 @@ async fn chat(mut events: mpsc::UnboundedReceiver<Event>, _done: mpsc::Sender<()
                     }
                 }
             }
-            Event::Disconnected { peer } => {
+            Event::Disconnected { peer, reason } => {
                 peers.remove(&peer);
-                println!("[{peer:?}] left (total: {})", peers.len());
+                println!("[{peer:?}] left {reason:?} (total: {})", peers.len());
             }
         }
     }
 }
 
 #[tokio::main]
-async fn main() -> io::Result<()> {
+async fn main() -> Result<()> {
     // 프로토콜이 다르면 같은 포트 번호를 함께 쓸 수 있다.
     let listener = TcpListener::bind("127.0.0.1:8080").await?;
     let socket = UdpSocket::bind("127.0.0.1:8080").await?;

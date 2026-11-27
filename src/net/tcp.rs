@@ -1,12 +1,12 @@
-use std::io::ErrorKind;
 use std::net::SocketAddr;
 use std::time::Duration;
 
 mod frame;
 
-use crate::net::{Event, PeerId, PeerSender};
+use crate::error::{Error, Result};
+use crate::net::{DisconnectReason, Event, PeerId, PeerSender};
 use bytes::{Bytes, BytesMut};
-use tokio::io::{self, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
 
@@ -25,7 +25,7 @@ impl<R: AsyncRead + Unpin> FrameReader<R> {
         }
     }
 
-    pub async fn read_frame(&mut self) -> io::Result<Option<BytesMut>> {
+    pub async fn read_frame(&mut self) -> Result<Option<BytesMut>> {
         loop {
             if let Some(data) = frame::decode(&mut self.buf)? {
                 return Ok(Some(data));
@@ -33,13 +33,11 @@ impl<R: AsyncRead + Unpin> FrameReader<R> {
 
             let n = self.inner.read_buf(&mut self.buf).await?;
             if n == 0 {
+                // 끝나지 않은 frame은 형식 오류로 본다.
                 return if self.buf.is_empty() {
                     Ok(None)
                 } else {
-                    Err(io::Error::new(
-                        ErrorKind::UnexpectedEof,
-                        "connection closed mid-frame",
-                    ))
+                    Err(Error::Malformed("eof mid-frame"))
                 };
             }
         }
@@ -58,7 +56,7 @@ impl<W: AsyncWrite + Unpin> FrameWriter<W> {
             buf: BytesMut::with_capacity(INITIAL_BUFFER_CAPACITY),
         }
     }
-    pub async fn write_frame(&mut self, payload: &[u8]) -> io::Result<()> {
+    pub async fn write_frame(&mut self, payload: &[u8]) -> Result<()> {
         self.buf.clear();
 
         frame::encode(payload, &mut self.buf)?;
@@ -81,7 +79,7 @@ pub async fn serve<F: Future>(
     shutdown: F,
     idle: Duration,
     done: mpsc::Sender<()>,
-) -> io::Result<()> {
+) -> Result<()> {
     // async fn이 만든 future는 자기 안을 가리키는 참조를 품을 수 있어, Pin으로 만듬
     tokio::pin!(shutdown);
 
@@ -141,43 +139,45 @@ async fn connection(
     });
 
     let mut reader = FrameReader::new(read_half);
-    loop {
+    let reason = loop {
         tokio::select! {
             // select!에서 지면 read_frame이 만든 future를 drop한다.
             // read_frame은 버퍼를 FrameReader 필드에 두므로 cancel-safe하다.
             res = reader.read_frame() => {
                 match res {
                     Ok(Some(frame)) => {
+                        // 앱이 events를 닫았다. Disconnected도 받을 곳이 없다.
                         if let Err(e) = events.send(Event::Message { peer: PeerId::Tcp(addr), payload: frame.freeze() }) {
                             eprintln!("[{addr}] Event::Message failed {:?}", e);
-                            break;
+                            return;
                         }
                     }
-                    Ok(None) => break,
+                    Ok(None) => break DisconnectReason::Remote,
                     Err(e) => {
                         eprintln!("[{addr}] error {:?}", e);
-                        break;
+                        break DisconnectReason::Error;
                     }
                 }
             }
             // 반복마다 새로 만들어야 "마지막 입력 이후" 유휴 타이머가 된다.
             _ = tokio::time::sleep(idle) => {
                 println!("[{addr}] idle {idle:?} timeout");
-                break;
+                break DisconnectReason::Timeout;
             }
             // watch::Receiver는 자기가 마지막으로 본 버전을 receiver 안에 기억한다.
             // future를 drop해서 버리더라도 아직 못 본 변경은 receiver 내부에 있기 때문에 cancel-safe 하다.
             _ = shutdown.changed() => {
                 println!("[{addr}] shutdown");
-                break;
+                break DisconnectReason::Shutdown;
             }
         }
-    }
+    };
 
     // 루프가 어떻게 끝났든 여기서 한 번만 보낸다
     // events는 여기에서 drop -> 마지막 events가 drop 되면 앱의 recv()가 None을 받아 종료
     if let Err(e) = events.send(Event::Disconnected {
         peer: PeerId::Tcp(addr),
+        reason,
     }) {
         eprintln!("[{addr}] Event::Disconnected failed {:?}", e);
     }
@@ -229,10 +229,10 @@ mod tests {
         drop(client);
 
         let mut reader = FrameReader::new(server);
-        assert_eq!(
-            reader.read_frame().await.unwrap_err().kind(),
-            ErrorKind::UnexpectedEof
-        );
+        assert!(matches!(
+            reader.read_frame().await.unwrap_err(),
+            Error::Malformed(_)
+        ));
     }
 
     #[tokio::test]
@@ -266,19 +266,48 @@ mod tests {
         let mut writer = FrameWriter::new(client);
         let mut reader = FrameReader::new(server);
 
-        assert_eq!(
+        assert!(matches!(
             writer
                 .write_frame(vec![0u8; frame::MAX_FRAME_LEN + 1].as_slice())
                 .await
-                .unwrap_err()
-                .kind(),
-            ErrorKind::InvalidInput
-        );
+                .unwrap_err(),
+            Error::TooLarge
+        ));
 
         writer.write_frame(b"Ok").await.unwrap();
         drop(writer); // EOF
 
         assert_eq!(&reader.read_frame().await.unwrap().unwrap()[..], b"Ok");
         assert_eq!(reader.read_frame().await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn serve_disconnects_peer_on_malformed_frame() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server_addr = listener.local_addr().unwrap();
+        let (events_tx, mut events_rx) = mpsc::unbounded_channel();
+        let (done_tx, _done_rx) = mpsc::channel(1);
+        tokio::spawn(serve(
+            listener,
+            events_tx,
+            std::future::pending::<()>(),
+            Duration::from_secs(5),
+            done_tx,
+        ));
+
+        let mut client = TcpStream::connect(server_addr).await.unwrap();
+        let client_addr = client.local_addr().unwrap();
+        let wait = Duration::from_secs(1);
+        assert!(matches!(
+            tokio::time::timeout(wait, events_rx.recv()).await.unwrap(),
+            Some(Event::Connected { .. })
+        ));
+
+        // MAX_FRAME_LEN을 넘는 길이 접두
+        client.write_u32(u32::MAX).await.unwrap();
+        assert!(matches!(
+            tokio::time::timeout(wait, events_rx.recv()).await.unwrap(),
+            Some(Event::Disconnected { peer, reason: DisconnectReason::Error }) if peer == PeerId::Tcp(client_addr)
+        ));
     }
 }

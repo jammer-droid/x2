@@ -1,12 +1,12 @@
+use crate::error::{Error, Result};
 use bytes::{Buf, BufMut, BytesMut};
-use std::io::{self, Error, ErrorKind};
 
 pub const HEADER_LEN: usize = 4;
 pub const MAX_FRAME_LEN: usize = 1024 * 1024;
 
 /// buf 앞에서 frame 하나를 떼어 내 payload를 돌려준다.
-/// 아직 모자라면 buf를 건드리지 않고 Ok(None), 길이가 MAX_FRAME_LEN을 넘으면 InvalidData.
-pub fn decode(buf: &mut BytesMut) -> io::Result<Option<BytesMut>> {
+/// 아직 모자라면 buf를 건드리지 않고 Ok(None), 길이가 MAX_FRAME_LEN을 넘으면 Malformed.
+pub fn decode(buf: &mut BytesMut) -> Result<Option<BytesMut>> {
     // 1. 헤더 4바이트 확인
     if buf.len() < HEADER_LEN {
         return Ok(None);
@@ -15,7 +15,7 @@ pub fn decode(buf: &mut BytesMut) -> io::Result<Option<BytesMut>> {
     // 2. 페이로드 크기 확인
     let payload_len = (&buf[..HEADER_LEN]).get_u32() as usize;
     if payload_len > MAX_FRAME_LEN {
-        return Err(Error::new(ErrorKind::InvalidData, "frame too large"));
+        return Err(Error::Malformed("frame too large"));
     }
     if buf.len() < HEADER_LEN + payload_len {
         return Ok(None);
@@ -27,14 +27,13 @@ pub fn decode(buf: &mut BytesMut) -> io::Result<Option<BytesMut>> {
 }
 
 /// payload를 [u32 길이, big-endian][payload]로 dst 뒤에 붙인다.
-/// payload가 MAX_FRAME_LEN을 넘으면 dst를 건드리지 않고 InvalidInput.
-pub fn encode(payload: &[u8], dst: &mut BytesMut) -> io::Result<()> {
+/// payload가 MAX_FRAME_LEN을 넘으면 dst를 건드리지 않고 TooLarge.
+pub fn encode(payload: &[u8], dst: &mut BytesMut) -> Result<()> {
     // 1. payload 길이 검사
     if payload.len() > MAX_FRAME_LEN {
-        return Err(Error::new(ErrorKind::InvalidInput, "frame too large"));
+        return Err(Error::TooLarge);
     }
-    let payload_len = u32::try_from(payload.len())
-        .map_err(|_| Error::new(ErrorKind::InvalidInput, "frame too large"))?;
+    let payload_len = u32::try_from(payload.len()).map_err(|_| Error::TooLarge)?;
 
     // 2. 쓰기
     dst.reserve(HEADER_LEN + payload.len());
@@ -138,7 +137,7 @@ mod tests {
         buf.put_u32(u32::MAX);
 
         let err = decode(&mut buf).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidData);
+        assert!(matches!(err, Error::Malformed(_)));
     }
 
     #[test]
@@ -158,7 +157,7 @@ mod tests {
         buf.put_u32(MAX_FRAME_LEN as u32 + 1);
 
         let err = decode(&mut buf).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidData);
+        assert!(matches!(err, Error::Malformed(_)));
     }
 
     #[test]
@@ -167,7 +166,7 @@ mod tests {
         let payload = vec![0u8; MAX_FRAME_LEN + 1];
 
         let err = encode(&payload, &mut dst).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidInput);
+        assert!(matches!(err, Error::TooLarge));
         assert!(dst.is_empty());
     }
 

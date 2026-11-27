@@ -6,9 +6,9 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
-use tokio::io;
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
+use x2::error::{Error, Result};
 use x2::net::{Delivery, Event, udp};
 
 /// dummynet 규칙이 이 포트의 UDP에 손실을 건다 (docs/plans/net.md N2).
@@ -29,7 +29,7 @@ const KINDS: [Delivery; 3] = [
 /// 서버가 받은 것을 세어 ReliableOrdered는 0..TOTAL이 순서대로 한 번씩,
 /// ReliableUnordered는 0..TOTAL이 순서와 상관없이 한 번씩 왔는지 본다. Unreliable은 받은 수만 센다.
 #[tokio::main]
-async fn main() -> io::Result<()> {
+async fn main() -> Result<()> {
     let server_addr = SocketAddr::from(([127, 0, 0, 1], PORT));
     let server_sock = UdpSocket::bind(server_addr).await?;
     let client_sock = UdpSocket::bind("127.0.0.1:0").await?;
@@ -52,8 +52,9 @@ async fn main() -> io::Result<()> {
         TICK,
     ));
 
+    // connect가 accept를 받지 못하고 끝나면 events가 닫힌다.
     let Some(Event::Connected { tx, .. }) = client_events.recv().await else {
-        return Err(io::Error::other("client did not connect"));
+        return Err(Error::Timeout);
     };
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(SEND_EVERY);
@@ -122,11 +123,11 @@ async fn main() -> io::Result<()> {
         100.0 * (TOTAL as f64 - received[2].len() as f64) / TOTAL as f64
     );
 
-    if ordered_ok && unordered_ok {
-        Ok(())
-    } else {
-        Err(io::Error::other("reliable delivery check failed"))
+    // 결과는 위에서 찍었다. 실패는 종료 코드로만 알린다.
+    if !(ordered_ok && unordered_ok) {
+        std::process::exit(1);
     }
+    Ok(())
 }
 
 fn record(received: &mut [Vec<u32>; 3], mut payload: Bytes) {

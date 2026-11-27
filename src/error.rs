@@ -10,7 +10,7 @@ pub enum Error {
     Timeout,
 }
 
-pub type Result<T> = std::result::Result<T, Error>;
+pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 // io::Error로부터 x2::error::Error를 만든다.
 impl From<io::Error> for Error {

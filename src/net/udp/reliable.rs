@@ -1,12 +1,11 @@
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::io::{Error, ErrorKind};
 use std::time::{Duration, Instant};
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
-use tokio::io;
 
 use super::MAX_PACKET_SIZE;
-use crate::net::Delivery;
+use crate::error::{Error, Result};
+use crate::net::{Delivery, DisconnectReason};
 use crate::util::seq_gt;
 
 /*
@@ -71,14 +70,14 @@ pub enum Packet {
 }
 
 impl Packet {
-    pub fn decode(mut buf: &[u8]) -> io::Result<Packet> {
+    pub fn decode(mut buf: &[u8]) -> Result<Packet> {
         if buf.is_empty() {
-            return Err(Error::new(ErrorKind::InvalidData, "empty packet"));
+            return Err(Error::Malformed("empty packet"));
         }
         let control = match buf.get_u8() {
             DATA => {
                 if buf.len() < PACKET_HEADER_LEN - 1 {
-                    return Err(Error::new(ErrorKind::InvalidData, "packet too short"));
+                    return Err(Error::Malformed("packet too short"));
                 }
                 let header = PacketHeader {
                     seq: buf.get_u16(),
@@ -90,10 +89,10 @@ impl Packet {
             CONNECT => Control::Connect,
             ACCEPT => Control::Accept,
             DISCONNECT => Control::Disconnect,
-            _ => return Err(Error::new(ErrorKind::InvalidData, "unknown packet type")),
+            _ => return Err(Error::Malformed("unknown packet type")),
         };
         if buf.len() != CONTROL_LEN - 1 {
-            return Err(Error::new(ErrorKind::InvalidData, "bad control packet length"));
+            return Err(Error::Malformed("bad control packet length"));
         }
         Ok(Packet::Control(control, buf.get_u32()))
     }
@@ -159,12 +158,12 @@ fn encode_delivery(delivery: Delivery) -> u8 {
     }
 }
 
-fn decode_delivery(byte: u8) -> io::Result<Delivery> {
+fn decode_delivery(byte: u8) -> Result<Delivery> {
     match byte {
         0 => Ok(Delivery::ReliableOrdered),
         1 => Ok(Delivery::ReliableUnordered),
         2 => Ok(Delivery::Unreliable),
-        _ => Err(Error::new(ErrorKind::InvalidData, "unknown delivery")),
+        _ => Err(Error::Malformed("unknown delivery")),
     }
 }
 
@@ -178,11 +177,7 @@ pub struct Msg {
 }
 
 impl Msg {
-    pub fn encode_packet(
-        header: &PacketHeader,
-        msgs: &[Msg],
-        dst: &mut BytesMut,
-    ) -> io::Result<()> {
+    pub fn encode_packet(header: &PacketHeader, msgs: &[Msg], dst: &mut BytesMut) -> Result<()> {
         let mut total_len: usize = PACKET_HEADER_LEN;
 
         total_len += msgs
@@ -191,7 +186,7 @@ impl Msg {
             .sum::<usize>();
 
         if total_len > MAX_PACKET_SIZE {
-            return Err(Error::new(ErrorKind::InvalidInput, "packet too large"));
+            return Err(Error::TooLarge);
         }
 
         dst.reserve(total_len);
@@ -214,20 +209,20 @@ impl Msg {
     }
 
     /// buf: 9바이트 패킷 헤더를 제외한 나머지 메시지 전용 바이트
-    pub fn decode_message(mut buf: &[u8]) -> io::Result<Vec<Msg>> {
+    pub fn decode_message(mut buf: &[u8]) -> Result<Vec<Msg>> {
         let mut msgs: Vec<Msg> = Vec::new();
 
         while !buf.is_empty() {
             // 미완성 헤더
             if buf.len() < MSG_HEADER_LEN {
-                return Err(Error::new(ErrorKind::InvalidData, "incomplete header"));
+                return Err(Error::Malformed("incomplete header"));
             }
             let delivery = decode_delivery(buf.get_u8())?;
             let msg_id = buf.get_u16();
             let msg_len = buf.get_u16() as usize;
 
             if buf.len() < msg_len {
-                return Err(Error::new(ErrorKind::InvalidData, "incomplete payload"));
+                return Err(Error::Malformed("incomplete payload"));
             }
 
             let payload = Bytes::copy_from_slice(&buf[..msg_len]);
@@ -282,9 +277,6 @@ pub struct ReliableConfig {
     pub max_rto: Duration,
     pub max_retries: u32,
 }
-
-#[derive(Debug, PartialEq, Eq)]
-pub struct MaxRetriesExceeded;
 
 /// msg_id는 종류마다 따로 세므로 신뢰 메시지는 (종류, msg_id)로 구분한다.
 type MsgKey = (Delivery, u16);
@@ -445,7 +437,7 @@ impl ReliableSender {
         now: Instant,
         ack: u16,
         ack_bits: u32,
-    ) -> Result<Vec<Bytes>, MaxRetriesExceeded> {
+    ) -> Result<Vec<Bytes>, DisconnectReason> {
         let rto = self.rtt.rto();
         let order_len = self.pending_order.len();
         let mut to_send: Vec<Msg> = Vec::new();
@@ -467,7 +459,7 @@ impl ReliableSender {
                 None => {}
                 Some(t) if now.saturating_duration_since(t) >= rto => {
                     if pending.retries >= self.max_retries {
-                        return Err(MaxRetriesExceeded);
+                        return Err(DisconnectReason::RetriesExceeded);
                     }
                 }
                 Some(_) => continue,
@@ -605,7 +597,7 @@ mod tests {
     fn data_packet_decode_rejects_short_header() {
         for short in [&[][..], &[DATA][..], &[0u8; PACKET_HEADER_LEN - 1][..]] {
             let err = Packet::decode(short).unwrap_err();
-            assert_eq!(err.kind(), ErrorKind::InvalidData);
+            assert!(matches!(err, Error::Malformed(_)));
         }
     }
 
@@ -625,11 +617,11 @@ mod tests {
     fn packet_decode_rejects_unknown_type_and_bad_control_length() {
         // 텍스트 datagram은 첫 바이트가 알 수 없는 type이 된다.
         let err = Packet::decode(b"raw text").unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidData);
+        assert!(matches!(err, Error::Malformed(_)));
 
         for bad in [&[CONNECT, 0, 0, 0][..], &[ACCEPT, 0, 0, 0, 0, 0][..]] {
             let err = Packet::decode(bad).unwrap_err();
-            assert_eq!(err.kind(), ErrorKind::InvalidData);
+            assert!(matches!(err, Error::Malformed(_)));
         }
     }
 
@@ -804,7 +796,7 @@ mod tests {
         )];
         let mut untouched = BytesMut::new();
         let err = Msg::encode_packet(&header, &over_single, &mut untouched).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidInput);
+        assert!(matches!(err, Error::TooLarge));
         assert!(untouched.is_empty());
 
         // 다중 메시지 합산이 정확히 MAX_PACKET_SIZE(9 + (5 + 590) + (5 + 591) = 1200)이면 성공
@@ -823,7 +815,7 @@ mod tests {
         ];
         let mut untouched_batch = BytesMut::from(&b"keep"[..]);
         let err = Msg::encode_packet(&header, &over_batch, &mut untouched_batch).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidInput);
+        assert!(matches!(err, Error::TooLarge));
         assert_eq!(&untouched_batch[..], b"keep");
     }
 
@@ -833,7 +825,7 @@ mod tests {
         for len in 1..MSG_HEADER_LEN {
             let buf = vec![0u8; len];
             let err = Msg::decode_message(&buf).unwrap_err();
-            assert_eq!(err.kind(), ErrorKind::InvalidData);
+            assert!(matches!(err, Error::Malformed(_)));
         }
 
         // 정상 메시지 뒤에 잘린 헤더가 붙은 경우
@@ -842,7 +834,7 @@ mod tests {
             0x00, 0x00, 0x02, // 3바이트만 남은 잘린 헤더
         ];
         let err = Msg::decode_message(trailing_truncated).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidData);
+        assert!(matches!(err, Error::Malformed(_)));
     }
 
     #[test]
@@ -850,11 +842,11 @@ mod tests {
         // len = 5인데 payload가 0바이트 또는 3바이트만 남은 경우
         let missing_all: &[u8] = &[0x00, 0x00, 0x01, 0x00, 0x05];
         let err = Msg::decode_message(missing_all).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidData);
+        assert!(matches!(err, Error::Malformed(_)));
 
         let partial_payload: &[u8] = &[0x00, 0x00, 0x01, 0x00, 0x05, b'h', b'e', b'l'];
         let err = Msg::decode_message(partial_payload).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidData);
+        assert!(matches!(err, Error::Malformed(_)));
 
         // 첫 메시지는 정상이지만 두 번째 메시지의 payload가 잘린 경우
         let second_truncated: &[u8] = &[
@@ -862,14 +854,14 @@ mod tests {
             0x00, 0x00, 0x02, 0x00, 0x04, b'a', b'b', // 2바이트 부족
         ];
         let err = Msg::decode_message(second_truncated).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidData);
+        assert!(matches!(err, Error::Malformed(_)));
     }
 
     #[test]
     fn decode_message_rejects_unknown_delivery() {
         let unknown: &[u8] = &[0x03, 0x00, 0x01, 0x00, 0x00];
         let err = Msg::decode_message(unknown).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidData);
+        assert!(matches!(err, Error::Malformed(_)));
     }
 
     fn assert_duration_close(actual: Duration, expected: Duration, tolerance: Duration) {
@@ -1241,9 +1233,12 @@ mod tests {
         assert_eq!(sender.poll_packets(t2, 0, 0).unwrap().len(), 1);
         assert_eq!(sender.pending_msgs[&(ReliableOrdered, 0)].retries, 2);
 
-        // max_retries(2) 도달 후 다시 rto 경과 시 MaxRetriesExceeded 반환, seq 추가 소비 없음
+        // max_retries(2) 도달 후 다시 rto 경과 시 RetriesExceeded 반환, seq 추가 소비 없음
         let t3 = t2 + Duration::from_millis(100);
-        assert_eq!(sender.poll_packets(t3, 0, 0), Err(MaxRetriesExceeded));
+        assert_eq!(
+            sender.poll_packets(t3, 0, 0),
+            Err(DisconnectReason::RetriesExceeded)
+        );
         assert_eq!(sender.next_seq, 4);
         assert_eq!(sender.sent_packets.len(), 3);
     }

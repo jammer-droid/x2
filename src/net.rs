@@ -3,11 +3,22 @@ pub mod udp;
 
 use std::net::SocketAddr;
 
+use crate::error::{Error, Result};
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
 /// UDP 패킷 1200 - 패킷 헤더 9 - 메시지 헤더 5
 pub const MAX_MESSAGE_LEN: usize = 1186;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DisconnectReason {
+    Remote,
+    Timeout,
+    RetriesExceeded,
+    Replaced,
+    Shutdown,
+    Error,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PeerId {
@@ -26,15 +37,18 @@ pub enum Delivery {
 }
 
 pub enum Event {
-    Connected { peer: PeerId, tx: PeerSender },
-    Message { peer: PeerId, payload: Bytes },
-    Disconnected { peer: PeerId },
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum SendError {
-    TooLarge,
-    Closed,
+    Connected {
+        peer: PeerId,
+        tx: PeerSender,
+    },
+    Message {
+        peer: PeerId,
+        payload: Bytes,
+    },
+    Disconnected {
+        peer: PeerId,
+        reason: DisconnectReason,
+    },
 }
 
 #[derive(Clone)]
@@ -62,15 +76,15 @@ impl PeerSender {
     }
 
     /// TCP는 delivery를 무시한다 (ADR 0002).
-    pub fn send(&self, delivery: Delivery, payload: Bytes) -> Result<(), SendError> {
+    pub fn send(&self, delivery: Delivery, payload: Bytes) -> Result<()> {
         if payload.len() > MAX_MESSAGE_LEN {
-            return Err(SendError::TooLarge);
+            return Err(Error::TooLarge);
         }
         let sent = match &self.0 {
             Route::Tcp(tx) => tx.send(payload).is_ok(),
             Route::Udp { addr, tx } => tx.send((*addr, delivery, payload)).is_ok(),
         };
-        if sent { Ok(()) } else { Err(SendError::Closed) }
+        if sent { Ok(()) } else { Err(Error::Closed) }
     }
 }
 
@@ -103,7 +117,7 @@ mod tests {
             Bytes::from(vec![0u8; MAX_MESSAGE_LEN + 1]),
         );
 
-        assert_eq!(res, Err(SendError::TooLarge));
+        assert!(matches!(res, Err(Error::TooLarge)));
         assert_eq!(rx.try_recv(), Err(TryRecvError::Empty));
     }
 }
