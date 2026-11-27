@@ -178,12 +178,59 @@ N3-4 손실 주입
 N3-5 채널 분리
 
 - 지금 `ReliableSender`가 두 계층의 일을 한다. 패킷 번호(`next_seq`), 보낸 패킷 추적(`sent_packets`), RTT는 패킷의 일이다. 메시지 큐(`pending_msgs`, `pending_order`, `unreliable`)와 msg_id 카운터는 메시지 종류마다의 일이다. 수신 상태(`ordered`, `dedup`)는 또 `Peer`에 따로 있다.
+- 그래서 `Delivery`로 갈리는 곳이 네 군데다. `reliable.rs`의 `enqueue`, `flush_batch`, `poll_packets`와 `peer.rs`의 `Peer::receive`. 분리 뒤에는 `channel.rs` 안에만 남는다.
 - 패킷 계층(`ack.rs`)은 peer마다 하나다. seq를 매기고, 어느 seq에 어느 채널의 어느 msg_id가 실렸는지 기억하고, ack가 오면 해당 채널에 알린다. 배칭도 여기서 한다.
 - 채널(`channel.rs`)은 자기 송신 큐, msg_id 카운터, 재시도 횟수, 수신 상태(`OrderedRecvBuffer` 또는 `MsgDeduplicator` 또는 없음)를 갖는다. `Peer`는 채널을 종류별로 하나씩 갖는다.
 - 공개 API는 `Delivery`를 `Channel { Ordered, Unordered, Unreliable }`로 바꾸고 `PeerSender::send(Channel, Bytes)`가 된다. 전달 방식은 채널의 속성이다. TCP는 `Channel`을 무시한다. ADR 0002를 고친다.
 - wire는 메시지 헤더의 `delivery: u8` 자리를 `channel: u8`로 읽는다. 값 0·1·2는 그대로라 바이트는 바뀌지 않는다.
 - 채널을 더할 때 고칠 곳이 `Channel` variant와 `channel.rs` 안으로 끝나야 한다. 분할·재조립은 대용량 채널, 연결 제어는 제어 채널로 이 뒤에 들어온다.
-- 확인: `cargo test` 통과. N3-4의 손실 아래 `loss_check`가 세 채널에서 그대로 통과.
+- 모양. 이름은 쓰면서 바꿀 수 있다.
+
+  ```rust
+  // channel.rs: 채널 하나의 송신 큐와 수신 상태
+  struct ChannelState {
+      next_id: u16,
+      pending: HashMap<u16, PendingMsg>,  // payload, last_sent_at, retries
+      order: VecDeque<u16>,
+      recv: Recv,  // Ordered(OrderedRecvBuffer) | Unordered(MsgDeduplicator) | None
+  }
+  fn enqueue(&mut self, payload: Bytes)
+  // 아직 보내지 않은 메시지와, 보낸 지 rto가 지나도록 ack가 없는 메시지를 out에 넣는다.
+  fn take_sendable(&mut self, now: Instant, rto: Duration, out: &mut Vec<Msg>) -> Result<(), DisconnectReason>
+  fn on_ack(&mut self, msg_id: u16)
+  fn receive(&mut self, msg_id: u16, payload: Bytes) -> Vec<Bytes>
+
+  // ack.rs: 패킷 계층. peer마다 하나
+  struct SentPackets {
+      next_seq: u16,
+      sent: HashMap<u16, SentPacket>,  // seq → 보낸 시각, 실린 (Channel, msg_id)들
+      rtt: RttEstimator,
+  }
+  fn send(&mut self, msgs: Vec<Msg>, now: Instant, ack: u16, ack_bits: u32) -> Vec<Bytes>  // 배칭, seq 부여, 기록
+  fn on_ack(&mut self, ack: u16, ack_bits: u32, now: Instant) -> Vec<(Channel, u16)>       // ack된 메시지
+
+  // peer.rs
+  struct Peer { conn_id, last_seen, recv_ack: RecvAckState, packets: SentPackets, channels: [ChannelState; 3] }
+  ```
+
+- `run`은 `peer.sender`와 `peer.recv_ack`를 직접 부르지 않고 `Peer`의 메서드만 부른다.
+  - 보내기: 해당 채널의 `enqueue`.
+  - 받은 패킷: `recv_ack.on_recv`, 패킷 계층의 `on_ack`이 돌려준 `(Channel, msg_id)`마다 그 채널의 `on_ack`, 메시지마다 그 채널의 `receive`.
+  - `poll`: 패킷 계층의 rto로 채널마다 `take_sendable`을 부르고, 모인 메시지를 패킷 계층이 패킷으로 만든다. 보낼 것이 없고 need_ack이면 ack만 든 패킷을 만든다.
+- 정한 것
+  - 채널은 구조체 하나에 수신 상태만 enum으로 둔다. 송신은 세 채널이 같은 코드를 쓰고, Unreliable은 내놓은 메시지를 기억하지 않는 것만 다르다. trait이나 채널별 타입은 송신 방식이 다른 채널(대용량)이 들어올 때 본다.
+  - 재시도 한도를 넘으면 지금처럼 `RetriesExceeded`로 연결을 끊는다. 채널이 판정하고 `Peer::poll`이 올린다. 동작이 같아야 `loss_check` 결과를 N3-4와 비교할 수 있다. timeout에만 맡길지는 N3 뒤에 본다.
+  - 보낸 시각과 재시도 횟수는 채널이 메시지를 내놓을 때 기록한다. 패킷 계층은 패킷을 만든 뒤 채널을 다시 부르지 않는다.
+  - 연결 제어는 옮기지 않는다. connect·accept·disconnect는 지금의 제어 패킷 그대로다.
+- 작은 단계. 단계마다 `cargo test`와 손실 아래 `loss_check`가 통과하는 상태로 끝낸다.
+  1. 이 계획을 고친다.
+  2. 이름을 바꾼다. `Delivery`를 `Channel { Ordered, Unordered, Unreliable }`로, wire 주석의 `delivery`를 `channel`로. ADR 0002를 고친다. 동작은 바꾸지 않는다.
+  3. `channel.rs`를 만들고 수신 상태를 옮긴다. `Peer`가 채널 셋을 갖고, `Peer::receive`의 `match`가 채널의 `receive`로 들어간다. `OrderedRecvBuffer`, `MsgDeduplicator`와 그 테스트가 `channel.rs`로 간다. 송신은 `ReliableSender` 그대로다.
+  4. 송신 큐, msg_id 카운터, 재시도를 채널로 옮긴다. `ReliableSender`에는 seq, 보낸 패킷 추적, rtt, 배칭만 남는다. 송신 테스트는 채널의 것과 패킷 계층의 것으로 나뉜다.
+  5. 남은 `ReliableSender`를 `ack.rs`로 옮기고 `reliable.rs`를 지운다. `run`이 `Peer`의 메서드만 부르게 한다. 재전송 `debug`에 `peer` 필드를 붙인다(N3-2에서 미룬 것).
+  6. 진행 기록을 쓴다.
+- 4에서 정할 것: 보낸 패킷 기록을 언제 지울지. 지금은 실린 메시지가 아직 `pending_msgs`에 있는지로 정하는데(`poll_packets` 끝의 `retain`), 패킷 계층은 채널의 대기열을 모른다.
+- 확인: `cargo test` 통과. N3-4의 손실 아래 `loss_check`가 세 채널에서 그대로 통과(Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩). `Channel`로 갈리는 `match`가 `channel.rs`와 wire 코덱(`packet.rs`)에만 남는다.
 
 N3-6 메시지 protobuf
 
