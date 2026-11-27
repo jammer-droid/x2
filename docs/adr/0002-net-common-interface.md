@@ -1,6 +1,6 @@
 # net은 공통 인터페이스 하나와 전송별 구현으로 나눈다
 
-앱(gw·hub·node)은 `Event`, `PeerSender::send(Delivery, Bytes)`, `PeerId`, `Delivery`만 보고, 소켓을 다루는 코드는 `net::tcp`와 `net::udp`에 따로 둔다. 두 소켓은 상대 관리(상대마다 소켓 vs 소켓 하나), 데이터 단위(스트림 vs datagram), 신뢰성이 달라서 소켓 수준에서 합치면 한쪽을 억지로 맞추게 된다. Mirror의 `Transport`와 같은 방식이다. 게임 경로에 TCP 상대는 아직 없지만([0001](0001-udp-only-game-links.md)), rnet에서 검증한 TCP 코드를 같은 경계 아래 둔다.
+앱(gw·hub·node)은 `Event`, `PeerSender::send(Channel, Bytes)`, `PeerId`, `Channel`만 보고, 소켓을 다루는 코드는 `net::tcp`와 `net::udp`에 따로 둔다. 두 소켓은 상대 관리(상대마다 소켓 vs 소켓 하나), 데이터 단위(스트림 vs datagram), 신뢰성이 달라서 소켓 수준에서 합치면 한쪽을 억지로 맞추게 된다. Mirror의 `Transport`와 같은 방식이다. 게임 경로에 TCP 상대는 아직 없지만([0001](0001-udp-only-game-links.md)), rnet에서 검증한 TCP 코드를 같은 경계 아래 둔다.
 
 ## Considered Options
 
@@ -12,4 +12,5 @@
 - 메시지 최대 크기는 `net`의 `MAX_MESSAGE_LEN` 하나로 `PeerSender::send`에서 검사한다. 전송마다 따로 검사하면 같은 `send`가 전송에 따라 소켓 task 안에서 조용히 실패한다.
 - peer마다 `Connected` 1번 → `Message` 0번 이상 → `Disconnected` 1번 순서를 두 `serve`가 모두 지킨다. shutdown으로 끝날 때도 남은 peer마다 `Disconnected`를 보낸다.
 - `Disconnected`는 이쪽이 그 peer를 더 이상 연결로 보지 않는다는 뜻이고, 상대가 그 사실을 안다는 보장은 없다. TCP는 소켓을 닫아 FIN이 간다. UDP는 shutdown 때 disconnect 패킷을 한 번 보내고, 그 패킷이 유실되면 상대는 자기 timeout으로 알게 된다.
-- TCP는 `Delivery`를 무시한다. 세 종류 모두 신뢰·순서 보장으로 보낸다. `ReliableOrdered`보다 약한 보장을 요청해도 더 강하게 보내는 것이라 계약을 어기지 않는다.
+- 전달 방식은 채널의 속성이다. 앱은 메시지마다 `Channel { Ordered, Unordered, Unreliable }` 중 하나를 고르고, 신뢰와 순서는 그 채널이 정한다.
+- TCP는 `Channel`을 무시한다. 세 채널 모두 신뢰·순서 보장으로 보낸다. `Ordered`보다 약한 보장을 요청해도 더 강하게 보내는 것이라 계약을 어기지 않는다.

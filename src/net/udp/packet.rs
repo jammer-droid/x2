@@ -2,11 +2,11 @@ use bytes::{Buf, BufMut, Bytes, BytesMut};
 
 use super::MAX_PACKET_SIZE;
 use crate::error::{Error, Result};
-use crate::net::Delivery;
+use crate::net::Channel;
 
 /*
  * 데이터: [type=0: u8][seq: u16][ack: u16][ack_bits: u32]  // 9 bytes
- *         [delivery: u8][msg_id: u16][len: u16][payload]   // 5 bytes + @, 반복
+ *         [channel: u8][msg_id: u16][len: u16][payload]   // 5 bytes + @, 반복
  * 제어:   [type=1 connect | 2 accept | 3 disconnect: u8][conn_id: u32]  // 5 bytes
  */
 
@@ -16,7 +16,7 @@ const ACCEPT: u8 = 2;
 const DISCONNECT: u8 = 3;
 
 pub const PACKET_HEADER_LEN: usize = 9;
-pub const MSG_HEADER_LEN: usize = 5; // delivery: u8 + msg_id: u16 + len: u16
+pub const MSG_HEADER_LEN: usize = 5; // channel: u8 + msg_id: u16 + len: u16
 const CONTROL_LEN: usize = 5;
 pub const MAX_BATCH_BYTES: usize = MAX_PACKET_SIZE - PACKET_HEADER_LEN;
 
@@ -94,28 +94,28 @@ impl Packet {
     }
 }
 
-fn encode_delivery(delivery: Delivery) -> u8 {
-    match delivery {
-        Delivery::ReliableOrdered => 0,
-        Delivery::ReliableUnordered => 1,
-        Delivery::Unreliable => 2,
+fn encode_channel(channel: Channel) -> u8 {
+    match channel {
+        Channel::Ordered => 0,
+        Channel::Unordered => 1,
+        Channel::Unreliable => 2,
     }
 }
 
-fn decode_delivery(byte: u8) -> Result<Delivery> {
+fn decode_channel(byte: u8) -> Result<Channel> {
     match byte {
-        0 => Ok(Delivery::ReliableOrdered),
-        1 => Ok(Delivery::ReliableUnordered),
-        2 => Ok(Delivery::Unreliable),
-        _ => Err(Error::Malformed("unknown delivery")),
+        0 => Ok(Channel::Ordered),
+        1 => Ok(Channel::Unordered),
+        2 => Ok(Channel::Unreliable),
+        _ => Err(Error::Malformed("unknown channel")),
     }
 }
 
-// [delivery: u8][msg_id: u16][len: u16][payload]
+// [channel: u8][msg_id: u16][len: u16][payload]
 // Unreliable 메시지는 msg_id를 쓰지 않고 0으로 보낸다.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Msg {
-    pub delivery: Delivery,
+    pub channel: Channel,
     pub msg_id: u16,
     pub payload: Bytes,
 }
@@ -143,7 +143,7 @@ impl Msg {
 
         // assemble msgs
         for msg in msgs {
-            dst.put_u8(encode_delivery(msg.delivery));
+            dst.put_u8(encode_channel(msg.channel));
             dst.put_u16(msg.msg_id);
             dst.put_u16(msg.payload.len() as u16);
             dst.extend_from_slice(&msg.payload);
@@ -161,7 +161,7 @@ impl Msg {
             if buf.len() < MSG_HEADER_LEN {
                 return Err(Error::Malformed("incomplete header"));
             }
-            let delivery = decode_delivery(buf.get_u8())?;
+            let channel = decode_channel(buf.get_u8())?;
             let msg_id = buf.get_u16();
             let msg_len = buf.get_u16() as usize;
 
@@ -172,7 +172,7 @@ impl Msg {
             let payload = Bytes::copy_from_slice(&buf[..msg_len]);
             buf.advance(msg_len);
             msgs.push(Msg {
-                delivery,
+                channel,
                 msg_id,
                 payload,
             });
@@ -185,12 +185,12 @@ impl Msg {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::net::Delivery::{ReliableOrdered, ReliableUnordered, Unreliable};
+    use crate::net::Channel::{Ordered, Unordered, Unreliable};
     use crate::net::MAX_MESSAGE_LEN;
 
-    fn msg(delivery: Delivery, msg_id: u16, payload: Bytes) -> Msg {
+    fn msg(channel: Channel, msg_id: u16, payload: Bytes) -> Msg {
         Msg {
-            delivery,
+            channel,
             msg_id,
             payload,
         }
@@ -249,8 +249,8 @@ mod tests {
     fn encode_and_decode_batched_messages_round_trip() {
         let header = PacketHeader::new(0x0102, 0x0304, 0x0506_0708);
         let msgs = vec![
-            msg(ReliableOrdered, 0x0001, Bytes::from_static(b"hello")),
-            msg(ReliableUnordered, 0x0002, Bytes::new()), // 빈 payload 메시지
+            msg(Ordered, 0x0001, Bytes::from_static(b"hello")),
+            msg(Unordered, 0x0002, Bytes::new()), // 빈 payload 메시지
             msg(Unreliable, 0, Bytes::from_static(b"world!")),
         ];
         let mut buf = BytesMut::new();
@@ -261,9 +261,9 @@ mod tests {
         let expected_wire: &[u8] = &[
             // type=0, PacketHeader: seq=0x0102, ack=0x0304, ack_bits=0x05060708
             0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
-            // msg 1: ReliableOrdered, id=0x0001, len=5, "hello"
+            // msg 1: Ordered, id=0x0001, len=5, "hello"
             0x00, 0x00, 0x01, 0x00, 0x05, b'h', b'e', b'l', b'l', b'o',
-            // msg 2: ReliableUnordered, id=0x0002, len=0, ""
+            // msg 2: Unordered, id=0x0002, len=0, ""
             0x01, 0x00, 0x02, 0x00, 0x00,
             // msg 3: Unreliable, id=0, len=6, "world!"
             0x02, 0x00, 0x00, 0x00, 0x06, b'w', b'o', b'r', b'l', b'd', b'!',
@@ -278,11 +278,7 @@ mod tests {
         let header = PacketHeader::new(1, 0, 0);
 
         // MAX_MESSAGE_LEN 메시지 하나가 패킷 한 개(1200B)를 꽉 채운다.
-        let max_msg = vec![msg(
-            ReliableOrdered,
-            10,
-            Bytes::from(vec![0xaa; MAX_MESSAGE_LEN]),
-        )];
+        let max_msg = vec![msg(Ordered, 10, Bytes::from(vec![0xaa; MAX_MESSAGE_LEN]))];
         let mut buf = BytesMut::new();
         Msg::encode_packet(&header, &max_msg, &mut buf).unwrap();
         assert_eq!(buf.len(), MAX_PACKET_SIZE);
@@ -290,7 +286,7 @@ mod tests {
 
         // 단일 메시지 최대 크기 + 1 -> InvalidInput, dst 미변경
         let over_single = vec![msg(
-            ReliableOrdered,
+            Ordered,
             11,
             Bytes::from(vec![0xbb; MAX_MESSAGE_LEN + 1]),
         )];
@@ -301,8 +297,8 @@ mod tests {
 
         // 다중 메시지 합산이 정확히 MAX_PACKET_SIZE(9 + (5 + 590) + (5 + 591) = 1200)이면 성공
         let exact_batch = vec![
-            msg(ReliableOrdered, 1, Bytes::from(vec![0x11; 590])),
-            msg(ReliableOrdered, 2, Bytes::from(vec![0x22; 591])),
+            msg(Ordered, 1, Bytes::from(vec![0x11; 590])),
+            msg(Ordered, 2, Bytes::from(vec![0x22; 591])),
         ];
         let mut exact_buf = BytesMut::new();
         Msg::encode_packet(&header, &exact_batch, &mut exact_buf).unwrap();
@@ -310,8 +306,8 @@ mod tests {
 
         // 개별 메시지는 한도 이하이지만 합산이 MAX_PACKET_SIZE를 1바이트 초과하면 실패, dst 미변경
         let over_batch = vec![
-            msg(ReliableOrdered, 1, Bytes::from(vec![0x11; 591])),
-            msg(ReliableOrdered, 2, Bytes::from(vec![0x22; 591])),
+            msg(Ordered, 1, Bytes::from(vec![0x11; 591])),
+            msg(Ordered, 2, Bytes::from(vec![0x22; 591])),
         ];
         let mut untouched_batch = BytesMut::from(&b"keep"[..]);
         let err = Msg::encode_packet(&header, &over_batch, &mut untouched_batch).unwrap_err();
@@ -358,7 +354,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_message_rejects_unknown_delivery() {
+    fn decode_message_rejects_unknown_channel() {
         let unknown: &[u8] = &[0x03, 0x00, 0x01, 0x00, 0x00];
         let err = Msg::decode_message(unknown).unwrap_err();
         assert!(matches!(err, Error::Malformed(_)));

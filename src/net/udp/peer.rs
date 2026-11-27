@@ -8,7 +8,7 @@ use super::ack::RecvAckState;
 use super::packet::Msg;
 use super::reliable::{MsgDeduplicator, OrderedRecvBuffer, ReliableConfig, ReliableSender};
 use crate::error::Result;
-use crate::net::{Delivery, DisconnectReason};
+use crate::net::{Channel, DisconnectReason};
 
 /// rnet u6-ordered에서 쓰던 값
 const RELIABLE: ReliableConfig = ReliableConfig {
@@ -51,20 +51,20 @@ impl Peer {
     }
 
     /// 받은 메시지 중 앱에 올릴 payload를 순서대로 돌려준다.
-    /// ReliableOrdered는 빠진 번호가 채워질 때까지 붙잡고, ReliableUnordered는 중복만 거른다.
+    /// Ordered는 빠진 번호가 채워질 때까지 붙잡고, Unordered는 중복만 거른다.
     pub fn receive(&mut self, msgs: Vec<Msg>) -> Vec<Bytes> {
         let mut payloads = Vec::new();
         for msg in msgs {
-            match msg.delivery {
-                Delivery::ReliableOrdered => {
+            match msg.channel {
+                Channel::Ordered => {
                     payloads.extend(self.ordered.push(msg.msg_id, msg.payload));
                 }
-                Delivery::ReliableUnordered => {
+                Channel::Unordered => {
                     if self.dedup.accept(msg.msg_id) {
                         payloads.push(msg.payload);
                     }
                 }
-                Delivery::Unreliable => payloads.push(msg.payload),
+                Channel::Unreliable => payloads.push(msg.payload),
             }
         }
         payloads

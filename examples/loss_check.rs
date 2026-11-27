@@ -13,7 +13,7 @@ use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tracing::warn;
 use x2::error::{Error, Result};
-use x2::net::{Delivery, Event, udp};
+use x2::net::{Channel, Event, udp};
 
 const TOTAL: u32 = 1000;
 const SEND_EVERY: Duration = Duration::from_millis(5);
@@ -30,15 +30,11 @@ const LOSS: LossyConfig = LossyConfig {
     seed: 42,
 };
 
-const KINDS: [Delivery; 3] = [
-    Delivery::ReliableOrdered,
-    Delivery::ReliableUnordered,
-    Delivery::Unreliable,
-];
+const CHANNELS: [Channel; 3] = [Channel::Ordered, Channel::Unordered, Channel::Unreliable];
 
-/// 한 프로세스에서 udp::serve, 프록시, udp::connect를 띄우고, 클라이언트가 세 종류를 TOTAL개씩 보낸다.
-/// 서버가 받은 것을 세어 ReliableOrdered는 0..TOTAL이 순서대로 한 번씩,
-/// ReliableUnordered는 0..TOTAL이 순서와 상관없이 한 번씩 왔는지 본다.
+/// 한 프로세스에서 udp::serve, 프록시, udp::connect를 띄우고, 클라이언트가 세 채널을 TOTAL개씩 보낸다.
+/// 서버가 받은 것을 세어 Ordered는 0..TOTAL이 순서대로 한 번씩,
+/// Unordered는 0..TOTAL이 순서와 상관없이 한 번씩 왔는지 본다.
 /// Unreliable은 받은 수를 센다. 프록시가 복제한 datagram은 걸러지지 않아 중복을 뺀 수와 전체 수를 함께 찍는다.
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -76,11 +72,11 @@ async fn main() -> Result<()> {
         let mut interval = tokio::time::interval(SEND_EVERY);
         for i in 0..TOTAL {
             interval.tick().await;
-            for (tag, delivery) in KINDS.into_iter().enumerate() {
+            for (tag, channel) in CHANNELS.into_iter().enumerate() {
                 let mut payload = BytesMut::with_capacity(5);
                 payload.put_u8(tag as u8);
                 payload.put_u32(i);
-                tx.send(delivery, payload.freeze()).expect("client closed");
+                tx.send(channel, payload.freeze()).expect("client closed");
             }
         }
     });
@@ -124,18 +120,18 @@ async fn main() -> Result<()> {
 
     println!("elapsed {elapsed:?}");
     println!(
-        "ReliableOrdered   received {:>5}/{TOTAL} in order: {ordered_ok}",
+        "Ordered    received {:>5}/{TOTAL} in order: {ordered_ok}",
         received[0].len()
     );
     println!(
-        "ReliableUnordered received {:>5}/{TOTAL} each once: {unordered_ok}",
+        "Unordered  received {:>5}/{TOTAL} each once: {unordered_ok}",
         received[1].len()
     );
     let mut unreliable = received[2].clone();
     unreliable.sort_unstable();
     unreliable.dedup();
     println!(
-        "Unreliable        received {:>5}/{TOTAL} unique, {} total",
+        "Unreliable received {:>5}/{TOTAL} unique, {} total",
         unreliable.len(),
         received[2].len()
     );

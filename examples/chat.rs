@@ -6,7 +6,7 @@ use tokio::net::{TcpListener, UdpSocket};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 use x2::error::Result;
-use x2::net::{Delivery, Event, PeerId, PeerSender, tcp, udp};
+use x2::net::{Channel, Event, PeerId, PeerSender, tcp, udp};
 
 const IDLE: Duration = Duration::from_secs(10);
 // UDP는 tick마다 재전송 여부를 보고 heartbeat를 보낸다. RTO(최소 50ms)보다 길면 재전송이 늦어진다.
@@ -31,7 +31,7 @@ async fn chat(mut events: mpsc::UnboundedReceiver<Event>, _done: mpsc::Sender<()
                         continue;
                     }
                     // 앞에 "{peer:?}: "가 붙어서 MAX_MESSAGE_LEN 근처 입력은 여기서 TooLarge가 된다.
-                    if let Err(e) = tx.send(Delivery::ReliableOrdered, msg.clone()) {
+                    if let Err(e) = tx.send(Channel::Ordered, msg.clone()) {
                         warn!(peer = ?id, error = %e, "send failed");
                     }
                 }

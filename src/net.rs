@@ -27,11 +27,11 @@ pub enum PeerId {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Delivery {
+pub enum Channel {
     /// 신뢰 + 순서 (rnet u6-ordered)
-    ReliableOrdered,
+    Ordered,
     /// 신뢰 + 순서 없음 (rnet u5-reliable)
-    ReliableUnordered,
+    Unordered,
     /// 비신뢰, 받은 대로 바로 올림
     Unreliable,
 }
@@ -59,7 +59,7 @@ enum Route {
     Tcp(mpsc::UnboundedSender<Bytes>),
     Udp {
         addr: SocketAddr,
-        tx: mpsc::UnboundedSender<(SocketAddr, Delivery, Bytes)>,
+        tx: mpsc::UnboundedSender<(SocketAddr, Channel, Bytes)>,
     },
 }
 
@@ -70,19 +70,19 @@ impl PeerSender {
 
     pub(crate) fn udp(
         addr: SocketAddr,
-        tx: mpsc::UnboundedSender<(SocketAddr, Delivery, Bytes)>,
+        tx: mpsc::UnboundedSender<(SocketAddr, Channel, Bytes)>,
     ) -> Self {
         Self(Route::Udp { addr, tx })
     }
 
-    /// TCP는 delivery를 무시한다 (ADR 0002).
-    pub fn send(&self, delivery: Delivery, payload: Bytes) -> Result<()> {
+    /// TCP는 channel을 무시한다 (ADR 0002).
+    pub fn send(&self, channel: Channel, payload: Bytes) -> Result<()> {
         if payload.len() > MAX_MESSAGE_LEN {
             return Err(Error::TooLarge);
         }
         let sent = match &self.0 {
             Route::Tcp(tx) => tx.send(payload).is_ok(),
-            Route::Udp { addr, tx } => tx.send((*addr, delivery, payload)).is_ok(),
+            Route::Udp { addr, tx } => tx.send((*addr, channel, payload)).is_ok(),
         };
         if sent { Ok(()) } else { Err(Error::Closed) }
     }
@@ -98,11 +98,8 @@ mod tests {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let tx = PeerSender::tcp(tx);
 
-        tx.send(
-            Delivery::ReliableOrdered,
-            Bytes::from(vec![0u8; MAX_MESSAGE_LEN]),
-        )
-        .unwrap();
+        tx.send(Channel::Ordered, Bytes::from(vec![0u8; MAX_MESSAGE_LEN]))
+            .unwrap();
 
         assert_eq!(rx.try_recv().unwrap().len(), MAX_MESSAGE_LEN);
     }
@@ -113,7 +110,7 @@ mod tests {
         let tx = PeerSender::tcp(tx);
 
         let res = tx.send(
-            Delivery::ReliableOrdered,
+            Channel::Ordered,
             Bytes::from(vec![0u8; MAX_MESSAGE_LEN + 1]),
         );
 

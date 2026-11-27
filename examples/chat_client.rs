@@ -7,13 +7,13 @@ use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, oneshot};
 use tracing::{info, warn};
 use x2::error::Result;
-use x2::net::{Delivery, Event, udp};
+use x2::net::{Channel, Event, udp};
 
 // examples/chat.rs와 같은 값
 const IDLE: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_millis(50);
 
-/// chat 서버에 UDP로 붙어 stdin 한 줄을 ReliableOrdered 메시지 하나로 보낸다.
+/// chat 서버에 UDP로 붙어 stdin 한 줄을 Ordered 메시지 하나로 보낸다.
 /// 사용: cargo run --example chat_client [서버 주소, 기본 127.0.0.1:8080]
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -65,7 +65,7 @@ async fn main() -> Result<()> {
             line = lines.next_line(), if tx.is_some() => {
                 let Some(line) = line? else { break };
                 let tx = tx.as_ref().expect("if tx.is_some()로 걸렀다");
-                if let Err(e) = tx.send(Delivery::ReliableOrdered, Bytes::from(line)) {
+                if let Err(e) = tx.send(Channel::Ordered, Bytes::from(line)) {
                     warn!(error = %e, "send failed");
                 }
             }

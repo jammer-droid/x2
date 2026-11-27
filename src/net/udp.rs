@@ -9,7 +9,7 @@ mod peer;
 mod reliable;
 
 use crate::error::{Error, Result};
-use crate::net::{Delivery, DisconnectReason, Event, PeerId, PeerSender};
+use crate::net::{Channel, DisconnectReason, Event, PeerId, PeerSender};
 use bytes::Bytes;
 use packet::{Control, Packet};
 use peer::PeerTable;
@@ -110,7 +110,7 @@ async fn run<F: Future>(
     tokio::pin!(shutdown);
 
     let mut table = PeerTable::new(timeout);
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, Delivery, Bytes)>();
+    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, Channel, Bytes)>();
     let mut buf = [0u8; MAX_PACKET_SIZE];
     let mut interval = tokio::time::interval(tick_interval);
     let mut failed: Vec<(SocketAddr, DisconnectReason)> = Vec::new();
@@ -192,11 +192,11 @@ async fn run<F: Future>(
                     }
                 }
             }
-            Some((addr, delivery, payload)) = out_rx.recv() => {
+            Some((addr, channel, payload)) = out_rx.recv() => {
                 let Some(peer) = table.peers.get_mut(&addr) else {
                     continue;
                 };
-                peer.sender.enqueue(delivery, payload);
+                peer.sender.enqueue(channel, payload);
                 match peer.poll(Instant::now(), false) {
                     Ok(packets) => send_packets(&socket, addr, packets).await,
                     Err(reason) => failed.push((addr, reason)),
@@ -306,7 +306,7 @@ mod tests {
         encode(
             PacketHeader::new(seq, u16::MAX, 0),
             &[Msg {
-                delivery: Delivery::Unreliable,
+                channel: Channel::Unreliable,
                 msg_id: 0,
                 payload: Bytes::from_static(payload),
             }],
@@ -400,7 +400,7 @@ mod tests {
         ));
 
         // PeerSender로 보낸 응답이 클라이언트 소켓에 도착한다.
-        tx.send(Delivery::Unreliable, Bytes::from_static(b"reply"))
+        tx.send(Channel::Unreliable, Bytes::from_static(b"reply"))
             .unwrap();
         let (header, msgs) = recv_msgs(&client, Duration::from_secs(1))
             .await
@@ -410,7 +410,7 @@ mod tests {
         assert_eq!(
             msgs,
             vec![Msg {
-                delivery: Delivery::Unreliable,
+                channel: Channel::Unreliable,
                 msg_id: 0,
                 payload: Bytes::from_static(b"reply"),
             }]
@@ -453,7 +453,7 @@ mod tests {
         }
 
         // 만료된 peer로 보낸 패킷은 송신하지 않고 무시된다.
-        let _ = tx.send(Delivery::Unreliable, Bytes::from_static(b"late"));
+        let _ = tx.send(Channel::Unreliable, Bytes::from_static(b"late"));
         assert!(
             recv_msgs(&client, Duration::from_millis(60))
                 .await
@@ -486,9 +486,9 @@ mod tests {
         handshake(&client2, 2).await;
         let tx2 = expect_connected(&mut events_rx).await;
 
-        tx1.send(Delivery::Unreliable, Bytes::from_static(b"to-1"))
+        tx1.send(Channel::Unreliable, Bytes::from_static(b"to-1"))
             .unwrap();
-        tx2.send(Delivery::Unreliable, Bytes::from_static(b"to-2"))
+        tx2.send(Channel::Unreliable, Bytes::from_static(b"to-2"))
             .unwrap();
 
         let (_, msgs1) = recv_msgs(&client1, Duration::from_secs(1)).await.unwrap();
@@ -573,7 +573,7 @@ mod tests {
 
         // msg_id 1은 0을 기다리며 붙잡힌다.
         let held = Msg {
-            delivery: Delivery::ReliableOrdered,
+            channel: Channel::Ordered,
             msg_id: 1,
             payload: Bytes::from_static(b"held"),
         };
@@ -594,7 +594,7 @@ mod tests {
         expect_connected(&mut events_rx).await;
 
         let first = Msg {
-            delivery: Delivery::ReliableOrdered,
+            channel: Channel::Ordered,
             msg_id: 0,
             payload: Bytes::from_static(b"first"),
         };
@@ -645,13 +645,12 @@ mod tests {
         handshake(&client, 1).await;
         let tx = expect_connected(&mut events_rx).await;
 
-        tx.send(Delivery::ReliableOrdered, Bytes::from_static(b"r"))
-            .unwrap();
+        tx.send(Channel::Ordered, Bytes::from_static(b"r")).unwrap();
         let (first, first_msgs) = recv_msgs(&client, Duration::from_secs(1)).await.unwrap();
         assert_eq!(
             first_msgs,
             vec![Msg {
-                delivery: Delivery::ReliableOrdered,
+                channel: Channel::Ordered,
                 msg_id: 0,
                 payload: Bytes::from_static(b"r"),
             }]
@@ -688,8 +687,7 @@ mod tests {
         handshake(&client, 1).await;
         let tx = expect_connected(&mut events_rx).await;
 
-        tx.send(Delivery::ReliableOrdered, Bytes::from_static(b"r"))
-            .unwrap();
+        tx.send(Channel::Ordered, Bytes::from_static(b"r")).unwrap();
         let event = tokio::time::timeout(Duration::from_secs(5), events_rx.recv())
             .await
             .expect("timed out waiting for Disconnected")
@@ -703,19 +701,19 @@ mod tests {
         handle.await.unwrap().unwrap();
     }
 
-    /// (delivery, msg_id, payload)를 패킷 하나씩 차례로 보내고, 앱에 올라온 Message payload를 모은다.
+    /// (channel, msg_id, payload)를 패킷 하나씩 차례로 보내고, 앱에 올라온 Message payload를 모은다.
     /// 끝에 보낸 Unreliable "end"까지 받으면 앞의 패킷은 모두 처리된 것이다.
-    async fn deliver(sends: &[(Delivery, u16, &'static str)]) -> Vec<Bytes> {
+    async fn deliver(sends: &[(Channel, u16, &'static str)]) -> Vec<Bytes> {
         let (server_addr, mut events_rx, shutdown_tx, handle) =
             spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
         let client = client_socket(server_addr).await;
         handshake(&client, 1).await;
         expect_connected(&mut events_rx).await;
 
-        let end = (Delivery::Unreliable, 0, "end");
-        for (seq, (delivery, msg_id, payload)) in sends.iter().chain([&end]).enumerate() {
+        let end = (Channel::Unreliable, 0, "end");
+        for (seq, (channel, msg_id, payload)) in sends.iter().chain([&end]).enumerate() {
             let msg = Msg {
-                delivery: *delivery,
+                channel: *channel,
                 msg_id: *msg_id,
                 payload: Bytes::from_static(payload.as_bytes()),
             };
@@ -740,10 +738,10 @@ mod tests {
     #[tokio::test]
     async fn serve_delivers_reliable_ordered_in_order_once() {
         let got = deliver(&[
-            (Delivery::ReliableOrdered, 1, "b"), // 0을 기다린다
-            (Delivery::ReliableOrdered, 0, "a"),
-            (Delivery::ReliableOrdered, 0, "a"), // 재전송 중복
-            (Delivery::ReliableOrdered, 2, "c"),
+            (Channel::Ordered, 1, "b"), // 0을 기다린다
+            (Channel::Ordered, 0, "a"),
+            (Channel::Ordered, 0, "a"), // 재전송 중복
+            (Channel::Ordered, 2, "c"),
         ])
         .await;
         assert_eq!(got, ["a", "b", "c"]);
@@ -752,10 +750,10 @@ mod tests {
     #[tokio::test]
     async fn serve_delivers_reliable_unordered_on_arrival_once() {
         let got = deliver(&[
-            (Delivery::ReliableUnordered, 1, "y"), // 0을 기다리지 않는다
-            (Delivery::ReliableUnordered, 1, "y"), // 재전송 중복
-            (Delivery::ReliableUnordered, 0, "x"),
-            (Delivery::ReliableOrdered, 0, "o"), // msg_id는 종류마다 따로 센다
+            (Channel::Unordered, 1, "y"), // 0을 기다리지 않는다
+            (Channel::Unordered, 1, "y"), // 재전송 중복
+            (Channel::Unordered, 0, "x"),
+            (Channel::Ordered, 0, "o"), // msg_id는 채널마다 따로 센다
         ])
         .await;
         assert_eq!(got, ["y", "x", "o"]);
@@ -787,14 +785,14 @@ mod tests {
         let server_tx = expect_connected(&mut server_events).await;
 
         client_tx
-            .send(Delivery::ReliableOrdered, Bytes::from_static(b"hi"))
+            .send(Channel::Ordered, Bytes::from_static(b"hi"))
             .unwrap();
         assert!(matches!(
             recv_event(&mut server_events).await.unwrap(),
             Event::Message { payload, .. } if payload == "hi"
         ));
         server_tx
-            .send(Delivery::ReliableOrdered, Bytes::from_static(b"yo"))
+            .send(Channel::Ordered, Bytes::from_static(b"yo"))
             .unwrap();
         assert!(matches!(
             recv_event(&mut client_events).await.unwrap(),

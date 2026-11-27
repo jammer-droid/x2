@@ -6,7 +6,7 @@ use bytes::{Bytes, BytesMut};
 use super::ack::RttEstimator;
 use super::packet::{MAX_BATCH_BYTES, MSG_HEADER_LEN, Msg, PacketHeader};
 use crate::error::Result;
-use crate::net::{Delivery, DisconnectReason};
+use crate::net::{Channel, DisconnectReason};
 use crate::util::seq_gt;
 use tracing::debug;
 
@@ -17,8 +17,8 @@ pub struct ReliableConfig {
     pub max_retries: u32,
 }
 
-/// msg_id는 종류마다 따로 세므로 신뢰 메시지는 (종류, msg_id)로 구분한다.
-type MsgKey = (Delivery, u16);
+/// msg_id는 채널마다 따로 세므로 신뢰 메시지는 (채널, msg_id)로 구분한다.
+type MsgKey = (Channel, u16);
 
 struct PendingMsg {
     payload: Bytes,
@@ -38,7 +38,7 @@ struct SentPacket {
  * 4. RTT 샘플링
  * 5. 최대 재시도 실패 판정
  *
- * 세 종류 모두 같은 seq 공간에서 패킷 번호를 받는다.
+ * 세 채널 모두 같은 seq 공간에서 패킷 번호를 받는다.
  * pending_msgs: 신뢰 메시지의 전송 대기열 + 아직 상대의 ACK를 받지 못한 미완료 메시지 저장소
  * unreliable: 다음 poll_packets에서 한 번만 보내고 잊는 메시지
  */
@@ -69,17 +69,17 @@ impl ReliableSender {
         }
     }
 
-    /// 받는 쪽이 종류마다 빈틈없이 이어지는 msg_id를 기다리므로 카운터를 따로 쓴다.
-    pub fn enqueue(&mut self, delivery: Delivery, payload: Bytes) {
-        let next_id = match delivery {
-            Delivery::ReliableOrdered => &mut self.next_ordered_id,
-            Delivery::ReliableUnordered => &mut self.next_unordered_id,
-            Delivery::Unreliable => {
+    /// 받는 쪽이 채널마다 빈틈없이 이어지는 msg_id를 기다리므로 카운터를 따로 쓴다.
+    pub fn enqueue(&mut self, channel: Channel, payload: Bytes) {
+        let next_id = match channel {
+            Channel::Ordered => &mut self.next_ordered_id,
+            Channel::Unordered => &mut self.next_unordered_id,
+            Channel::Unreliable => {
                 self.unreliable.push(payload);
                 return;
             }
         };
-        let key = (delivery, *next_id);
+        let key = (channel, *next_id);
         *next_id = next_id.wrapping_add(1);
 
         self.pending_msgs.insert(
@@ -148,10 +148,10 @@ impl ReliableSender {
 
         let mut msg_ids: Vec<MsgKey> = Vec::with_capacity(batch.len());
         for msg in batch.drain(..) {
-            if msg.delivery == Delivery::Unreliable {
+            if msg.channel == Channel::Unreliable {
                 continue;
             }
-            let key = (msg.delivery, msg.msg_id);
+            let key = (msg.channel, msg.msg_id);
             if let Some(pending) = self.pending_msgs.get_mut(&key) {
                 if pending.last_sent_at.is_some() {
                     pending.retries += 1;
@@ -200,13 +200,13 @@ impl ReliableSender {
                     if pending.retries >= self.max_retries {
                         return Err(DisconnectReason::RetriesExceeded);
                     }
-                    debug!(delivery = ?key.0, msg_id = key.1, retries = pending.retries + 1, ?rto, "retransmit");
+                    debug!(channel = ?key.0, msg_id = key.1, retries = pending.retries + 1, ?rto, "retransmit");
                 }
                 Some(_) => continue,
             }
 
             to_send.push(Msg {
-                delivery: key.0,
+                channel: key.0,
                 msg_id: key.1,
                 payload: pending.payload.clone(),
             });
@@ -214,7 +214,7 @@ impl ReliableSender {
 
         for payload in self.unreliable.drain(..) {
             to_send.push(Msg {
-                delivery: Delivery::Unreliable,
+                channel: Channel::Unreliable,
                 msg_id: 0,
                 payload,
             });
@@ -261,7 +261,7 @@ impl ReliableSender {
     }
 }
 
-/// ReliableUnordered 수신: 처음 받은 msg_id만 통과시킨다.
+/// Unordered 수신: 처음 받은 msg_id만 통과시킨다.
 #[derive(Default)]
 pub struct MsgDeduplicator {
     next_base: u16,
@@ -291,7 +291,7 @@ impl MsgDeduplicator {
     }
 }
 
-/// ReliableOrdered 수신: msg_id 순서대로 이어지는 payload만 내보내고, 앞선 번호가 빠졌으면 기다린다.
+/// Ordered 수신: msg_id 순서대로 이어지는 payload만 내보내고, 앞선 번호가 빠졌으면 기다린다.
 #[derive(Default)]
 pub struct OrderedRecvBuffer {
     next_expected: u16,
@@ -322,13 +322,13 @@ impl OrderedRecvBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::net::Delivery::{ReliableOrdered, ReliableUnordered, Unreliable};
+    use crate::net::Channel::{Ordered, Unordered, Unreliable};
     use crate::net::udp::MAX_PACKET_SIZE;
     use crate::net::udp::packet::{PACKET_HEADER_LEN, Packet};
 
-    fn msg(delivery: Delivery, msg_id: u16, payload: Bytes) -> Msg {
+    fn msg(channel: Channel, msg_id: u16, payload: Bytes) -> Msg {
         Msg {
-            delivery,
+            channel,
             msg_id,
             payload,
         }
@@ -363,9 +363,9 @@ mod tests {
         let p1 = Bytes::from(vec![2u8; 591]);
         let p2 = Bytes::from_static(b"overflow");
 
-        sender.enqueue(ReliableOrdered, p0.clone());
-        sender.enqueue(ReliableOrdered, p1.clone());
-        sender.enqueue(ReliableOrdered, p2.clone());
+        sender.enqueue(Ordered, p0.clone());
+        sender.enqueue(Ordered, p1.clone());
+        sender.enqueue(Ordered, p2.clone());
         assert_eq!(sender.pending_msgs.len(), 3);
 
         let packets = sender.poll_packets(t0, 42, 0b101).unwrap();
@@ -374,14 +374,11 @@ mod tests {
 
         let (h0, m0) = decode_packet(&packets[0]);
         assert_eq!(h0, PacketHeader::new(0, 42, 0b101));
-        assert_eq!(
-            m0,
-            vec![msg(ReliableOrdered, 0, p0), msg(ReliableOrdered, 1, p1)]
-        );
+        assert_eq!(m0, vec![msg(Ordered, 0, p0), msg(Ordered, 1, p1)]);
 
         let (h1, m1) = decode_packet(&packets[1]);
         assert_eq!(h1, PacketHeader::new(1, 42, 0b101));
-        assert_eq!(m1, vec![msg(ReliableOrdered, 2, p2)]);
+        assert_eq!(m1, vec![msg(Ordered, 2, p2)]);
 
         // ACK 전에는 pending_msgs가 그대로 유지된다.
         assert_eq!(sender.pending_msgs.len(), 3);
@@ -392,18 +389,15 @@ mod tests {
         let mut sender = ReliableSender::new(&TEST_CONFIG);
         let t0 = Instant::now();
 
-        sender.enqueue(ReliableOrdered, Bytes::from_static(b"hello"));
+        sender.enqueue(Ordered, Bytes::from_static(b"hello"));
 
         // 최초 전송: seq 0, retries 0
         let packets = sender.poll_packets(t0, 10, 0b1).unwrap();
         assert_eq!(packets.len(), 1);
         let (h0, m0) = decode_packet(&packets[0]);
         assert_eq!(h0, PacketHeader::new(0, 10, 0b1));
-        assert_eq!(
-            m0,
-            vec![msg(ReliableOrdered, 0, Bytes::from_static(b"hello"))]
-        );
-        assert_eq!(sender.pending_msgs[&(ReliableOrdered, 0)].retries, 0);
+        assert_eq!(m0, vec![msg(Ordered, 0, Bytes::from_static(b"hello"))]);
+        assert_eq!(sender.pending_msgs[&(Ordered, 0)].retries, 0);
 
         // RTO(200ms) 미만 경과 시 재전송하지 않고 seq도 소비하지 않는다.
         let before_rto = sender
@@ -419,7 +413,7 @@ mod tests {
         let (h1, m1) = decode_packet(&retrans[0]);
         assert_eq!(h1, PacketHeader::new(1, 15, 0b110));
         assert_eq!(m1, m0);
-        assert_eq!(sender.pending_msgs[&(ReliableOrdered, 0)].retries, 1);
+        assert_eq!(sender.pending_msgs[&(Ordered, 0)].retries, 1);
 
         // 재전송 직후에는 다시 rto 미만 동안 재전송하지 않는다.
         assert!(
@@ -432,7 +426,7 @@ mod tests {
         // ACK 수신 시 완료 처리 및 다음 poll에서 sent_packets / pending_order 정리
         assert_eq!(
             sender.on_ack(1, 0, t1 + Duration::from_millis(50)),
-            vec![(ReliableOrdered, 0)]
+            vec![(Ordered, 0)]
         );
         assert!(sender.pending_msgs.is_empty());
         assert!(
@@ -454,13 +448,13 @@ mod tests {
         //   seq 2: [msg 0, msg 1], seq 3: [msg 2]로 갈라진다.
         let setup = |t0: Instant| {
             let mut sender = ReliableSender::new(&TEST_CONFIG);
-            sender.enqueue(ReliableOrdered, Bytes::from(vec![0u8; 10]));
+            sender.enqueue(Ordered, Bytes::from(vec![0u8; 10]));
             let p0 = sender.poll_packets(t0, 0, 0).unwrap();
             assert_eq!(p0.len(), 1);
 
             let t_mid = t0 + Duration::from_millis(100);
-            sender.enqueue(ReliableOrdered, Bytes::from(vec![1u8; 590]));
-            sender.enqueue(ReliableOrdered, Bytes::from(vec![2u8; 591]));
+            sender.enqueue(Ordered, Bytes::from(vec![1u8; 590]));
+            sender.enqueue(Ordered, Bytes::from(vec![2u8; 591]));
             let p1 = sender.poll_packets(t_mid, 0, 0).unwrap();
             assert_eq!(p1.len(), 1);
             let (h1, m1) = decode_packet(&p1[0]);
@@ -487,7 +481,7 @@ mod tests {
         let t_ack1 = t_retrans + Duration::from_millis(20);
         assert_eq!(
             sender_a.on_ack(2, 0, t_ack1),
-            vec![(ReliableOrdered, 0), (ReliableOrdered, 1)]
+            vec![(Ordered, 0), (Ordered, 1)]
         );
         assert_eq!(sender_a.pending_msgs.len(), 1);
 
@@ -497,7 +491,7 @@ mod tests {
         assert!(sender_a.sent_packets.contains_key(&3));
 
         let t_ack2 = t_retrans + Duration::from_millis(40);
-        assert_eq!(sender_a.on_ack(1, 0, t_ack2), vec![(ReliableOrdered, 2)]);
+        assert_eq!(sender_a.on_ack(1, 0, t_ack2), vec![(Ordered, 2)]);
         assert!(sender_a.pending_msgs.is_empty());
         assert!(sender_a.poll_packets(t_ack2, 0, 0).unwrap().is_empty());
         assert!(sender_a.sent_packets.is_empty());
@@ -508,9 +502,9 @@ mod tests {
         let t_ack = t_retrans + Duration::from_millis(20);
         assert_eq!(
             sender_b.on_ack(2, 0, t_ack),
-            vec![(ReliableOrdered, 0), (ReliableOrdered, 1)]
+            vec![(Ordered, 0), (Ordered, 1)]
         );
-        assert_eq!(sender_b.on_ack(3, 0, t_ack), vec![(ReliableOrdered, 2)]);
+        assert_eq!(sender_b.on_ack(3, 0, t_ack), vec![(Ordered, 2)]);
         assert!(sender_b.pending_msgs.is_empty());
         assert!(sender_b.sent_packets.contains_key(&1)); // retain 전에는 남아 있음
 
@@ -524,28 +518,28 @@ mod tests {
         let t0 = Instant::now();
 
         // seq 0 (t0), seq 1 (t0 + 40ms) 전송
-        sender.enqueue(ReliableOrdered, Bytes::from_static(b"a"));
+        sender.enqueue(Ordered, Bytes::from_static(b"a"));
         assert_eq!(sender.poll_packets(t0, 0, 0).unwrap().len(), 1);
 
         let t1 = t0 + Duration::from_millis(40);
-        sender.enqueue(ReliableOrdered, Bytes::from_static(b"b"));
+        sender.enqueue(Ordered, Bytes::from_static(b"b"));
         assert_eq!(sender.poll_packets(t1, 0, 0).unwrap().len(), 1);
 
         // header.ack = 2(미등록)이고 ack_bits로만 seq 0이 확인된 경우:
         // msg 0은 완료되지만 RTT는 갱신되지 않는다.
         let acked = sender.on_ack(2, 1 << 1, t0 + Duration::from_millis(100));
-        assert_eq!(acked, vec![(ReliableOrdered, 0)]);
+        assert_eq!(acked, vec![(Ordered, 0)]);
         assert_eq!(sender.rtt.srtt, None);
         assert_eq!(sender.rtt.rto(), Duration::from_millis(200));
 
         // seq 2 (t0 + 100ms) 추가 전송 후, seq 1은 ack_bits로 / seq 2는 header.ack로 동시 확인
         let t2 = t0 + Duration::from_millis(100);
-        sender.enqueue(ReliableOrdered, Bytes::from_static(b"c"));
+        sender.enqueue(Ordered, Bytes::from_static(b"c"));
         assert_eq!(sender.poll_packets(t2, 0, 0).unwrap().len(), 1);
 
         // t0 + 150ms: seq 1 경과 110ms(ack_bits, 무시), seq 2 경과 50ms(직접 ack, 반영)
         let acked = sender.on_ack(2, 1 << 0, t0 + Duration::from_millis(150));
-        assert_eq!(acked, vec![(ReliableOrdered, 1), (ReliableOrdered, 2)]);
+        assert_eq!(acked, vec![(Ordered, 1), (Ordered, 2)]);
         assert_eq!(sender.rtt.srtt, Some(Duration::from_millis(50)));
         assert_eq!(sender.rtt.rto(), Duration::from_millis(100));
     }
@@ -570,16 +564,16 @@ mod tests {
         assert_eq!(sender.next_seq, 1);
 
         // 최초 전송(seq 1, retries 0) + 1차 재전송(seq 2, retries 1) + 2차 재전송(seq 3, retries 2)
-        sender.enqueue(ReliableOrdered, Bytes::from_static(b"ping"));
+        sender.enqueue(Ordered, Bytes::from_static(b"ping"));
         assert_eq!(sender.poll_packets(t0, 0, 0).unwrap().len(), 1);
 
         let t1 = t0 + Duration::from_millis(100);
         assert_eq!(sender.poll_packets(t1, 0, 0).unwrap().len(), 1);
-        assert_eq!(sender.pending_msgs[&(ReliableOrdered, 0)].retries, 1);
+        assert_eq!(sender.pending_msgs[&(Ordered, 0)].retries, 1);
 
         let t2 = t1 + Duration::from_millis(100);
         assert_eq!(sender.poll_packets(t2, 0, 0).unwrap().len(), 1);
-        assert_eq!(sender.pending_msgs[&(ReliableOrdered, 0)].retries, 2);
+        assert_eq!(sender.pending_msgs[&(Ordered, 0)].retries, 2);
 
         // max_retries(2) 도달 후 다시 rto 경과 시 RetriesExceeded 반환, seq 추가 소비 없음
         let t3 = t2 + Duration::from_millis(100);
@@ -592,26 +586,26 @@ mod tests {
     }
 
     #[test]
-    fn reliable_sender_counts_msg_ids_per_delivery() {
+    fn reliable_sender_counts_msg_ids_per_channel() {
         let mut sender = ReliableSender::new(&TEST_CONFIG);
 
-        sender.enqueue(ReliableOrdered, Bytes::from_static(b"o0"));
-        sender.enqueue(ReliableUnordered, Bytes::from_static(b"u0"));
-        sender.enqueue(ReliableOrdered, Bytes::from_static(b"o1"));
+        sender.enqueue(Ordered, Bytes::from_static(b"o0"));
+        sender.enqueue(Unordered, Bytes::from_static(b"u0"));
+        sender.enqueue(Ordered, Bytes::from_static(b"o1"));
         sender.enqueue(Unreliable, Bytes::from_static(b"x"));
-        sender.enqueue(ReliableUnordered, Bytes::from_static(b"u1"));
+        sender.enqueue(Unordered, Bytes::from_static(b"u1"));
 
-        // 신뢰 메시지는 종류마다 0부터 이어지는 msg_id를 받고, Unreliable은 뒤에 붙는다.
+        // 신뢰 메시지는 채널마다 0부터 이어지는 msg_id를 받고, Unreliable은 뒤에 붙는다.
         let packets = sender.poll_packets(Instant::now(), 0, 0).unwrap();
         assert_eq!(packets.len(), 1);
         let (_, msgs) = decode_packet(&packets[0]);
         assert_eq!(
             msgs,
             vec![
-                msg(ReliableOrdered, 0, Bytes::from_static(b"o0")),
-                msg(ReliableUnordered, 0, Bytes::from_static(b"u0")),
-                msg(ReliableOrdered, 1, Bytes::from_static(b"o1")),
-                msg(ReliableUnordered, 1, Bytes::from_static(b"u1")),
+                msg(Ordered, 0, Bytes::from_static(b"o0")),
+                msg(Unordered, 0, Bytes::from_static(b"u0")),
+                msg(Ordered, 1, Bytes::from_static(b"o1")),
+                msg(Unordered, 1, Bytes::from_static(b"u1")),
                 msg(Unreliable, 0, Bytes::from_static(b"x")),
             ]
         );
