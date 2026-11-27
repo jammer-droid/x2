@@ -30,11 +30,10 @@ src/
   net/udp/packet.rs    wire 코덱: PacketHeader, Packet, Control, Msg  (N3-3)
   net/udp/ack.rs       RecvAckState, RttEstimator, 보낸 패킷 추적     (N3-3, N3-5)
   net/udp/channel.rs   채널마다 송신 큐와 수신 상태              (N3-5)
-  net/udp/lossy.rs     손실 주입                                 (N3-4)
 examples/
   chat.rs              확인용 브로드캐스트 서버 + main
   chat_client.rs       chat에 UDP로 붙는 stdin 클라이언트
-  loss_check.rs        손실 아래 세 채널을 검사하는 하네스
+  loss_check.rs        손실 주입 프록시를 사이에 두고 세 채널을 검사하는 하네스 (N3-4)
 ```
 
 `net/udp/reliable.rs`는 N3-3에서 줄어들고 N3-5에서 없어진다.
@@ -162,9 +161,19 @@ N3-3 파일 분할
 
 N3-4 손실 주입
 
-- `udp.rs`의 `send_packets`가 유일한 송신 경로라 여기에 붙인다. rnet `udp.rs`의 `LossySender`(drop, dup, delay, seed)를 `net/udp/lossy.rs`로 옮긴다. `rand` 의존성이 생긴다.
-- 손실 설정을 `serve`와 `connect`에 어떻게 넘길지는 이 단계에서 정한다.
-- 확인: `loss_check`를 손실 아래에서 돌려 ReliableOrdered는 1000/1000에 순서 유지, ReliableUnordered는 1000/1000에 중복 없음, Unreliable은 중복 없이 받은 수만 보고. 손실률은 이 단계에서 정한다.
+- 손실은 net 안이 아니라 `loss_check` 안의 UDP 중계 프록시에서 넣는다. 클라이언트는 서버 대신 프록시에 connect하고, 프록시는 받은 datagram을 반대쪽으로 넘기면서 버리거나, 복제하거나, 늦춘다. dummynet이 하던 일을 프로세스 안에서 한다.
+- 이렇게 하는 이유
+  - 손실 주입은 확인용 도구라 `serve`와 `connect`의 인터페이스를 거기에 맞춰 바꾸지 않는다. net 코드는 그대로이고, 손실 아래에서 확인하는 코드가 제품 코드와 같다.
+  - connect·accept·disconnect 같은 제어 패킷도 손실을 겪는다. connect 송신은 `send_packets`를 거치지 않아서 `send_packets`에 붙이면 빠진다.
+  - `rand`는 examples만 쓰므로 dev-dependency다. `LossySender`도 프록시만 쓰므로 `loss_check.rs`에 둔다. `cargo test`에서 손실이 필요해지면 그때 `src`의 `#[cfg(test)]`로 옮긴다.
+- 프록시는 소켓 하나로 양방향을 중계한다. 보낸 주소가 서버면 마지막으로 본 클라이언트 주소로, 아니면 서버로 넘긴다. 클라이언트는 하나만 다룬다.
+- 손실 설정은 rnet `u6-ordered` 값을 쓴다. drop 0.3, dup 0.15, 지연 10–80ms, seed는 방향마다 42와 99.
+- 작은 단계
+  1. 이 계획을 고친다.
+  2. 손실 없이 넘기기만 하는 프록시를 `loss_check`에 넣고 connect를 프록시로 돌린다. 확인: 세 종류 1000/1000. 배선만 본다.
+  3. rnet `LossyConfig`, `LossySender`를 `loss_check.rs`로 옮기고 프록시 송신에 쓴다. `rand`를 dev-dependency로 더한다.
+  4. 진행 기록을 쓴다.
+- 확인: 손실 아래에서 ReliableOrdered는 1000/1000에 순서 유지, ReliableUnordered는 1000/1000에 중복 없음. Unreliable은 받은 수만 보고한다. dup 때문에 같은 메시지가 두 번 올라올 수 있고 Unreliable은 중복을 거르지 않으므로, 받은 수가 1000을 넘을 수 있다.
 
 N3-5 채널 분리
 
