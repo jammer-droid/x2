@@ -1,6 +1,6 @@
-//! UDP 신뢰 계층 전달 검증 (docs/plans/net.md N2).
+//! UDP 신뢰 계층 전달 검증 (docs/plans/net.md N2, N3-4).
 //!
-//! 지금은 손실 없이 돈다. 손실 아래 검증은 송신 경로에 손실을 넣는 lossy sender를 붙인 뒤 이 하네스로 한다.
+//! 클라이언트는 서버 대신 중계 프록시에 connect한다. 지금 프록시는 손실 없이 넘기기만 한다.
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -11,8 +11,6 @@ use tokio::sync::mpsc;
 use x2::error::{Error, Result};
 use x2::net::{Delivery, Event, udp};
 
-/// dummynet 규칙이 이 포트의 UDP에 손실을 건다 (docs/plans/net.md N2).
-const PORT: u16 = 9000;
 const TOTAL: u32 = 1000;
 const SEND_EVERY: Duration = Duration::from_millis(5);
 const DEADLINE: Duration = Duration::from_secs(60);
@@ -25,14 +23,16 @@ const KINDS: [Delivery; 3] = [
     Delivery::Unreliable,
 ];
 
-/// 한 프로세스에서 udp::serve와 udp::connect를 띄우고, 클라이언트가 세 종류를 TOTAL개씩 보낸다.
+/// 한 프로세스에서 udp::serve, 프록시, udp::connect를 띄우고, 클라이언트가 세 종류를 TOTAL개씩 보낸다.
 /// 서버가 받은 것을 세어 ReliableOrdered는 0..TOTAL이 순서대로 한 번씩,
 /// ReliableUnordered는 0..TOTAL이 순서와 상관없이 한 번씩 왔는지 본다. Unreliable은 받은 수만 센다.
 #[tokio::main]
 async fn main() -> Result<()> {
     x2::log::init();
-    let server_addr = SocketAddr::from(([127, 0, 0, 1], PORT));
-    let server_sock = UdpSocket::bind(server_addr).await?;
+    let server_sock = UdpSocket::bind("127.0.0.1:0").await?;
+    let server_addr = server_sock.local_addr()?;
+    let proxy_sock = UdpSocket::bind("127.0.0.1:0").await?;
+    let proxy_addr = proxy_sock.local_addr()?;
     let client_sock = UdpSocket::bind("127.0.0.1:0").await?;
     let (server_events_tx, mut server_events) = mpsc::unbounded_channel();
     let (client_events_tx, mut client_events) = mpsc::unbounded_channel();
@@ -44,9 +44,10 @@ async fn main() -> Result<()> {
         IDLE,
         TICK,
     ));
+    tokio::spawn(proxy(proxy_sock, server_addr));
     tokio::spawn(udp::connect(
         client_sock,
-        server_addr,
+        proxy_addr,
         client_events_tx,
         std::future::pending::<()>(),
         IDLE,
@@ -134,4 +135,22 @@ async fn main() -> Result<()> {
 fn record(received: &mut [Vec<u32>; 3], mut payload: Bytes) {
     let tag = payload.get_u8() as usize;
     received[tag].push(payload.get_u32());
+}
+
+/// 소켓 하나로 클라이언트와 서버 사이를 중계한다. 보낸 주소가 서버면 클라이언트로, 아니면 서버로 넘긴다.
+/// 클라이언트는 마지막으로 패킷을 보낸 주소 하나만 기억한다.
+async fn proxy(socket: UdpSocket, server: SocketAddr) -> Result<()> {
+    let mut buf = [0u8; udp::MAX_PACKET_SIZE];
+    let mut client = None;
+    loop {
+        let (len, from) = socket.recv_from(&mut buf).await?;
+        if from == server {
+            if let Some(client) = client {
+                socket.send_to(&buf[..len], client).await?;
+            }
+        } else {
+            client = Some(from);
+            socket.send_to(&buf[..len], server).await?;
+        }
+    }
 }
