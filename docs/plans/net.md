@@ -143,6 +143,7 @@ N3-2 공통 계층 반영
 - log
   - `src`의 `println!`/`eprintln!` 9곳(tcp 7, udp 2)을 `tracing` 매크로로 바꾼다. TCP는 접속 task를 `peer` 필드가 붙은 span으로 감싼다.
   - examples의 `main`이 `log::init()`을 부른다. examples에서 로그인 것(`joined`, `left`, `send failed`)은 `tracing`으로 바꾼다. `chat_client`가 받은 채팅을 찍는 것과 `loss_check`의 결과는 프로그램 출력이라 `println!`으로 둔다.
+  - 해 보고 정한 것: 연결·끊김 로그는 `Event`를 받은 앱이 남긴다. reason이 `Disconnected`에 실려 앱이 한 번에 찍을 수 있어서, TCP의 idle·shutdown 출력은 tracing으로 바꾸지 않고 지웠다. 재전송 `debug`는 `ReliableSender`가 peer 주소를 몰라 `peer` 필드 없이 남는다. 패킷 계층이 peer마다 하나가 되는 N3-5에서 붙인다.
 - 확인
   - `cargo test` 통과. reason마다 테스트가 하나씩 있다.
   - `chat` + `chat_client`에서 stdin 종료는 `Remote`, 서버 SIGINT는 클라이언트 쪽 `Remote`와 서버 쪽 `Shutdown`, 클라이언트를 강제 종료하면 `Timeout`이 찍힌다(그 클라이언트로 보내던 신뢰 메시지가 있으면 `RetriesExceeded`가 먼저 날 수 있다).
@@ -190,7 +191,7 @@ N3-6 메시지 protobuf
 | N1 | 완료 | `94188ed`, `bb8f34e`, `724d6db` | `cargo test` 27개 통과(`MAX_MESSAGE_LEN` 경계 포함). `cargo run --example chat`에 `t4-client`와 `nc -u`로 붙어 TCP↔UDP 메시지 전달, 끊을 때 `left` 확인. SIGINT 한 번에 두 serve가 종료되고 UDP peer도 `left`, TCP 클라이언트는 FIN(EOF) 수신. 접두어가 붙어 1188B를 넘는 브로드캐스트는 `TooLarge`로 로그. |
 | N2 | 완료 (손실 검증 미룸) | `1707bda`, `3eb57fa`, `2a8d45d`, `f05e0cb` | `cargo test` 72개 통과(패킷 코덱, ack, 재전송, 재시도 한도, 순서·중복 처리, connect/accept/disconnect, conn_id 재연결). `chat` + `chat_client` 두 개로 UDP 메시지 전달, stdin 종료 시 disconnect로 즉시 `left`, 서버 SIGINT 시 클라이언트 즉시 `disconnected`, 서버 없을 때 10초 뒤 `TimedOut`. `loss_check` 손실 없이 세 종류 1000/1000. 손실 아래 검증은 lossy sender 뒤로 미룸. |
 | N3-1 | 완료 | `3e7324e` | `cargo test` 73개 통과(기존 72개 + `util`의 `seq_gt`). `net`과 examples는 바뀌지 않음. 경고 없음. |
-| N3-2 | 대기 | | |
+| N3-2 | 완료 | `4c31eab`, `824fb7a`, `66b4da2` | `cargo test` 73개 통과(util 테스트 이동으로 72, TCP `Error` reason 테스트 추가로 73. UDP 테스트가 `Remote`·`Timeout`·`Replaced`·`Shutdown`·`RetriesExceeded`를 확인). `chat` + `chat_client` 두 개 + TCP `nc`: stdin 종료 `left reason=Remote`, 강제 종료한 클라이언트로 보내던 메시지가 있을 때 `RetriesExceeded`(그 전 `RUST_LOG=debug`에서 `retransmit` 20줄), 메시지가 없을 때 10초 뒤 `Timeout`, `nc`로 보낸 텍스트는 `read failed error=malformed: frame too large` 다음 `left reason=Error`, SIGINT에 서버 쪽 `Shutdown`과 클라이언트 쪽 `Remote`. `loss_check` 손실 없이 세 종류 1000/1000. `src`에 `println!`·`eprintln!`·`io::Result`·`SendError`·`MaxRetriesExceeded` 없음. stdin을 열어 둔 `chat_client`는 `disconnected`를 찍은 뒤에도 프로세스가 끝나지 않았다. tokio stdin의 blocking 읽기가 런타임 종료를 붙잡는 것으로 보이며, 이 단계에서 고치지 않았다. |
 | N3-3 | 대기 | | |
 | N3-4 | 대기 | | |
 | N3-5 | 대기 | | |
