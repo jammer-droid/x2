@@ -11,5 +11,5 @@
 
 - 메시지 최대 크기는 `net`의 `MAX_MESSAGE_LEN` 하나로 `PeerSender::send`에서 검사한다. 전송마다 따로 검사하면 같은 `send`가 전송에 따라 소켓 task 안에서 조용히 실패한다.
 - peer마다 `Connected` 1번 → `Message` 0번 이상 → `Disconnected` 1번 순서를 두 `serve`가 모두 지킨다. shutdown으로 끝날 때도 남은 peer마다 `Disconnected`를 보낸다.
-- `Disconnected`는 이쪽이 그 peer를 더 이상 연결로 보지 않는다는 뜻이고, 상대가 그 사실을 안다는 보장은 없다. TCP는 소켓을 닫아 FIN이 가지만, UDP는 상대가 자기 timeout으로 알게 된다.
+- `Disconnected`는 이쪽이 그 peer를 더 이상 연결로 보지 않는다는 뜻이고, 상대가 그 사실을 안다는 보장은 없다. TCP는 소켓을 닫아 FIN이 간다. UDP는 shutdown 때 disconnect 패킷을 한 번 보내고, 그 패킷이 유실되면 상대는 자기 timeout으로 알게 된다.
 - TCP는 `Delivery`를 무시한다. 세 종류 모두 신뢰·순서 보장으로 보낸다. `ReliableOrdered`보다 약한 보장을 요청해도 더 강하게 보내는 것이라 계약을 어기지 않는다.

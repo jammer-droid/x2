@@ -6,8 +6,8 @@ use std::net::SocketAddr;
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
-/// UDP 패킷 1200 - 패킷 헤더 8 - 메시지 헤더 5
-pub const MAX_MESSAGE_LEN: usize = 1187;
+/// UDP 패킷 1200 - 패킷 헤더 9 - 메시지 헤더 5
+pub const MAX_MESSAGE_LEN: usize = 1186;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PeerId {

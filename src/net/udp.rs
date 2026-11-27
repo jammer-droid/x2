@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
@@ -7,7 +9,7 @@ mod reliable;
 use crate::net::{Delivery, Event, PeerId, PeerSender};
 use bytes::Bytes;
 use reliable::{
-    MaxRetriesExceeded, Msg, MsgDeduplicator, OrderedRecvBuffer, PacketHeader, RecvAckState,
+    Control, MaxRetriesExceeded, Msg, MsgDeduplicator, OrderedRecvBuffer, Packet, RecvAckState,
     ReliableConfig, ReliableSender,
 };
 use tokio::io;
@@ -25,6 +27,7 @@ const RELIABLE: ReliableConfig = ReliableConfig {
 };
 
 struct Peer {
+    conn_id: u32,
     last_seen: Instant,
     recv_ack: RecvAckState,
     sender: ReliableSender,
@@ -33,6 +36,17 @@ struct Peer {
 }
 
 impl Peer {
+    fn new(conn_id: u32, now: Instant) -> Self {
+        Self {
+            conn_id,
+            last_seen: now,
+            recv_ack: RecvAckState::new(),
+            sender: ReliableSender::new(&RELIABLE),
+            ordered: OrderedRecvBuffer::default(),
+            dedup: MsgDeduplicator::default(),
+        }
+    }
+
     /// 새 메시지와 RTO가 지난 메시지를 패킷으로 만든다.
     /// 보낼 메시지가 없고 need_ack이면 ack만 담은 패킷을 하나 만든다.
     fn poll(&mut self, now: Instant, need_ack: bool) -> Result<Vec<Bytes>, MaxRetriesExceeded> {
@@ -78,27 +92,16 @@ impl PeerTable {
         }
     }
 
-    /// 처음 보는 주소면 등록하고 true, 이미 있으면 last_seen만 갱신하고 false.
-    fn touch(&mut self, addr: SocketAddr, now: Instant) -> bool {
-        match self.peers.get_mut(&addr) {
-            Some(peer) => {
-                peer.last_seen = now; // 갱신
-                false
-            }
-            None => {
-                self.peers.insert(
-                    addr,
-                    Peer {
-                        last_seen: now,
-                        recv_ack: RecvAckState::new(),
-                        sender: ReliableSender::new(&RELIABLE),
-                        ordered: OrderedRecvBuffer::default(),
-                        dedup: MsgDeduplicator::default(),
-                    },
-                );
-                true
-            }
-        }
+    /// 새 연결을 등록한다. 같은 주소에 있던 연결 상태는 버린다.
+    fn insert(&mut self, addr: SocketAddr, conn_id: u32, now: Instant) {
+        self.peers.insert(addr, Peer::new(conn_id, now));
+    }
+
+    /// 연결된 주소면 last_seen을 갱신하고 peer를 돌려준다.
+    fn touch(&mut self, addr: SocketAddr, now: Instant) -> Option<&mut Peer> {
+        let peer = self.peers.get_mut(&addr)?;
+        peer.last_seen = now;
+        Some(peer)
     }
 
     fn remove_expired(&mut self, now: Instant) -> Vec<SocketAddr> {
@@ -122,7 +125,7 @@ impl PeerTable {
     }
 }
 
-async fn send_packets(socket: &UdpSocket, addr: SocketAddr, packets: Vec<Bytes>) {
+async fn send_packets(socket: &UdpSocket, addr: SocketAddr, packets: impl IntoIterator<Item = Bytes>) {
     for packet in packets {
         if let Err(e) = socket.send_to(&packet, addr).await {
             eprintln!("[{addr}] send to error {e}");
@@ -130,18 +133,73 @@ async fn send_packets(socket: &UdpSocket, addr: SocketAddr, packets: Vec<Bytes>)
     }
 }
 
-/// shutdown이 끝날 때까지 패킷을 받는다.
-/// 받은 패킷의 메시지마다 Message를 넘긴다. 처음 보는 주소면 그 앞에 Connected를 보낸다.
-/// 형식이 틀린 datagram은 버리고 peer로 받지 않는다.
-/// 신뢰 메시지는 ack가 올 때까지 tick마다 RTO를 확인해 다시 보낸다.
-/// tick마다 보낼 것이 없는 peer에는 ack만 담은 패킷을 보내 heartbeat를 겸한다.
-/// timeout 동안 패킷이 없던 peer, 재시도 한도를 넘긴 peer, shutdown 때 남아 있던 peer에는 Disconnected를 보낸다.
+/// shutdown이 끝날 때까지 connect를 받고 연결된 peer와 패킷을 주고받는다.
+/// connect를 받으면 accept로 답하고 Connected를 보낸다. 연결되지 않은 주소의 데이터와 형식이 틀린 datagram은 버린다.
 pub async fn serve<F: Future>(
     socket: UdpSocket,
     events: mpsc::UnboundedSender<Event>,
     shutdown: F,
     timeout: Duration,
     tick_interval: Duration,
+) -> io::Result<()> {
+    run(socket, events, shutdown, timeout, tick_interval, None).await
+}
+
+/// server에 connect를 tick마다 보내고, accept를 받으면 Connected를 보낸 뒤 serve와 같이 주고받는다.
+/// timeout 안에 accept가 없으면 TimedOut 에러를 돌려준다. 연결이 끊기거나 shutdown이 끝나면 Ok로 끝난다.
+pub async fn connect<F: Future>(
+    socket: UdpSocket,
+    server: SocketAddr,
+    events: mpsc::UnboundedSender<Event>,
+    shutdown: F,
+    timeout: Duration,
+    tick_interval: Duration,
+) -> io::Result<()> {
+    let mut shutdown = std::pin::pin!(shutdown);
+    // 같은 주소에서 다시 연결해도 상대가 새 연결로 알아보도록 연결마다 다른 값을 쓴다.
+    let conn_id = RandomState::new().build_hasher().finish() as u32;
+    let connect = Control::Connect.encode(conn_id);
+    let deadline = Instant::now() + timeout;
+    let mut interval = tokio::time::interval(tick_interval);
+    let mut buf = [0u8; MAX_PACKET_SIZE];
+
+    loop {
+        tokio::select! {
+            _ = interval.tick() => {
+                if Instant::now() >= deadline {
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, "no accept from server"));
+                }
+                socket.send_to(&connect, server).await?;
+            }
+            res = socket.recv_from(&mut buf) => {
+                let (len, addr) = res?;
+                let accepted = Packet::decode(&buf[..len])
+                    .is_ok_and(|packet| packet == Packet::Control(Control::Accept, conn_id));
+                if addr == server && accepted {
+                    break;
+                }
+            }
+            _ = &mut shutdown => return Ok(()),
+        }
+    }
+
+    run(socket, events, shutdown, timeout, tick_interval, Some((server, conn_id))).await
+}
+
+/// server가 None이면 connect를 받는다.
+/// Some이면 그 상대와 연결된 상태로 시작하고, connect는 받지 않으며, 그 연결이 끊기면 끝난다.
+///
+/// 신뢰 메시지는 ack가 올 때까지 tick마다 RTO를 확인해 다시 보낸다.
+/// tick마다 보낼 것이 없는 peer에는 ack만 담은 패킷을 보내 heartbeat를 겸한다.
+/// disconnect를 받은 peer, timeout 동안 패킷이 없던 peer, 재시도 한도를 넘긴 peer,
+/// shutdown 때 남아 있던 peer에는 Disconnected를 보낸다.
+async fn run<F: Future>(
+    socket: UdpSocket,
+    events: mpsc::UnboundedSender<Event>,
+    shutdown: F,
+    timeout: Duration,
+    tick_interval: Duration,
+    server: Option<(SocketAddr, u32)>,
 ) -> io::Result<()> {
     tokio::pin!(shutdown);
 
@@ -151,13 +209,20 @@ pub async fn serve<F: Future>(
     let mut interval = tokio::time::interval(tick_interval);
     let mut failed: Vec<SocketAddr> = Vec::new();
 
+    // events가 닫혔으면 앱이 끝난 것이므로 같이 끝낸다.
+    if let Some((addr, conn_id)) = server {
+        table.insert(addr, conn_id, Instant::now());
+        let tx = PeerSender::udp(addr, out_tx.clone());
+        if events.send(Event::Connected { peer: PeerId::Udp(addr), tx }).is_err() {
+            return Ok(());
+        }
+    }
+
     loop {
         tokio::select! {
             res = socket.recv_from(&mut buf) => {
                 let (len, addr) = res?;
-                let decoded = PacketHeader::decode(&buf[..len])
-                    .and_then(|(header, body)| Ok((header, Msg::decode_message(body)?)));
-                let (header, msgs) = match decoded {
+                let packet = match Packet::decode(&buf[..len]) {
                     Ok(packet) => packet,
                     Err(e) => {
                         eprintln!("[{addr}] bad packet {e}");
@@ -165,25 +230,53 @@ pub async fn serve<F: Future>(
                     }
                 };
                 let now = Instant::now();
-                if table.touch(addr, now) {
-                    let tx = PeerSender::udp(addr, out_tx.clone());
-                    if let Err(e) = events.send(Event::Connected { peer: PeerId::Udp(addr), tx }) {
-                        eprintln!("[{addr}] Connected error {e}");
-                        return Ok(());
+                match packet {
+                    Packet::Control(Control::Connect, conn_id) if server.is_none() => {
+                        match table.peers.get(&addr) {
+                            // accept가 유실돼 같은 connect가 다시 왔다. accept만 다시 보낸다.
+                            Some(peer) if peer.conn_id == conn_id => {}
+                            existing => {
+                                // 같은 주소에서 새 conn_id가 오면 상대가 다시 시작한 것이다. 이전 연결은 끊는다.
+                                if existing.is_some()
+                                    && events.send(Event::Disconnected { peer: PeerId::Udp(addr) }).is_err()
+                                {
+                                    return Ok(());
+                                }
+                                table.insert(addr, conn_id, now);
+                                let tx = PeerSender::udp(addr, out_tx.clone());
+                                if events.send(Event::Connected { peer: PeerId::Udp(addr), tx }).is_err() {
+                                    return Ok(());
+                                }
+                            }
+                        }
+                        send_packets(&socket, addr, [Control::Accept.encode(conn_id)]).await;
                     }
-                }
-                let peer = table.peers.get_mut(&addr).expect("touch로 등록했다");
-                peer.recv_ack.on_recv(header.seq);
-                peer.sender.on_ack(header.ack, header.ack_bits, now);
-                // 메시지가 든 패킷은 바로 ack한다. ack만 든 패킷에도 ack하면 양쪽이 끝없이 주고받는다.
-                match peer.poll(now, !msgs.is_empty()) {
-                    Ok(packets) => send_packets(&socket, addr, packets).await,
-                    Err(MaxRetriesExceeded) => failed.push(addr),
-                }
-                for payload in peer.receive(msgs) {
-                    if let Err(e) = events.send(Event::Message { peer: PeerId::Udp(addr), payload }) {
-                        eprintln!("[{addr}] Message error {e}");
-                        return Ok(());
+                    Packet::Control(Control::Disconnect, conn_id) => {
+                        if table.peers.get(&addr).is_some_and(|peer| peer.conn_id == conn_id) {
+                            table.peers.remove(&addr);
+                            if events.send(Event::Disconnected { peer: PeerId::Udp(addr) }).is_err() {
+                                return Ok(());
+                            }
+                        }
+                    }
+                    // 연결을 맺은 뒤 늦게 온 accept, connect를 받지 않는 쪽에 온 connect
+                    Packet::Control(..) => {}
+                    Packet::Data(header, msgs) => {
+                        let Some(peer) = table.touch(addr, now) else {
+                            continue;
+                        };
+                        peer.recv_ack.on_recv(header.seq);
+                        peer.sender.on_ack(header.ack, header.ack_bits, now);
+                        // 메시지가 든 패킷은 바로 ack한다. ack만 든 패킷에도 ack하면 양쪽이 끝없이 주고받는다.
+                        match peer.poll(now, !msgs.is_empty()) {
+                            Ok(packets) => send_packets(&socket, addr, packets).await,
+                            Err(MaxRetriesExceeded) => failed.push(addr),
+                        }
+                        for payload in peer.receive(msgs) {
+                            if events.send(Event::Message { peer: PeerId::Udp(addr), payload }).is_err() {
+                                return Ok(());
+                            }
+                        }
                     }
                 }
             }
@@ -200,8 +293,7 @@ pub async fn serve<F: Future>(
             _ = interval.tick() => {
                 let now = Instant::now();
                 for addr in table.remove_expired(now) {
-                    if let Err(e) = events.send(Event::Disconnected { peer: PeerId::Udp(addr) }) {
-                        eprintln!("[{addr}] Disconnected error {e}");
+                    if events.send(Event::Disconnected { peer: PeerId::Udp(addr) }).is_err() {
                         return Ok(());
                     }
                 }
@@ -213,8 +305,10 @@ pub async fn serve<F: Future>(
                 }
             }
             _ = &mut shutdown => {
-                // TCP처럼 남은 peer마다 Disconnected를 한 번씩 보낸다 (ADR 0002).
-                for addr in table.peers.keys() {
+                // 남은 peer에 disconnect를 한 번 보내고, TCP처럼 앱에도 Disconnected를 보낸다 (ADR 0002).
+                // disconnect가 유실되면 상대는 자기 timeout으로 끊는다.
+                for (addr, peer) in &table.peers {
+                    send_packets(&socket, *addr, [Control::Disconnect.encode(peer.conn_id)]).await;
                     let _ = events.send(Event::Disconnected { peer: PeerId::Udp(*addr) });
                 }
                 return Ok(());
@@ -222,12 +316,12 @@ pub async fn serve<F: Future>(
         }
         for addr in failed.drain(..) {
             table.peers.remove(&addr);
-            if let Err(e) = events.send(Event::Disconnected {
-                peer: PeerId::Udp(addr),
-            }) {
-                eprintln!("[{addr}] Disconnected error {e}");
+            if events.send(Event::Disconnected { peer: PeerId::Udp(addr) }).is_err() {
                 return Ok(());
             }
+        }
+        if server.is_some() && table.peers.is_empty() {
+            return Ok(());
         }
     }
 }
@@ -236,21 +330,22 @@ pub async fn serve<F: Future>(
 mod tests {
     use super::*;
     use bytes::BytesMut;
+    use reliable::PacketHeader;
 
     fn addr(port: u16) -> SocketAddr {
         SocketAddr::from(([127, 0, 0, 1], port))
     }
 
     #[test]
-    fn test_touch_first_and_retouch() {
+    fn test_touch_refreshes_only_connected_peers() {
         let addr1 = addr(10001);
         let addr2 = addr(10002);
         let mut table = PeerTable::new(Duration::from_secs(5));
         let t0 = Instant::now();
 
-        assert!(table.touch(addr1, t0));
-        assert!(!table.touch(addr1, t0));
-        assert!(table.touch(addr2, t0));
+        table.insert(addr1, 1, t0);
+        assert!(table.touch(addr1, t0).is_some());
+        assert!(table.touch(addr2, t0).is_none());
     }
 
     #[test]
@@ -258,7 +353,7 @@ mod tests {
         let addr1 = addr(10001);
         let mut table = PeerTable::new(Duration::from_millis(200)); // expired at 200
         let t0 = Instant::now();
-        assert!(table.touch(addr1, t0)); // t = 0
+        table.insert(addr1, 1, t0); // t = 0
 
         let res = table.remove_expired(t0 + Duration::from_millis(199)); // t = 199
         assert!(res.is_empty());
@@ -277,13 +372,13 @@ mod tests {
         let addr2 = addr(10002);
         let t0 = Instant::now();
 
-        assert!(table.touch(addr1, t0));
-        assert!(table.touch(addr2, t0));
+        table.insert(addr1, 1, t0);
+        table.insert(addr2, 2, t0);
 
         let t101 = t0 + Duration::from_millis(101); // t = 101
         assert!(table.remove_expired(t101).is_empty());
 
-        assert!(!table.touch(addr1, t101)); // renew addr1 at t = 101
+        assert!(table.touch(addr1, t101).is_some()); // renew addr1 at t = 101
 
         let t201 = t0 + Duration::from_millis(201); // t = 201
         let expired = table.remove_expired(t201);
@@ -303,8 +398,8 @@ mod tests {
         let addr2 = addr(10002);
         let t0 = Instant::now();
 
-        assert!(table.touch(addr1, t0));
-        assert!(table.touch(addr2, t0));
+        table.insert(addr1, 1, t0);
+        table.insert(addr2, 2, t0);
 
         let expired = table.remove_expired(t0 + Duration::from_millis(200));
         assert_eq!(expired.len(), 2);
@@ -314,18 +409,16 @@ mod tests {
     }
 
     #[test]
-    fn test_connect_after_expire() {
+    fn test_touch_after_expire_needs_new_connect() {
         let mut table = PeerTable::new(Duration::from_millis(200));
         let addr1 = addr(10001);
         let t0 = Instant::now();
 
-        assert!(table.touch(addr1, t0));
+        table.insert(addr1, 1, t0);
 
         let expired = table.remove_expired(t0 + Duration::from_millis(200)); // t = 200
         assert_eq!(expired, vec![addr1]);
-        assert!(table.peers.is_empty());
-
-        assert!(table.touch(addr1, t0 + Duration::from_millis(400))); // new touch at t = 400
+        assert!(table.touch(addr1, t0 + Duration::from_millis(400)).is_none());
     }
 
     async fn spawn_serve(
@@ -361,6 +454,18 @@ mod tests {
             .expect("timed out waiting for event")
     }
 
+    async fn expect_connected(events_rx: &mut mpsc::UnboundedReceiver<Event>) -> PeerSender {
+        match recv_event(events_rx).await.unwrap() {
+            Event::Connected { tx, .. } => tx,
+            _ => panic!("expected Event::Connected"),
+        }
+    }
+
+    async fn assert_no_event(events_rx: &mut mpsc::UnboundedReceiver<Event>) {
+        let res = tokio::time::timeout(Duration::from_millis(100), events_rx.recv()).await;
+        assert!(res.is_err(), "unexpected event");
+    }
+
     fn encode(header: PacketHeader, msgs: &[Msg]) -> BytesMut {
         let mut buf = BytesMut::new();
         Msg::encode_packet(&header, msgs, &mut buf).unwrap();
@@ -368,7 +473,7 @@ mod tests {
     }
 
     /// 테스트 클라이언트가 보내는 Unreliable 메시지 하나짜리 패킷. 서버에게 받은 패킷이 없다고 ack한다.
-    fn packet(seq: u16, payload: &'static [u8]) -> BytesMut {
+    fn data(seq: u16, payload: &'static [u8]) -> BytesMut {
         encode(
             PacketHeader::new(seq, u16::MAX, 0),
             &[Msg {
@@ -379,16 +484,19 @@ mod tests {
         )
     }
 
-    /// wait 안에 메시지가 든 패킷이 오면 돌려준다. ack만 든 패킷(즉시 ack, heartbeat)은 건너뛴다.
-    async fn recv_msgs(sock: &UdpSocket, wait: Duration) -> Option<(PacketHeader, Vec<Msg>)> {
+    /// wait 안에 keep이 고른 패킷이 오면 돌려준다. 고르지 않은 패킷은 건너뛴다.
+    async fn recv_packet(
+        sock: &UdpSocket,
+        wait: Duration,
+        keep: impl Fn(&Packet) -> bool,
+    ) -> Option<Packet> {
         let mut buf = [0u8; MAX_PACKET_SIZE];
         tokio::time::timeout(wait, async {
             loop {
                 let n = sock.recv(&mut buf).await.unwrap();
-                let (header, body) = PacketHeader::decode(&buf[..n]).unwrap();
-                let msgs = Msg::decode_message(body).unwrap();
-                if !msgs.is_empty() {
-                    return (header, msgs);
+                let packet = Packet::decode(&buf[..n]).unwrap();
+                if keep(&packet) {
+                    return packet;
                 }
             }
         })
@@ -396,16 +504,38 @@ mod tests {
         .ok()
     }
 
+    /// 메시지가 든 데이터 패킷만 돌려준다. ack만 든 패킷(즉시 ack, heartbeat)은 건너뛴다.
+    async fn recv_msgs(sock: &UdpSocket, wait: Duration) -> Option<(PacketHeader, Vec<Msg>)> {
+        let packet = recv_packet(sock, wait, |p| matches!(p, Packet::Data(_, msgs) if !msgs.is_empty()));
+        match packet.await? {
+            Packet::Data(header, msgs) => Some((header, msgs)),
+            _ => unreachable!(),
+        }
+    }
+
+    async fn client_socket(server_addr: SocketAddr) -> UdpSocket {
+        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        client.connect(server_addr).await.unwrap();
+        client
+    }
+
+    async fn handshake(client: &UdpSocket, conn_id: u32) {
+        client.send(&Control::Connect.encode(conn_id)).await.unwrap();
+        let accept = Packet::Control(Control::Accept, conn_id);
+        recv_packet(client, Duration::from_secs(1), |p| *p == accept)
+            .await
+            .expect("timed out waiting for accept");
+    }
+
     #[tokio::test]
     async fn serve_connect_message_and_reply() {
+        // tick이 길어서 테스트 동안 heartbeat가 끼어들지 않는다.
         let (server_addr, mut events_rx, shutdown_tx, handle) =
-            spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
+            spawn_serve(Duration::from_secs(10), Duration::from_secs(5)).await;
 
-        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let client = client_socket(server_addr).await;
         let client_addr = client.local_addr().unwrap();
-        client.connect(server_addr).await.unwrap();
-
-        client.send(&packet(0, b"hello")).await.unwrap();
+        handshake(&client, 7).await;
 
         let tx = match recv_event(&mut events_rx).await.unwrap() {
             Event::Connected { peer, tx } => {
@@ -415,33 +545,23 @@ mod tests {
             _ => panic!("expected Event::Connected"),
         };
 
-        match recv_event(&mut events_rx).await.unwrap() {
-            Event::Message { peer, payload } => {
-                assert_eq!(peer, PeerId::Udp(client_addr));
-                assert_eq!(payload, Bytes::from_static(b"hello"));
-            }
-            _ => panic!("expected Event::Message"),
-        }
+        client.send(&data(0, b"hello")).await.unwrap();
+        assert!(matches!(
+            recv_event(&mut events_rx).await.unwrap(),
+            Event::Message { peer, payload } if peer == PeerId::Udp(client_addr) && payload == "hello"
+        ));
 
-        // 메시지가 든 패킷은 바로 ack한다. 서버의 첫 패킷(seq 0)이 클라이언트 seq 0을 ack한다.
-        let mut buf = [0u8; MAX_PACKET_SIZE];
-        let n = tokio::time::timeout(Duration::from_secs(1), client.recv(&mut buf))
-            .await
-            .expect("timed out waiting for ack")
-            .unwrap();
-        let (header, body) = PacketHeader::decode(&buf[..n]).unwrap();
-        assert_eq!(header, PacketHeader::new(0, 0, 0));
-        assert!(body.is_empty());
+        // 메시지가 든 패킷은 바로 ack한다. 다음 heartbeat는 5s 뒤라 1s 안에 오는 ack는 즉시 ack다.
+        // serve가 시작할 때 interval의 첫 tick이 heartbeat(ack = u16::MAX)를 먼저 보낼 수 있어 건너뛴다.
+        let acks_hello = |p: &Packet| matches!(p, Packet::Data(header, _) if header.ack == 0);
+        let ack = recv_packet(&client, Duration::from_secs(1), acks_hello).await;
+        assert!(matches!(ack, Some(Packet::Data(_, msgs)) if msgs.is_empty()));
 
-        // 두 번째 패킷에서는 Connected 없이 Message만 와야 한다.
-        client.send(&packet(1, b"world")).await.unwrap();
-        match recv_event(&mut events_rx).await.unwrap() {
-            Event::Message { peer, payload } => {
-                assert_eq!(peer, PeerId::Udp(client_addr));
-                assert_eq!(payload, Bytes::from_static(b"world"));
-            }
-            _ => panic!("expected Event::Message"),
-        }
+        client.send(&data(1, b"world")).await.unwrap();
+        assert!(matches!(
+            recv_event(&mut events_rx).await.unwrap(),
+            Event::Message { payload, .. } if payload == "world"
+        ));
 
         // PeerSender로 보낸 응답이 클라이언트 소켓에 도착한다.
         tx.send(Delivery::Unreliable, Bytes::from_static(b"reply"))
@@ -460,10 +580,16 @@ mod tests {
             }]
         );
 
-        // shutdown 시 남은 peer에 Disconnected를 보내고 종료한다.
+        // shutdown 시 남은 peer에 disconnect 패킷과 Disconnected를 보내고 종료한다.
         // events sender가 drop되어 그 뒤 recv()는 None을 반환한다.
         let _ = shutdown_tx.send(());
         handle.await.unwrap().unwrap();
+        let disconnect = Packet::Control(Control::Disconnect, 7);
+        assert!(
+            recv_packet(&client, Duration::from_secs(1), |p| *p == disconnect)
+                .await
+                .is_some()
+        );
         assert!(matches!(
             recv_event(&mut events_rx).await.unwrap(),
             Event::Disconnected { peer } if peer == PeerId::Udp(client_addr)
@@ -476,23 +602,10 @@ mod tests {
         let (server_addr, mut events_rx, shutdown_tx, handle) =
             spawn_serve(Duration::from_millis(80), Duration::from_millis(20)).await;
 
-        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let client = client_socket(server_addr).await;
         let client_addr = client.local_addr().unwrap();
-        client.connect(server_addr).await.unwrap();
-
-        client.send(&packet(0, b"ping")).await.unwrap();
-
-        let tx = match recv_event(&mut events_rx).await.unwrap() {
-            Event::Connected { peer, tx } => {
-                assert_eq!(peer, PeerId::Udp(client_addr));
-                tx
-            }
-            _ => panic!("expected Event::Connected"),
-        };
-        assert!(matches!(
-            recv_event(&mut events_rx).await.unwrap(),
-            Event::Message { peer, payload } if peer == PeerId::Udp(client_addr) && payload == Bytes::from_static(b"ping")
-        ));
+        handshake(&client, 1).await;
+        let tx = expect_connected(&mut events_rx).await;
 
         // timeout 경과 후 Disconnected가 발행된다.
         match recv_event(&mut events_rx).await.unwrap() {
@@ -509,15 +622,12 @@ mod tests {
             "expired peer must not receive messages"
         );
 
-        // 만료 뒤 같은 주소로 다시 보내면 새 Connected + Message가 발행된다.
-        client.send(&packet(1, b"back")).await.unwrap();
+        // 만료 뒤에는 데이터를 보내도 버리고, 다시 connect해야 연결된다.
+        client.send(&data(0, b"back")).await.unwrap();
+        handshake(&client, 2).await;
         assert!(matches!(
             recv_event(&mut events_rx).await.unwrap(),
             Event::Connected { peer, .. } if peer == PeerId::Udp(client_addr)
-        ));
-        assert!(matches!(
-            recv_event(&mut events_rx).await.unwrap(),
-            Event::Message { peer, payload } if peer == PeerId::Udp(client_addr) && payload == Bytes::from_static(b"back")
         ));
 
         let _ = shutdown_tx.send(());
@@ -529,39 +639,13 @@ mod tests {
         let (server_addr, mut events_rx, shutdown_tx, handle) =
             spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
 
-        let client1 = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let addr1 = client1.local_addr().unwrap();
-        client1.connect(server_addr).await.unwrap();
+        let client1 = client_socket(server_addr).await;
+        handshake(&client1, 1).await;
+        let tx1 = expect_connected(&mut events_rx).await;
 
-        let client2 = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let addr2 = client2.local_addr().unwrap();
-        client2.connect(server_addr).await.unwrap();
-
-        client1.send(&packet(0, b"from-1")).await.unwrap();
-        let tx1 = match recv_event(&mut events_rx).await.unwrap() {
-            Event::Connected { peer, tx } => {
-                assert_eq!(peer, PeerId::Udp(addr1));
-                tx
-            }
-            _ => panic!("expected Connected for client1"),
-        };
-        assert!(matches!(
-            recv_event(&mut events_rx).await.unwrap(),
-            Event::Message { peer, payload } if peer == PeerId::Udp(addr1) && payload == Bytes::from_static(b"from-1")
-        ));
-
-        client2.send(&packet(0, b"from-2")).await.unwrap();
-        let tx2 = match recv_event(&mut events_rx).await.unwrap() {
-            Event::Connected { peer, tx } => {
-                assert_eq!(peer, PeerId::Udp(addr2));
-                tx
-            }
-            _ => panic!("expected Connected for client2"),
-        };
-        assert!(matches!(
-            recv_event(&mut events_rx).await.unwrap(),
-            Event::Message { peer, payload } if peer == PeerId::Udp(addr2) && payload == Bytes::from_static(b"from-2")
-        ));
+        let client2 = client_socket(server_addr).await;
+        handshake(&client2, 2).await;
+        let tx2 = expect_connected(&mut events_rx).await;
 
         tx1.send(Delivery::Unreliable, Bytes::from_static(b"to-1"))
             .unwrap();
@@ -569,10 +653,10 @@ mod tests {
             .unwrap();
 
         let (_, msgs1) = recv_msgs(&client1, Duration::from_secs(1)).await.unwrap();
-        assert_eq!(msgs1[0].payload, Bytes::from_static(b"to-1"));
+        assert_eq!(msgs1[0].payload, "to-1");
 
         let (_, msgs2) = recv_msgs(&client2, Duration::from_secs(1)).await.unwrap();
-        assert_eq!(msgs2[0].payload, Bytes::from_static(b"to-2"));
+        assert_eq!(msgs2[0].payload, "to-2");
 
         let _ = shutdown_tx.send(());
         handle.await.unwrap().unwrap();
@@ -585,9 +669,8 @@ mod tests {
 
         drop(events_rx);
 
-        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        client.connect(server_addr).await.unwrap();
-        client.send(&packet(0, b"hello")).await.unwrap();
+        let client = client_socket(server_addr).await;
+        client.send(&Control::Connect.encode(1)).await.unwrap();
 
         let res = tokio::time::timeout(Duration::from_secs(1), handle)
             .await
@@ -596,29 +679,115 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn serve_drops_malformed_datagram_without_connecting() {
+    async fn serve_drops_malformed_and_unconnected_datagrams() {
         let (server_addr, mut events_rx, shutdown_tx, handle) =
             spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
 
-        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        client.connect(server_addr).await.unwrap();
+        let client = client_socket(server_addr).await;
 
-        // 패킷 헤더보다 짧은 datagram, 메시지 len(9)이 남은 본문(1B)보다 긴 패킷
+        // 알 수 없는 type, 메시지 len(9)이 남은 본문(1B)보다 긴 패킷, connect 없이 보낸 데이터
         client.send(b"hello").await.unwrap();
         client
-            .send(&[0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 9, b'x'])
+            .send(&[0, 0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 9, b'x'])
             .await
             .unwrap();
-        client.send(&packet(0, b"ok")).await.unwrap();
+        client.send(&data(0, b"early")).await.unwrap();
 
-        // 버린 datagram은 이벤트를 내지 않으므로 첫 이벤트가 정상 패킷의 Connected다.
+        // 버린 datagram은 이벤트를 내지 않으므로 첫 이벤트가 connect의 Connected다.
+        handshake(&client, 1).await;
+        expect_connected(&mut events_rx).await;
+        client.send(&data(1, b"ok")).await.unwrap();
         assert!(matches!(
             recv_event(&mut events_rx).await.unwrap(),
-            Event::Connected { .. }
+            Event::Message { payload, .. } if payload == "ok"
         ));
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn serve_resends_accept_for_repeated_connect() {
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
+            spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
+
+        let client = client_socket(server_addr).await;
+        handshake(&client, 5).await;
+        expect_connected(&mut events_rx).await;
+
+        // accept가 유실된 상황: 같은 conn_id의 connect에는 accept만 다시 보내고 새 연결로 보지 않는다.
+        handshake(&client, 5).await;
+        assert_no_event(&mut events_rx).await;
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn serve_resets_peer_on_new_conn_id() {
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
+            spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
+
+        let client = client_socket(server_addr).await;
+        handshake(&client, 1).await;
+        expect_connected(&mut events_rx).await;
+
+        // msg_id 1은 0을 기다리며 붙잡힌다.
+        let held = Msg {
+            delivery: Delivery::ReliableOrdered,
+            msg_id: 1,
+            payload: Bytes::from_static(b"held"),
+        };
+        client
+            .send(&encode(PacketHeader::new(0, u16::MAX, 0), &[held]))
+            .await
+            .unwrap();
+
+        // 클라이언트가 다시 시작했다: 이전 연결을 끊고 수신 상태를 새로 만든다.
+        handshake(&client, 2).await;
         assert!(matches!(
             recv_event(&mut events_rx).await.unwrap(),
-            Event::Message { payload, .. } if payload == Bytes::from_static(b"ok")
+            Event::Disconnected { .. }
+        ));
+        expect_connected(&mut events_rx).await;
+
+        let first = Msg {
+            delivery: Delivery::ReliableOrdered,
+            msg_id: 0,
+            payload: Bytes::from_static(b"first"),
+        };
+        client
+            .send(&encode(PacketHeader::new(0, u16::MAX, 0), &[first]))
+            .await
+            .unwrap();
+        assert!(matches!(
+            recv_event(&mut events_rx).await.unwrap(),
+            Event::Message { payload, .. } if payload == "first"
+        ));
+        assert_no_event(&mut events_rx).await;
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn serve_disconnects_on_disconnect_packet_with_same_conn_id() {
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
+            spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
+
+        let client = client_socket(server_addr).await;
+        let client_addr = client.local_addr().unwrap();
+        handshake(&client, 3).await;
+        expect_connected(&mut events_rx).await;
+
+        // 이전 연결에서 늦게 온 disconnect는 무시한다.
+        client.send(&Control::Disconnect.encode(99)).await.unwrap();
+        assert_no_event(&mut events_rx).await;
+
+        client.send(&Control::Disconnect.encode(3)).await.unwrap();
+        assert!(matches!(
+            recv_event(&mut events_rx).await.unwrap(),
+            Event::Disconnected { peer } if peer == PeerId::Udp(client_addr)
         ));
 
         let _ = shutdown_tx.send(());
@@ -630,18 +799,9 @@ mod tests {
         let (server_addr, mut events_rx, shutdown_tx, handle) =
             spawn_serve(Duration::from_secs(5), Duration::from_millis(20)).await;
 
-        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        client.connect(server_addr).await.unwrap();
-        client.send(&packet(0, b"hi")).await.unwrap();
-
-        let tx = match recv_event(&mut events_rx).await.unwrap() {
-            Event::Connected { tx, .. } => tx,
-            _ => panic!("expected Event::Connected"),
-        };
-        assert!(matches!(
-            recv_event(&mut events_rx).await.unwrap(),
-            Event::Message { .. }
-        ));
+        let client = client_socket(server_addr).await;
+        handshake(&client, 1).await;
+        let tx = expect_connected(&mut events_rx).await;
 
         tx.send(Delivery::ReliableOrdered, Bytes::from_static(b"r"))
             .unwrap();
@@ -662,7 +822,7 @@ mod tests {
 
         // 재전송 패킷을 ack하면 더 보내지 않는다.
         client
-            .send(&encode(PacketHeader::new(1, again.seq, 0), &[]))
+            .send(&encode(PacketHeader::new(0, again.seq, 0), &[]))
             .await
             .unwrap();
         assert!(
@@ -681,19 +841,10 @@ mod tests {
         let (server_addr, mut events_rx, shutdown_tx, handle) =
             spawn_serve(Duration::from_secs(10), Duration::from_millis(20)).await;
 
-        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let client = client_socket(server_addr).await;
         let client_addr = client.local_addr().unwrap();
-        client.connect(server_addr).await.unwrap();
-        client.send(&packet(0, b"hi")).await.unwrap();
-
-        let tx = match recv_event(&mut events_rx).await.unwrap() {
-            Event::Connected { tx, .. } => tx,
-            _ => panic!("expected Event::Connected"),
-        };
-        assert!(matches!(
-            recv_event(&mut events_rx).await.unwrap(),
-            Event::Message { .. }
-        ));
+        handshake(&client, 1).await;
+        let tx = expect_connected(&mut events_rx).await;
 
         tx.send(Delivery::ReliableOrdered, Bytes::from_static(b"r"))
             .unwrap();
@@ -715,8 +866,9 @@ mod tests {
     async fn deliver(sends: &[(Delivery, u16, &'static str)]) -> Vec<Bytes> {
         let (server_addr, mut events_rx, shutdown_tx, handle) =
             spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
-        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        client.connect(server_addr).await.unwrap();
+        let client = client_socket(server_addr).await;
+        handshake(&client, 1).await;
+        expect_connected(&mut events_rx).await;
 
         let end = (Delivery::Unreliable, 0, "end");
         for (seq, (delivery, msg_id, payload)) in sends.iter().chain([&end]).enumerate() {
@@ -765,5 +917,78 @@ mod tests {
         ])
         .await;
         assert_eq!(got, ["y", "x", "o"]);
+    }
+
+    #[tokio::test]
+    async fn connect_exchanges_messages_and_ends_on_server_shutdown() {
+        let (server_addr, mut server_events, server_shutdown, server_handle) =
+            spawn_serve(Duration::from_secs(5), Duration::from_millis(20)).await;
+
+        let client_sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let (client_events_tx, mut client_events) = mpsc::unbounded_channel();
+        let client_handle = tokio::spawn(connect(
+            client_sock,
+            server_addr,
+            client_events_tx,
+            std::future::pending::<()>(),
+            Duration::from_secs(5),
+            Duration::from_millis(20),
+        ));
+
+        let client_tx = match recv_event(&mut client_events).await.unwrap() {
+            Event::Connected { peer, tx } => {
+                assert_eq!(peer, PeerId::Udp(server_addr));
+                tx
+            }
+            _ => panic!("expected Event::Connected"),
+        };
+        let server_tx = expect_connected(&mut server_events).await;
+
+        client_tx
+            .send(Delivery::ReliableOrdered, Bytes::from_static(b"hi"))
+            .unwrap();
+        assert!(matches!(
+            recv_event(&mut server_events).await.unwrap(),
+            Event::Message { payload, .. } if payload == "hi"
+        ));
+        server_tx
+            .send(Delivery::ReliableOrdered, Bytes::from_static(b"yo"))
+            .unwrap();
+        assert!(matches!(
+            recv_event(&mut client_events).await.unwrap(),
+            Event::Message { payload, .. } if payload == "yo"
+        ));
+
+        // 서버가 끝나면서 보낸 disconnect로 클라이언트는 timeout을 기다리지 않고 끝난다.
+        let _ = server_shutdown.send(());
+        server_handle.await.unwrap().unwrap();
+        assert!(matches!(
+            recv_event(&mut client_events).await.unwrap(),
+            Event::Disconnected { peer } if peer == PeerId::Udp(server_addr)
+        ));
+        tokio::time::timeout(Duration::from_secs(1), client_handle)
+            .await
+            .expect("connect did not end after disconnect")
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn connect_times_out_without_accept() {
+        let silent = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let client_sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let (events_tx, _events_rx) = mpsc::unbounded_channel();
+
+        let err = connect(
+            client_sock,
+            silent.local_addr().unwrap(),
+            events_tx,
+            std::future::pending::<()>(),
+            Duration::from_millis(100),
+            Duration::from_millis(20),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
     }
 }

@@ -9,12 +9,19 @@ use super::MAX_PACKET_SIZE;
 use crate::net::Delivery;
 
 /*
- * [seq: u16][ack: u16][ack_bits: u32]                    // 8 bytes
- * [delivery: u8][msg_id: u16][len: u16][payload: Bytes]  // 5 bytes + @
+ * 데이터: [type=0: u8][seq: u16][ack: u16][ack_bits: u32]  // 9 bytes
+ *         [delivery: u8][msg_id: u16][len: u16][payload]   // 5 bytes + @, 반복
+ * 제어:   [type=1 connect | 2 accept | 3 disconnect: u8][conn_id: u32]  // 5 bytes
  */
 
-pub const PACKET_HEADER_LEN: usize = 8;
+const DATA: u8 = 0;
+const CONNECT: u8 = 1;
+const ACCEPT: u8 = 2;
+const DISCONNECT: u8 = 3;
+
+pub const PACKET_HEADER_LEN: usize = 9;
 pub const MSG_HEADER_LEN: usize = 5; // delivery: u8 + msg_id: u16 + len: u16
+const CONTROL_LEN: usize = 5;
 const MAX_BATCH_BYTES: usize = MAX_PACKET_SIZE - PACKET_HEADER_LEN;
 
 /*
@@ -33,20 +40,61 @@ impl PacketHeader {
     pub fn new(seq: u16, ack: u16, ack_bits: u32) -> Self {
         Self { seq, ack, ack_bits }
     }
+}
 
-    /// decode packet header
-    pub fn decode(mut buf: &[u8]) -> io::Result<(PacketHeader, &[u8])> {
-        if buf.len() < PACKET_HEADER_LEN {
-            return Err(Error::new(ErrorKind::InvalidData, "packet too short"));
+/// 연결을 맺고 끊는 패킷. conn_id는 connect를 보낸 쪽이 정하고, 같은 연결의 제어 패킷은 모두 같은 값을 싣는다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    Connect,
+    Accept,
+    Disconnect,
+}
+
+impl Control {
+    pub fn encode(self, conn_id: u32) -> Bytes {
+        let mut buf = BytesMut::with_capacity(CONTROL_LEN);
+        buf.put_u8(match self {
+            Control::Connect => CONNECT,
+            Control::Accept => ACCEPT,
+            Control::Disconnect => DISCONNECT,
+        });
+        buf.put_u32(conn_id);
+        buf.freeze()
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Packet {
+    Data(PacketHeader, Vec<Msg>),
+    Control(Control, u32),
+}
+
+impl Packet {
+    pub fn decode(mut buf: &[u8]) -> io::Result<Packet> {
+        if buf.is_empty() {
+            return Err(Error::new(ErrorKind::InvalidData, "empty packet"));
         }
-
-        let packet_header = PacketHeader {
-            seq: buf.get_u16(),
-            ack: buf.get_u16(),
-            ack_bits: buf.get_u32(),
+        let control = match buf.get_u8() {
+            DATA => {
+                if buf.len() < PACKET_HEADER_LEN - 1 {
+                    return Err(Error::new(ErrorKind::InvalidData, "packet too short"));
+                }
+                let header = PacketHeader {
+                    seq: buf.get_u16(),
+                    ack: buf.get_u16(),
+                    ack_bits: buf.get_u32(),
+                };
+                return Ok(Packet::Data(header, Msg::decode_message(buf)?));
+            }
+            CONNECT => Control::Connect,
+            ACCEPT => Control::Accept,
+            DISCONNECT => Control::Disconnect,
+            _ => return Err(Error::new(ErrorKind::InvalidData, "unknown packet type")),
         };
-
-        Ok((packet_header, buf))
+        if buf.len() != CONTROL_LEN - 1 {
+            return Err(Error::new(ErrorKind::InvalidData, "bad control packet length"));
+        }
+        Ok(Packet::Control(control, buf.get_u32()))
     }
 }
 
@@ -152,6 +200,7 @@ impl Msg {
         dst.reserve(total_len);
 
         // assemble packet header
+        dst.put_u8(DATA);
         dst.put_u16(header.seq);
         dst.put_u16(header.ack);
         dst.put_u32(header.ack_bits);
@@ -167,7 +216,7 @@ impl Msg {
         Ok(())
     }
 
-    /// buf: 8바이트 헤더를 제외한 나머지 메시지 전용 바이트
+    /// buf: 9바이트 패킷 헤더를 제외한 나머지 메시지 전용 바이트
     pub fn decode_message(mut buf: &[u8]) -> io::Result<Vec<Msg>> {
         let mut msgs: Vec<Msg> = Vec::new();
 
@@ -556,9 +605,33 @@ mod tests {
     }
 
     #[test]
-    fn packet_header_decode_rejects_short_packet() {
-        for short in [&[][..], &[0u8; PACKET_HEADER_LEN - 1][..]] {
-            let err = PacketHeader::decode(short).unwrap_err();
+    fn data_packet_decode_rejects_short_header() {
+        for short in [&[][..], &[DATA][..], &[0u8; PACKET_HEADER_LEN - 1][..]] {
+            let err = Packet::decode(short).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::InvalidData);
+        }
+    }
+
+    #[test]
+    fn control_packet_round_trip() {
+        for control in [Control::Connect, Control::Accept, Control::Disconnect] {
+            let buf = control.encode(0xdead_beef);
+            assert_eq!(buf.len(), CONTROL_LEN);
+            assert_eq!(
+                Packet::decode(&buf).unwrap(),
+                Packet::Control(control, 0xdead_beef)
+            );
+        }
+    }
+
+    #[test]
+    fn packet_decode_rejects_unknown_type_and_bad_control_length() {
+        // 텍스트 datagram은 첫 바이트가 알 수 없는 type이 된다.
+        let err = Packet::decode(b"raw text").unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidData);
+
+        for bad in [&[CONNECT, 0, 0, 0][..], &[ACCEPT, 0, 0, 0, 0, 0][..]] {
+            let err = Packet::decode(bad).unwrap_err();
             assert_eq!(err.kind(), ErrorKind::InvalidData);
         }
     }
@@ -701,10 +774,7 @@ mod tests {
 
         Msg::encode_packet(&header, &[], &mut buf).unwrap();
         assert_eq!(buf.len(), PACKET_HEADER_LEN);
-
-        let (decoded_header, payload) = PacketHeader::decode(&buf).unwrap();
-        assert_eq!(decoded_header, header);
-        assert!(Msg::decode_message(payload).unwrap().is_empty());
+        assert_eq!(decode_packet(&buf), (header, vec![]));
     }
 
     #[test]
@@ -721,8 +791,8 @@ mod tests {
 
         #[rustfmt::skip]
         let expected_wire: &[u8] = &[
-            // PacketHeader: seq=0x0102, ack=0x0304, ack_bits=0x05060708
-            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+            // type=0, PacketHeader: seq=0x0102, ack=0x0304, ack_bits=0x05060708
+            0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
             // msg 1: ReliableOrdered, id=0x0001, len=5, "hello"
             0x00, 0x00, 0x01, 0x00, 0x05, b'h', b'e', b'l', b'l', b'o',
             // msg 2: ReliableUnordered, id=0x0002, len=0, ""
@@ -732,9 +802,7 @@ mod tests {
         ];
         assert_eq!(&buf[..], expected_wire);
 
-        let (decoded_header, payload) = PacketHeader::decode(&buf).unwrap();
-        assert_eq!(decoded_header, header);
-        assert_eq!(Msg::decode_message(payload).unwrap(), msgs);
+        assert_eq!(decode_packet(&buf), (header, msgs));
     }
 
     #[test]
@@ -750,9 +818,7 @@ mod tests {
         let mut buf = BytesMut::new();
         Msg::encode_packet(&header, &max_msg, &mut buf).unwrap();
         assert_eq!(buf.len(), MAX_PACKET_SIZE);
-        let (decoded_header, payload) = PacketHeader::decode(&buf).unwrap();
-        assert_eq!(decoded_header, header);
-        assert_eq!(Msg::decode_message(payload).unwrap(), max_msg);
+        assert_eq!(decode_packet(&buf), (PacketHeader::new(1, 0, 0), max_msg));
 
         // 단일 메시지 최대 크기 + 1 -> InvalidInput, dst 미변경
         let over_single = vec![msg(
@@ -765,9 +831,9 @@ mod tests {
         assert_eq!(err.kind(), ErrorKind::InvalidInput);
         assert!(untouched.is_empty());
 
-        // 다중 메시지 합산이 정확히 MAX_PACKET_SIZE(8 + 2 * (5 + 591) = 1200)이면 성공
+        // 다중 메시지 합산이 정확히 MAX_PACKET_SIZE(9 + (5 + 590) + (5 + 591) = 1200)이면 성공
         let exact_batch = vec![
-            msg(ReliableOrdered, 1, Bytes::from(vec![0x11; 591])),
+            msg(ReliableOrdered, 1, Bytes::from(vec![0x11; 590])),
             msg(ReliableOrdered, 2, Bytes::from(vec![0x22; 591])),
         ];
         let mut exact_buf = BytesMut::new();
@@ -777,7 +843,7 @@ mod tests {
         // 개별 메시지는 한도 이하이지만 합산이 MAX_PACKET_SIZE를 1바이트 초과하면 실패, dst 미변경
         let over_batch = vec![
             msg(ReliableOrdered, 1, Bytes::from(vec![0x11; 591])),
-            msg(ReliableOrdered, 2, Bytes::from(vec![0x22; 592])),
+            msg(ReliableOrdered, 2, Bytes::from(vec![0x22; 591])),
         ];
         let mut untouched_batch = BytesMut::from(&b"keep"[..]);
         let err = Msg::encode_packet(&header, &over_batch, &mut untouched_batch).unwrap_err();
@@ -960,8 +1026,10 @@ mod tests {
     };
 
     fn decode_packet(pkt: &[u8]) -> (PacketHeader, Vec<Msg>) {
-        let (header, rest) = PacketHeader::decode(pkt).unwrap();
-        (header, Msg::decode_message(rest).unwrap())
+        match Packet::decode(pkt).unwrap() {
+            Packet::Data(header, msgs) => (header, msgs),
+            other => panic!("expected data packet, got {other:?}"),
+        }
     }
 
     fn msg_ids(msgs: &[Msg]) -> Vec<u16> {
@@ -973,9 +1041,9 @@ mod tests {
         let mut sender = ReliableSender::new(&TEST_CONFIG);
         let t0 = Instant::now();
 
-        // 591B + 5B = 596B -> 두 개(1192B == MAX_BATCH_BYTES)가 패킷 1개에 딱 맞게 배칭,
+        // 595B + 596B = 1191B == MAX_BATCH_BYTES -> 두 개가 패킷 1개(1200B)에 딱 맞게 배칭,
         // 세 번째 메시지는 예산을 넘겨 두 번째 패킷으로 분할된다.
-        let p0 = Bytes::from(vec![1u8; 591]);
+        let p0 = Bytes::from(vec![1u8; 590]);
         let p1 = Bytes::from(vec![2u8; 591]);
         let p2 = Bytes::from_static(b"overflow");
 
@@ -1065,7 +1133,7 @@ mod tests {
     fn reliable_sender_n_to_m_delayed_ack_and_retain_cleanup() {
         // 공통 상황 구성:
         // - seq 0: [msg 0(10B)] (t0)
-        // - seq 1: [msg 1(591B), msg 2(591B)] (t0 + 100ms, 1192B 풀 배칭)
+        // - seq 1: [msg 1(590B), msg 2(591B)] (t0 + 100ms, 1191B 풀 배칭)
         // - t0 + 300ms 재전송 시 pending_order [0, 1, 2] 순으로 배칭되어
         //   seq 2: [msg 0, msg 1], seq 3: [msg 2]로 갈라진다.
         let setup = |t0: Instant| {
@@ -1075,7 +1143,7 @@ mod tests {
             assert_eq!(p0.len(), 1);
 
             let t_mid = t0 + Duration::from_millis(100);
-            sender.enqueue(ReliableOrdered, Bytes::from(vec![1u8; 591]));
+            sender.enqueue(ReliableOrdered, Bytes::from(vec![1u8; 590]));
             sender.enqueue(ReliableOrdered, Bytes::from(vec![2u8; 591]));
             let p1 = sender.poll_packets(t_mid, 0, 0).unwrap();
             assert_eq!(p1.len(), 1);
