@@ -28,7 +28,7 @@ src/
   net/udp.rs           serve, connect, run
   net/udp/peer.rs      Peer, PeerTable                           (N3-3)
   net/udp/packet.rs    wire 코덱: PacketHeader, Packet, Control, Msg  (N3-3)
-  net/udp/ack.rs       RecvAckState, RttEstimator, 보낸 패킷 추적     (N3-3, N3-5)
+  net/udp/ack.rs       RecvAckState, SendAckState, RttEstimator       (N3-3, N3-5)
   net/udp/channel.rs   채널마다 송신 큐와 수신 상태              (N3-5)
 examples/
   chat.rs              확인용 브로드캐스트 서버 + main
@@ -180,7 +180,7 @@ N3-5 채널 분리
 - 지금 `ReliableSender`가 두 계층의 일을 한다. 패킷 번호(`next_seq`), 보낸 패킷 추적(`sent_packets`), RTT는 패킷의 일이다. 메시지 큐(`pending_msgs`, `pending_order`, `unreliable`)와 msg_id 카운터는 메시지 종류마다의 일이다. 수신 상태(`ordered`, `dedup`)는 또 `Peer`에 따로 있다.
 - 그래서 `Delivery`로 갈리는 곳이 네 군데다. `reliable.rs`의 `enqueue`, `flush_batch`, `poll_packets`와 `peer.rs`의 `Peer::receive`. 분리 뒤에는 `channel.rs` 안에만 남는다.
 - 패킷 계층(`ack.rs`)은 peer마다 하나다. seq를 매기고, 어느 seq에 어느 채널의 어느 msg_id가 실렸는지 기억하고, ack가 오면 해당 채널에 알린다. 배칭도 여기서 한다.
-- 채널(`channel.rs`)은 자기 송신 큐, msg_id 카운터, 재시도 횟수, 수신 상태(`OrderedRecvBuffer` 또는 `MsgDeduplicator` 또는 없음)를 갖는다. `Peer`는 채널을 종류별로 하나씩 갖는다.
+- 채널(`channel.rs`)은 자기 송신 큐, msg_id 카운터, 재시도 횟수, 수신 상태(`RecvWindow` 또는 없음)를 갖는다. `Peer`는 채널을 종류별로 하나씩 갖는다.
 - 공개 API는 `Delivery`를 `Channel { Ordered, Unordered, Unreliable }`로 바꾸고 `PeerSender::send(Channel, Bytes)`가 된다. 전달 방식은 채널의 속성이다. TCP는 `Channel`을 무시한다. ADR 0002를 고친다.
 - wire는 메시지 헤더의 `delivery: u8` 자리를 `channel: u8`로 읽는다. 값 0·1·2는 그대로라 바이트는 바뀌지 않는다.
 - 채널을 더할 때 고칠 곳이 `Channel` variant와 `channel.rs` 안으로 끝나야 한다. 분할·재조립은 대용량 채널, 연결 제어는 제어 채널로 이 뒤에 들어온다.
@@ -189,47 +189,67 @@ N3-5 채널 분리
   ```rust
   // channel.rs: 채널 하나의 송신 큐와 수신 상태
   struct ChannelState {
+      channel: Channel,                   // Msg에 싣는 값
+      resend: bool,                       // true: ack가 올 때까지 기억했다가 다시 보낸다. false: 한 번 내놓고 잊는다(Unreliable)
       next_id: u16,
       pending: HashMap<u16, PendingMsg>,  // payload, last_sent_at, retries
       order: VecDeque<u16>,
-      recv: Recv,  // Ordered(OrderedRecvBuffer) | Unordered(MsgDeduplicator) | None
+      recv: Option<RecvWindow>,           // Unreliable은 None
   }
   fn enqueue(&mut self, payload: Bytes)
   // 아직 보내지 않은 메시지와, 보낸 지 rto가 지나도록 ack가 없는 메시지를 out에 넣는다.
-  fn take_sendable(&mut self, now: Instant, rto: Duration, out: &mut Vec<Msg>) -> Result<(), DisconnectReason>
+  fn take_sendable(&mut self, now: Instant, rto: Duration, max_retries: u32, out: &mut Vec<Msg>) -> Result<(), DisconnectReason>
   fn on_ack(&mut self, msg_id: u16)
+  fn is_pending(&self, msg_id: u16) -> bool
   fn receive(&mut self, msg_id: u16, payload: Bytes) -> Vec<Bytes>
 
-  // ack.rs: 패킷 계층. peer마다 하나
-  struct SentPackets {
+  // 신뢰 채널의 수신 창. next 앞은 모두 받았고, ahead는 next를 건너뛰고 먼저 온 것이다.
+  struct RecvWindow {
+      next: u16,
+      ahead: HashMap<u16, Bytes>,
+      hold: bool,  // true: 빈 번호가 채워질 때까지 붙잡는다(Ordered). false: 온 대로 올린다(Unordered)
+  }
+
+  // ack.rs: 패킷 계층. peer마다 하나. 받은 패킷을 기억하는 RecvAckState와 짝이다.
+  struct SendAckState {
       next_seq: u16,
-      sent: HashMap<u16, SentPacket>,  // seq → 보낸 시각, 실린 (Channel, msg_id)들
+      sent_packets: HashMap<u16, SentPacket>,  // seq → 보낸 시각, 실린 (Channel, msg_id)들
       rtt: RttEstimator,
   }
+  fn rto(&self) -> Duration
   fn send(&mut self, msgs: Vec<Msg>, now: Instant, ack: u16, ack_bits: u32) -> Vec<Bytes>  // 배칭, seq 부여, 기록
-  fn on_ack(&mut self, ack: u16, ack_bits: u32, now: Instant) -> Vec<(Channel, u16)>       // ack된 메시지
+  fn on_ack(&mut self, ack: u16, ack_bits: u32, now: Instant) -> Vec<(Channel, u16)>       // ack된 패킷에 실렸던 메시지
+  fn forget(&mut self, is_pending: impl Fn((Channel, u16)) -> bool)                        // 더 볼 일 없는 패킷 기록 정리
 
   // peer.rs
-  struct Peer { conn_id, last_seen, recv_ack: RecvAckState, packets: SentPackets, channels: [ChannelState; 3] }
+  struct Peer { addr, conn_id, last_seen, recv_ack: RecvAckState, send_ack: SendAckState, channels: [ChannelState; channel::COUNT] }
   ```
 
-- `run`은 `peer.sender`와 `peer.recv_ack`를 직접 부르지 않고 `Peer`의 메서드만 부른다.
-  - 보내기: 해당 채널의 `enqueue`.
-  - 받은 패킷: `recv_ack.on_recv`, 패킷 계층의 `on_ack`이 돌려준 `(Channel, msg_id)`마다 그 채널의 `on_ack`, 메시지마다 그 채널의 `receive`.
-  - `poll`: 패킷 계층의 rto로 채널마다 `take_sendable`을 부르고, 모인 메시지를 패킷 계층이 패킷으로 만든다. 보낼 것이 없고 need_ack이면 ack만 든 패킷을 만든다.
+- `run`은 `peer.sender`와 `peer.recv_ack`를 직접 부르지 않고 `Peer`의 메서드 셋(`send`, `receive`, `poll`)만 부른다.
+  - `send`: 해당 채널의 `enqueue`.
+  - `receive`: `recv_ack.on_recv`, 패킷 계층의 `on_ack`이 돌려준 `(Channel, msg_id)`마다 그 채널의 `on_ack`, 메시지마다 그 채널의 `receive`.
+  - `poll`: 패킷 계층의 rto로 채널마다 `take_sendable`을 부르고, 모인 메시지를 패킷 계층이 패킷으로 만든다. 그 뒤 `forget`으로 패킷 기록을 정리한다. 보낼 것이 없고 need_ack이면 ack만 든 패킷을 만든다.
 - 정한 것
-  - 채널은 구조체 하나에 수신 상태만 enum으로 둔다. 송신은 세 채널이 같은 코드를 쓰고, Unreliable은 내놓은 메시지를 기억하지 않는 것만 다르다. trait이나 채널별 타입은 송신 방식이 다른 채널(대용량)이 들어올 때 본다.
+  - 채널은 구조체 하나다. 송신은 세 채널이 같은 코드를 쓰고, Unreliable은 내놓은 메시지를 기억하지 않는 것만 다르다. trait이나 채널별 타입은 송신 방식이 다른 채널(대용량)이 들어올 때 본다.
+  - 수신 상태는 `RecvWindow` 하나로 합친다. `MsgDeduplicator`와 `OrderedRecvBuffer`는 둘 다 빠짐없이 받은 번호와 그 뒤로 먼저 온 것의 기록이고, 먼저 온 메시지를 바로 올리느냐 붙잡느냐만 다르다. 채널이 무엇을 하는지는 타입 이름이 아니라 `ChannelState::new`가 채널마다 고르는 값에서 읽힌다.
+  - 채널 개수와 목록은 `channel.rs`가 갖는다(`COUNT`, `new_all`). `Peer`는 `channel as usize`로 찾는다. 등록 테이블 같은 장치는 앱이 고를 수 없는 채널(제어)이 들어와 공개 `Channel`과 `Peer` 안의 목록이 갈릴 때 본다.
   - 재시도 한도를 넘으면 지금처럼 `RetriesExceeded`로 연결을 끊는다. 채널이 판정하고 `Peer::poll`이 올린다. 동작이 같아야 `loss_check` 결과를 N3-4와 비교할 수 있다. timeout에만 맡길지는 N3 뒤에 본다.
   - 보낸 시각과 재시도 횟수는 채널이 메시지를 내놓을 때 기록한다. 패킷 계층은 패킷을 만든 뒤 채널을 다시 부르지 않는다.
   - 연결 제어는 옮기지 않는다. connect·accept·disconnect는 지금의 제어 패킷 그대로다.
+  - 보낸 패킷 기록은 전과 같은 규칙으로 지운다. 실린 메시지 중 ack를 기다리는 것이 없으면 지운다. 패킷 계층은 채널의 대기열을 모르므로 `Peer::poll`이 `forget`에 채널의 `is_pending`을 넘긴다.
+  - 패킷 계층은 채널을 가리지 않는다. Unreliable 메시지도 기록하고, `on_ack`은 ack된 패킷에 실렸던 메시지를 전부 돌려준다. 재전송으로 패킷 둘에 실린 메시지는 두 번 나오고 채널의 `on_ack`이 두 번째를 무시한다.
+  - 한 패킷 안의 메시지는 채널 순서대로 실린다(Ordered, Unordered, Unreliable). 전에는 Ordered와 Unordered가 넣은 순서대로 섞였다. Unreliable도 msg_id를 세고, 받는 쪽은 그 값을 보지 않는다.
+  - 패킷 계층의 이름은 `SendAckState`다. 보낸 패킷을 기억해 상대의 ack를 해석하므로, 받은 패킷을 기억해 ack를 만드는 `RecvAckState`와 짝이 된다.
+  - `ReliableConfig`를 없앤다. RTO 셋은 `SendAckState::new`의 인자, 재시도 한도는 `take_sendable`의 인자이고, 값은 둘을 잇는 `peer.rs`에 상수로 둔다.
+  - 재전송 `debug`의 `peer` 필드는 `Peer::poll`의 span(`udp{peer=…}`)으로 붙인다. span이 `peer` 모듈에 있어 `RUST_LOG=x2::net::udp=debug`로 켜야 보인다.
 - 작은 단계. 단계마다 `cargo test`와 손실 아래 `loss_check`가 통과하는 상태로 끝낸다.
   1. 이 계획을 고친다.
   2. 이름을 바꾼다. `Delivery`를 `Channel { Ordered, Unordered, Unreliable }`로, wire 주석의 `delivery`를 `channel`로. ADR 0002를 고친다. 동작은 바꾸지 않는다.
-  3. `channel.rs`를 만들고 수신 상태를 옮긴다. `Peer`가 채널 셋을 갖고, `Peer::receive`의 `match`가 채널의 `receive`로 들어간다. `OrderedRecvBuffer`, `MsgDeduplicator`와 그 테스트가 `channel.rs`로 간다. 송신은 `ReliableSender` 그대로다.
-  4. 송신 큐, msg_id 카운터, 재시도를 채널로 옮긴다. `ReliableSender`에는 seq, 보낸 패킷 추적, rtt, 배칭만 남는다. 송신 테스트는 채널의 것과 패킷 계층의 것으로 나뉜다.
-  5. 남은 `ReliableSender`를 `ack.rs`로 옮기고 `reliable.rs`를 지운다. `run`이 `Peer`의 메서드만 부르게 한다. 재전송 `debug`에 `peer` 필드를 붙인다(N3-2에서 미룬 것).
-  6. 진행 기록을 쓴다.
-- 4에서 정할 것: 보낸 패킷 기록을 언제 지울지. 지금은 실린 메시지가 아직 `pending_msgs`에 있는지로 정하는데(`poll_packets` 끝의 `retain`), 패킷 계층은 채널의 대기열을 모른다.
+  3. `channel.rs`를 만들고 수신 상태를 옮긴다. `Peer`가 채널 셋을 갖고, `Peer::receive`의 `match`가 채널의 `receive`로 들어간다. `OrderedRecvBuffer`, `MsgDeduplicator`와 그 테스트가 `channel.rs`로 간다. 옮기기만 하고 내용은 바꾸지 않는다. 송신은 `ReliableSender` 그대로다.
+  4. `OrderedRecvBuffer`와 `MsgDeduplicator`를 `RecvWindow` 하나로 합친다. 테스트 8개는 같은 것을 확인하고 필드 이름만 `next`, `ahead`로 바뀐다. Unordered 창은 먼저 온 메시지를 바로 올리므로 `ahead`에 payload 대신 빈 `Bytes`를 둔다.
+  5. 송신 큐, msg_id 카운터, 재시도를 채널로 옮긴다. `ReliableSender`에는 seq, 보낸 패킷 추적, rtt, 배칭만 남는다. 송신 테스트는 채널의 것과 패킷 계층의 것으로 나뉜다.
+  6. 남은 `ReliableSender`를 `SendAckState`로 이름을 바꿔 `ack.rs`로 옮기고 `reliable.rs`를 지운다. `run`이 `Peer`의 메서드만 부르게 한다. 재전송 `debug`에 `peer` 필드를 붙인다(N3-2에서 미룬 것).
+  7. 진행 기록을 쓴다.
 - 확인: `cargo test` 통과. N3-4의 손실 아래 `loss_check`가 세 채널에서 그대로 통과(Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩). `Channel`로 갈리는 `match`가 `channel.rs`와 wire 코덱(`packet.rs`)에만 남는다.
 
 N3-6 메시지 protobuf
@@ -250,5 +270,5 @@ N3-6 메시지 protobuf
 | N3-2 | 완료 | `4c31eab`, `824fb7a`, `66b4da2` | `cargo test` 73개 통과(util 테스트 이동으로 72, TCP `Error` reason 테스트 추가로 73. UDP 테스트가 `Remote`·`Timeout`·`Replaced`·`Shutdown`·`RetriesExceeded`를 확인). `chat` + `chat_client` 두 개 + TCP `nc`: stdin 종료 `left reason=Remote`, 강제 종료한 클라이언트로 보내던 메시지가 있을 때 `RetriesExceeded`(그 전 `RUST_LOG=debug`에서 `retransmit` 20줄), 메시지가 없을 때 10초 뒤 `Timeout`, `nc`로 보낸 텍스트는 `read failed error=malformed: frame too large` 다음 `left reason=Error`, SIGINT에 서버 쪽 `Shutdown`과 클라이언트 쪽 `Remote`. `loss_check` 손실 없이 세 종류 1000/1000. `src`에 `println!`·`eprintln!`·`io::Result`·`SendError`·`MaxRetriesExceeded` 없음. stdin을 열어 둔 `chat_client`는 `disconnected`를 찍은 뒤에도 프로세스가 끝나지 않았다. tokio stdin의 blocking 읽기가 런타임 종료를 붙잡는 것으로 보이며, 이 단계에서 고치지 않았다. |
 | N3-3 | 완료 | `f088966` | `cargo test` 73개 통과, 테스트 이름 73개가 N3-2 끝과 같다(packet 9, ack 10, reliable 15, peer 5, udp 14). 경고 없음. 테스트 helper `msg`, `decode_packet`은 packet과 reliable 테스트에 하나씩 복사했다. `chat` + `chat_client` 두 개로 메시지 전달, stdin 종료 `Remote`, SIGINT에 서버 `Shutdown`·클라이언트 `Remote`. `loss_check` 손실 없이 세 종류 1000/1000. |
 | N3-4 | 완료 | `ca93ebd`, `5823289`, `ccd756b` | 손실 없는 프록시로 세 종류 1000/1000(배선 확인). 손실 아래(drop 0.3, dup 0.15, 10–80ms, seed 42/99) `loss_check` 다섯 번: ReliableOrdered 1000/1000 순서 유지, ReliableUnordered 1000/1000 한 번씩, Unreliable 중복 제외 698–719/1000에 전체 800–821, 5.2–5.3초. `RUST_LOG=…reliable=debug`로 본 한 번에 재전송 1743줄, 메시지당 최대 재시도 8(한도 20). net 코드는 바뀌지 않음. 보내기 task가 `tx`를 쥐려던 `pending`은 `run`이 채널과 연결을 유지하므로 지웠다. `cargo test` 73개 통과. |
-| N3-5 | 대기 | | |
+| N3-5 | 완료 | `6c9d6af`, `f965dda`, `cbfb353` | `cargo test` 74개 통과, 경고 없음. 이름 변경과 수신 이동·합치기에서는 73개의 이름이 그대로였고(경로와 `delivery`가 든 이름 둘만 바뀜), 송신 테스트 7개는 채널 4개와 패킷 계층 4개로 나뉘어 74가 됐다. 재전송 패킷의 새 seq·최신 ack와, 한도 초과 때 seq를 쓰지 않는 것은 두 계층에 걸쳐 단위 테스트로 남기지 않았다. 손실 아래 `loss_check`를 단계마다 돌려 Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 692–730/1000, 5.1–5.3초. `RUST_LOG=x2::net::udp=debug`로 본 한 번에 재전송 1755줄(N3-4는 1743줄), 줄마다 `udp{peer=…}`와 `channel`이 붙는다. `Channel`에 variant를 하나 더하면 컴파일 에러가 전에는 `packet.rs`, `peer.rs`, `reliable.rs` 세 곳(에러가 나지 않는 분기 둘은 따로)이었고 지금은 `packet.rs`와 `channel.rs` 두 곳이다. `chat` + `chat_client` 두 개로 메시지 전달, stdin 종료 `left reason=Remote`, SIGINT에 서버 종료. 3~6단계는 한 커밋이다. 단계별 중간 상태를 따로 커밋하지 않고 이어서 작업했다. |
 | N3-6 | 대기 | | |
