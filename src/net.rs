@@ -6,8 +6,8 @@ use std::net::SocketAddr;
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
-/// UDP 패킷 1200 - 패킷 헤더 8 - 메시지 헤더 4
-pub const MAX_MESSAGE_LEN: usize = 1188;
+/// UDP 패킷 1200 - 패킷 헤더 8 - 메시지 헤더 5
+pub const MAX_MESSAGE_LEN: usize = 1187;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PeerId {
@@ -15,7 +15,7 @@ pub enum PeerId {
     Udp(SocketAddr),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Delivery {
     /// 신뢰 + 순서 (rnet u6-ordered)
     ReliableOrdered,
@@ -45,7 +45,7 @@ enum Route {
     Tcp(mpsc::UnboundedSender<Bytes>),
     Udp {
         addr: SocketAddr,
-        tx: mpsc::UnboundedSender<(SocketAddr, Bytes)>,
+        tx: mpsc::UnboundedSender<(SocketAddr, Delivery, Bytes)>,
     },
 }
 
@@ -54,18 +54,21 @@ impl PeerSender {
         Self(Route::Tcp(tx))
     }
 
-    pub(crate) fn udp(addr: SocketAddr, tx: mpsc::UnboundedSender<(SocketAddr, Bytes)>) -> Self {
+    pub(crate) fn udp(
+        addr: SocketAddr,
+        tx: mpsc::UnboundedSender<(SocketAddr, Delivery, Bytes)>,
+    ) -> Self {
         Self(Route::Udp { addr, tx })
     }
 
-    /// N1에서는 TCP와 UDP 모두 delivery를 무시한다.
-    pub fn send(&self, _delivery: Delivery, payload: Bytes) -> Result<(), SendError> {
+    /// TCP는 delivery를 무시한다 (ADR 0002).
+    pub fn send(&self, delivery: Delivery, payload: Bytes) -> Result<(), SendError> {
         if payload.len() > MAX_MESSAGE_LEN {
             return Err(SendError::TooLarge);
         }
         let sent = match &self.0 {
             Route::Tcp(tx) => tx.send(payload).is_ok(),
-            Route::Udp { addr, tx } => tx.send((*addr, payload)).is_ok(),
+            Route::Udp { addr, tx } => tx.send((*addr, delivery, payload)).is_ok(),
         };
         if sent { Ok(()) } else { Err(SendError::Closed) }
     }

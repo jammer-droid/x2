@@ -7,7 +7,8 @@ use tokio::{io, sync::mpsc};
 use x2::net::{Delivery, Event, PeerId, PeerSender, tcp, udp};
 
 const IDLE: Duration = Duration::from_secs(10);
-const TICK: Duration = Duration::from_secs(1);
+// UDP는 tick마다 재전송 여부를 보고 heartbeat를 보낸다. RTO(최소 50ms)보다 길면 재전송이 늦어진다.
+const TICK: Duration = Duration::from_millis(50);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 async fn chat(mut events: mpsc::UnboundedReceiver<Event>, _done: mpsc::Sender<()>) {
