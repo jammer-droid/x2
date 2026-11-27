@@ -21,6 +21,7 @@ src/
 examples/
   chat.rs              확인용 브로드캐스트 서버 + main        (rnet t5-chat)
   chat_client.rs       chat에 UDP로 붙는 stdin 클라이언트
+  loss_check.rs        손실 아래 세 Delivery를 검사하는 하네스
 ```
 
 ## 단계
@@ -49,7 +50,7 @@ N2
 - tick마다 `poll_packets`로 재전송하고, 보낼 것이 없으면 `build_ack_only`를 보내 heartbeat를 겸한다. `MaxRetriesExceeded`는 `Disconnected`로 바꾼다.
 - 먼저 말을 거는 쪽(connect)이 필요하다. 지금 `udp::serve`는 받은 쪽만 peer로 만든다. 확인용 클라이언트가 같은 계층을 써야 해서 이 단계에 넣는다. connect/accept를 주고받은 주소만 peer로 받고, 연결마다 conn_id를 새로 정한다. 같은 주소에서 새 conn_id로 connect가 오면 이전 연결을 끊고 수신 상태를 새로 만든다. 그러지 않으면 한쪽만 상태를 잃었을 때 ReliableOrdered가 오지 않을 msg_id를 기다리며 멈춘다.
 - connect와 짝으로 disconnect 알림 패킷을 둔다. 지금 UDP의 `Disconnected`는 로컬 이벤트일 뿐이라 상대는 자기 timeout으로만 끊김을 안다(TCP는 소켓을 닫으면 FIN이 간다). shutdown 때 남은 peer에 한 번 보내고 기다리지 않는다. 유실되면 상대는 timeout으로 끊는다. 받은 쪽은 conn_id가 맞으면 timeout을 기다리지 않고 `Disconnected`를 낸다. 알림은 앱이 아니라 `udp::serve` 안에서 보낸다. 앱이 `Disconnected`를 받을 때는 peer가 이미 테이블에서 빠져 송신이 버려진다.
-- 확인: macOS dummynet(`dnctl`/`pfctl`)으로 손실을 주고, ReliableOrdered는 송신 수와 수신 수가 같고 순서가 유지되는지, ReliableUnordered는 송신 수와 수신 수가 같고 중복이 없는지 본다.
+- 확인: ReliableOrdered는 송신 수와 수신 수가 같고 순서가 유지되는지, ReliableUnordered는 송신 수와 수신 수가 같고 중복이 없는지 본다. `cargo run --example loss_check`가 세 종류를 1000개씩 보내 이를 검사한다. 손실 아래 검증은 미룬다. dummynet은 sudo와 pf 규칙 교체가 필요해서, 송신 경로에 rnet `LossySender` 같은 손실 주입(lossy sender)을 붙인 뒤 같은 하네스로 확인한다.
 
 N4 (방향만 정함)
 
@@ -71,6 +72,6 @@ N4 (방향만 정함)
 | 단계 | 상태 | 코드 | 확인한 것 |
 |---|---|---|---|
 | N1 | 완료 | `94188ed`, `bb8f34e`, `724d6db` | `cargo test` 27개 통과(`MAX_MESSAGE_LEN` 경계 포함). `cargo run --example chat`에 `t4-client`와 `nc -u`로 붙어 TCP↔UDP 메시지 전달, 끊을 때 `left` 확인. SIGINT 한 번에 두 serve가 종료되고 UDP peer도 `left`, TCP 클라이언트는 FIN(EOF) 수신. 접두어가 붙어 1188B를 넘는 브로드캐스트는 `TooLarge`로 로그. |
-| N2 | 대기 | | |
+| N2 | 완료 (손실 검증 미룸) | `1707bda`, `3eb57fa`, `2a8d45d`, `f05e0cb` | `cargo test` 72개 통과(패킷 코덱, ack, 재전송, 재시도 한도, 순서·중복 처리, connect/accept/disconnect, conn_id 재연결). `chat` + `chat_client` 두 개로 UDP 메시지 전달, stdin 종료 시 disconnect로 즉시 `left`, 서버 SIGINT 시 클라이언트 즉시 `disconnected`, 서버 없을 때 10초 뒤 `TimedOut`. `loss_check` 손실 없이 세 종류 1000/1000. 손실 아래 검증은 lossy sender 뒤로 미룸. |
 | N3 | 대기 | | |
 | N4 | 대기 | | |
