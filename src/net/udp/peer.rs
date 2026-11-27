@@ -4,70 +4,85 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 
-use super::ack::RecvAckState;
-use super::packet::Msg;
-use super::reliable::{MsgDeduplicator, OrderedRecvBuffer, ReliableConfig, ReliableSender};
+use super::ack::{RecvAckState, SendAckState};
+use super::channel::{self, ChannelState};
+use super::packet::{Msg, PacketHeader};
 use crate::error::Result;
 use crate::net::{Channel, DisconnectReason};
+use tracing::debug_span;
 
-/// rnet u6-ordered에서 쓰던 값
-const RELIABLE: ReliableConfig = ReliableConfig {
-    initial_rto: Duration::from_millis(150),
-    min_rto: Duration::from_millis(50),
-    max_rto: Duration::from_secs(1),
-    max_retries: 20,
-};
+// rnet u6-ordered에서 쓰던 값
+const INITIAL_RTO: Duration = Duration::from_millis(150);
+const MIN_RTO: Duration = Duration::from_millis(50);
+const MAX_RTO: Duration = Duration::from_secs(1);
+const MAX_RETRIES: u32 = 20;
 
 pub struct Peer {
+    addr: SocketAddr,
     pub conn_id: u32,
     last_seen: Instant,
-    pub recv_ack: RecvAckState,
-    pub sender: ReliableSender,
-    ordered: OrderedRecvBuffer,
-    dedup: MsgDeduplicator,
+    recv_ack: RecvAckState,
+    send_ack: SendAckState,
+    channels: [ChannelState; channel::COUNT],
 }
 
 impl Peer {
-    fn new(conn_id: u32, now: Instant) -> Self {
+    fn new(addr: SocketAddr, conn_id: u32, now: Instant) -> Self {
         Self {
+            addr,
             conn_id,
             last_seen: now,
             recv_ack: RecvAckState::new(),
-            sender: ReliableSender::new(&RELIABLE),
-            ordered: OrderedRecvBuffer::default(),
-            dedup: MsgDeduplicator::default(),
+            send_ack: SendAckState::new(INITIAL_RTO, MIN_RTO, MAX_RTO),
+            channels: channel::new_all(),
         }
+    }
+
+    pub fn send(&mut self, channel: Channel, payload: Bytes) {
+        self.channels[channel as usize].enqueue(payload);
+    }
+
+    /// 받은 패킷을 처리하고, 앱에 올릴 payload를 순서대로 돌려준다.
+    /// Ordered는 빠진 번호가 채워질 때까지 붙잡고, Unordered는 중복만 거른다.
+    pub fn receive(&mut self, header: &PacketHeader, msgs: Vec<Msg>, now: Instant) -> Vec<Bytes> {
+        self.recv_ack.on_recv(header.seq);
+
+        // ack된 패킷에 실렸던 메시지를 그 채널에 알린다.
+        for (channel, msg_id) in self.send_ack.on_ack(header.ack, header.ack_bits, now) {
+            self.channels[channel as usize].on_ack(msg_id);
+        }
+
+        let mut payloads = Vec::new();
+        for msg in msgs {
+            payloads.extend(self.channels[msg.channel as usize].receive(msg.msg_id, msg.payload));
+        }
+        payloads
     }
 
     /// 새 메시지와 RTO가 지난 메시지를 패킷으로 만든다.
     /// 보낼 메시지가 없고 need_ack이면 ack만 담은 패킷을 하나 만든다.
     pub fn poll(&mut self, now: Instant, need_ack: bool) -> Result<Vec<Bytes>, DisconnectReason> {
+        let _span = debug_span!("udp", peer = %self.addr).entered();
         let (ack, ack_bits) = self.recv_ack.to_header_ack();
-        let mut packets = self.sender.poll_packets(now, ack, ack_bits)?;
+
+        // 각 채널의 pending 목록에서 전송할 메시지를 가져오고,
+        let rto = self.send_ack.rto();
+        let mut msgs = Vec::new();
+        for channel in &mut self.channels {
+            channel.take_sendable(now, rto, MAX_RETRIES, &mut msgs)?;
+        }
+        // 메시지를 하나의 패킷으로 묶는다.
+        let mut packets = self.send_ack.send(msgs, now, ack, ack_bits);
+
+        let channels = &self.channels;
+        // 이미 ack를 받은 메시지는 forget
+        self.send_ack
+            .forget(|(channel, msg_id)| channels[channel as usize].is_pending(msg_id));
+
         if packets.is_empty() && need_ack {
-            packets.push(self.sender.build_ack_only(ack, ack_bits));
+            packets.push(self.send_ack.build_ack_only(ack, ack_bits));
         }
         Ok(packets)
-    }
-
-    /// 받은 메시지 중 앱에 올릴 payload를 순서대로 돌려준다.
-    /// Ordered는 빠진 번호가 채워질 때까지 붙잡고, Unordered는 중복만 거른다.
-    pub fn receive(&mut self, msgs: Vec<Msg>) -> Vec<Bytes> {
-        let mut payloads = Vec::new();
-        for msg in msgs {
-            match msg.channel {
-                Channel::Ordered => {
-                    payloads.extend(self.ordered.push(msg.msg_id, msg.payload));
-                }
-                Channel::Unordered => {
-                    if self.dedup.accept(msg.msg_id) {
-                        payloads.push(msg.payload);
-                    }
-                }
-                Channel::Unreliable => payloads.push(msg.payload),
-            }
-        }
-        payloads
     }
 }
 
@@ -86,7 +101,7 @@ impl PeerTable {
 
     /// 새 연결을 등록한다. 같은 주소에 있던 연결 상태는 버린다.
     pub fn insert(&mut self, addr: SocketAddr, conn_id: u32, now: Instant) {
-        self.peers.insert(addr, Peer::new(conn_id, now));
+        self.peers.insert(addr, Peer::new(addr, conn_id, now));
     }
 
     /// 연결된 주소면 last_seen을 갱신하고 peer를 돌려준다.

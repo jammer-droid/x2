@@ -4,9 +4,9 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 mod ack;
+mod channel;
 mod packet;
 mod peer;
-mod reliable;
 
 use crate::error::{Error, Result};
 use crate::net::{Channel, DisconnectReason, Event, PeerId, PeerSender};
@@ -177,14 +177,14 @@ async fn run<F: Future>(
                         let Some(peer) = table.touch(addr, now) else {
                             continue;
                         };
-                        peer.recv_ack.on_recv(header.seq);
-                        peer.sender.on_ack(header.ack, header.ack_bits, now);
                         // 메시지가 든 패킷은 바로 ack한다. ack만 든 패킷에도 ack하면 양쪽이 끝없이 주고받는다.
-                        match peer.poll(now, !msgs.is_empty()) {
+                        let need_ack = !msgs.is_empty();
+                        let payloads = peer.receive(&header, msgs, now);
+                        match peer.poll(now, need_ack) {
                             Ok(packets) => send_packets(&socket, addr, packets).await,
                             Err(reason) => failed.push((addr, reason)),
                         }
-                        for payload in peer.receive(msgs) {
+                        for payload in payloads {
                             if events.send(Event::Message { peer: PeerId::Udp(addr), payload }).is_err() {
                                 return Ok(());
                             }
@@ -196,7 +196,7 @@ async fn run<F: Future>(
                 let Some(peer) = table.peers.get_mut(&addr) else {
                     continue;
                 };
-                peer.sender.enqueue(channel, payload);
+                peer.send(channel, payload);
                 match peer.poll(Instant::now(), false) {
                     Ok(packets) => send_packets(&socket, addr, packets).await,
                     Err(reason) => failed.push((addr, reason)),

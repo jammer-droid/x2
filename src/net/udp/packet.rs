@@ -112,7 +112,7 @@ fn decode_channel(byte: u8) -> Result<Channel> {
 }
 
 // [channel: u8][msg_id: u16][len: u16][payload]
-// Unreliable 메시지는 msg_id를 쓰지 않고 0으로 보낸다.
+// msg_id는 채널마다 따로 센다. Unreliable의 msg_id는 받는 쪽이 보지 않는다.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Msg {
     pub channel: Channel,

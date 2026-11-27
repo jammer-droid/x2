@@ -1,5 +1,10 @@
-use std::time::Duration;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
+use bytes::{Bytes, BytesMut};
+
+use super::packet::{MAX_BATCH_BYTES, MSG_HEADER_LEN, Msg, PacketHeader};
+use crate::net::Channel;
 use crate::util::seq_gt;
 
 struct RecvAck {
@@ -32,6 +37,7 @@ impl RecvAck {
     }
 }
 
+/// 내가 상대방으로부터 받은 패킷을 기억해 상대에게 알려 줄 ACK를 만든다.
 pub struct RecvAckState(Option<RecvAck>);
 
 impl RecvAckState {
@@ -87,9 +93,181 @@ impl RttEstimator {
     }
 }
 
+/// msg_id는 채널마다 따로 세므로 패킷에 실린 메시지는 (채널, msg_id)로 구분한다.
+pub type MsgKey = (Channel, u16);
+
+struct SentPacket {
+    sent_at: Instant,
+    msg_ids: Vec<MsgKey>,
+}
+
+/*
+ * 1. 배칭 송신
+ * 2. N : M ACK 패킷 정리
+ * 3. RTT 샘플링
+ *
+ * 세 채널 모두 같은 seq 공간에서 패킷 번호를 받는다.
+ * 무엇을 보낼지, 언제 다시 보낼지, 몇 번까지 다시 보낼지는 채널이 정한다 (channel.rs).
+ * sent_packets: 보낸 패킷마다 보낸 시각과 실린 메시지
+ */
+/// 내가 보낸 패킷을 기억해 상대방이 보낸 ACK를 해석한다.
+pub struct SendAckState {
+    next_seq: u16,
+    sent_packets: HashMap<u16, SentPacket>,
+    rtt: RttEstimator,
+}
+
+impl SendAckState {
+    pub fn new(initial_rto: Duration, min_rto: Duration, max_rto: Duration) -> Self {
+        Self {
+            next_seq: 0,
+            sent_packets: HashMap::new(),
+            rtt: RttEstimator::new(initial_rto, min_rto, max_rto),
+        }
+    }
+
+    pub fn rto(&self) -> Duration {
+        self.rtt.rto()
+    }
+
+    /// ack된 패킷에 실렸던 메시지를 돌려준다.
+    /// 재전송으로 여러 패킷에 실린 메시지는 패킷마다 한 번씩 나온다.
+    pub fn on_ack(&mut self, ack: u16, ack_bits: u32, now: Instant) -> Vec<MsgKey> {
+        let mut acked: Vec<MsgKey> = Vec::new();
+
+        for i in (0..32).rev() {
+            // 과거 32개 패킷 수신 확인
+            if (ack_bits >> i) & 1 == 0 {
+                continue;
+            }
+
+            // 과거에 보냈을 때의 seq
+            let seq = ack.wrapping_sub(i + 1);
+            if let Some(pkt) = self.sent_packets.remove(&seq) {
+                acked.extend(pkt.msg_ids);
+            }
+        }
+
+        if let Some(pkt) = self.sent_packets.remove(&ack) {
+            self.rtt.update(now.saturating_duration_since(pkt.sent_at));
+            acked.extend(pkt.msg_ids);
+        }
+
+        acked
+    }
+
+    fn flush_batch(
+        &mut self,
+        batch: &mut Vec<Msg>,
+        now: Instant,
+        ack: u16,
+        ack_bits: u32,
+        out: &mut Vec<Bytes>,
+    ) {
+        if batch.is_empty() {
+            return;
+        }
+
+        let seq = self.next_seq;
+        self.next_seq = seq.wrapping_add(1);
+
+        let header = PacketHeader::new(seq, ack, ack_bits);
+        let mut buf = BytesMut::new();
+        Msg::encode_packet(&header, batch, &mut buf).expect("batch size fits with MAX_PACKET_SIZE");
+        out.push(buf.freeze());
+
+        // seq to [msg_id1, msg_id2 ...]
+        let msg_ids = batch
+            .drain(..)
+            .map(|msg| (msg.channel, msg.msg_id))
+            .collect();
+        self.sent_packets.insert(
+            seq,
+            SentPacket {
+                sent_at: now,
+                msg_ids,
+            },
+        );
+    }
+
+    /// 채널이 반환한 메시지를 batching 하여 반환한다.
+    /// seq 1개 : msg_ids N개
+    pub fn send(&mut self, msgs: Vec<Msg>, now: Instant, ack: u16, ack_bits: u32) -> Vec<Bytes> {
+        let mut packets: Vec<Bytes> = Vec::new();
+        let mut current_batch: Vec<Msg> = Vec::new();
+        let mut batch_bytes: usize = 0;
+
+        for msg in msgs {
+            let entry_len = MSG_HEADER_LEN + msg.payload.len();
+            if !current_batch.is_empty() && batch_bytes + entry_len > MAX_BATCH_BYTES {
+                self.flush_batch(&mut current_batch, now, ack, ack_bits, &mut packets);
+                batch_bytes = 0;
+            }
+
+            batch_bytes += entry_len;
+            current_batch.push(msg);
+        }
+        self.flush_batch(&mut current_batch, now, ack, ack_bits, &mut packets);
+
+        packets
+    }
+
+    /// is_pending 조건을 만족하는 패킷만 유지한다.
+    pub fn forget(&mut self, is_pending: impl Fn(MsgKey) -> bool) {
+        self.sent_packets
+            .retain(|_, sent| sent.msg_ids.iter().any(|key| is_pending(*key)));
+    }
+
+    /// ack 전용 패킷을 만든다.
+    /// msg 송신이 없기 때문에 sent_packets에는 등록하지 않는다.
+    pub fn build_ack_only(&mut self, ack: u16, ack_bits: u32) -> Bytes {
+        let seq = self.next_seq;
+        self.next_seq = seq.wrapping_add(1);
+
+        let header = PacketHeader::new(seq, ack, ack_bits);
+        let mut buf = BytesMut::new();
+        Msg::encode_packet(&header, &[], &mut buf).unwrap();
+
+        buf.freeze()
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
+    use crate::net::Channel::Ordered;
+    use crate::net::udp::MAX_PACKET_SIZE;
+    use crate::net::udp::packet::{PACKET_HEADER_LEN, Packet};
+
+    fn msg(channel: Channel, msg_id: u16, payload: Bytes) -> Msg {
+        Msg {
+            channel,
+            msg_id,
+            payload,
+        }
+    }
+
+    /// initial_rto 200ms, min_rto 50ms, max_rto 1s
+    fn send_ack() -> SendAckState {
+        SendAckState::new(
+            Duration::from_millis(200),
+            Duration::from_millis(50),
+            Duration::from_secs(1),
+        )
+    }
+
+    fn decode_packet(pkt: &[u8]) -> (PacketHeader, Vec<Msg>) {
+        match Packet::decode(pkt).unwrap() {
+            Packet::Data(header, msgs) => (header, msgs),
+            other => panic!("expected data packet, got {other:?}"),
+        }
+    }
+
+    fn msg_ids(msgs: &[Msg]) -> Vec<u16> {
+        msgs.iter().map(|m| m.msg_id).collect()
+    }
 
     #[test]
     fn recv_ack_initial_none_vs_seq_zero() {
@@ -321,5 +499,165 @@ mod tests {
             Duration::from_millis(500),
             Duration::from_millis(100),
         );
+    }
+
+    #[test]
+    fn send_ack_batches_and_splits_by_packet_budget() {
+        let mut sender = send_ack();
+        let t0 = Instant::now();
+
+        // 595B + 596B = 1191B == MAX_BATCH_BYTES -> 두 개가 패킷 1개(1200B)에 딱 맞게 배칭,
+        // 세 번째 메시지는 예산을 넘겨 두 번째 패킷으로 분할된다.
+        let p0 = Bytes::from(vec![1u8; 590]);
+        let p1 = Bytes::from(vec![2u8; 591]);
+        let p2 = Bytes::from_static(b"overflow");
+
+        let msgs = vec![
+            msg(Ordered, 0, p0.clone()),
+            msg(Ordered, 1, p1.clone()),
+            msg(Ordered, 2, p2.clone()),
+        ];
+        let packets = sender.send(msgs, t0, 42, 0b101);
+        assert_eq!(packets.len(), 2);
+        assert_eq!(packets[0].len(), MAX_PACKET_SIZE);
+
+        let (h0, m0) = decode_packet(&packets[0]);
+        assert_eq!(h0, PacketHeader::new(0, 42, 0b101));
+        assert_eq!(m0, vec![msg(Ordered, 0, p0), msg(Ordered, 1, p1)]);
+
+        let (h1, m1) = decode_packet(&packets[1]);
+        assert_eq!(h1, PacketHeader::new(1, 42, 0b101));
+        assert_eq!(m1, vec![msg(Ordered, 2, p2)]);
+
+        // 패킷마다 실린 메시지를 기억한다.
+        assert_eq!(
+            sender.sent_packets[&0].msg_ids,
+            vec![(Ordered, 0), (Ordered, 1)]
+        );
+        assert_eq!(sender.sent_packets[&1].msg_ids, vec![(Ordered, 2)]);
+    }
+
+    #[test]
+    fn send_ack_n_to_m_delayed_ack_and_forget_cleanup() {
+        // 공통 상황 구성:
+        // - seq 0: [msg 0(10B)] (t0)
+        // - seq 1: [msg 1(590B), msg 2(591B)] (t0 + 100ms, 1191B 풀 배칭)
+        // - t0 + 300ms에 채널이 [0, 1, 2]를 다시 내놓으면
+        //   seq 2: [msg 0, msg 1], seq 3: [msg 2]로 갈라진다.
+        let m0 = || msg(Ordered, 0, Bytes::from(vec![0u8; 10]));
+        let m1 = || msg(Ordered, 1, Bytes::from(vec![1u8; 590]));
+        let m2 = || msg(Ordered, 2, Bytes::from(vec![2u8; 591]));
+        let setup = |t0: Instant| {
+            let mut sender = send_ack();
+            let p0 = sender.send(vec![m0()], t0, 0, 0);
+            assert_eq!(p0.len(), 1);
+
+            let t_mid = t0 + Duration::from_millis(100);
+            let p1 = sender.send(vec![m1(), m2()], t_mid, 0, 0);
+            assert_eq!(p1.len(), 1);
+            let (h1, sent1) = decode_packet(&p1[0]);
+            assert_eq!(h1.seq, 1);
+            assert_eq!(msg_ids(&sent1), vec![1, 2]);
+
+            let t_retrans = t0 + Duration::from_millis(300);
+            let pr = sender.send(vec![m0(), m1(), m2()], t_retrans, 0, 0);
+            assert_eq!(pr.len(), 2);
+            let (h2, sent2) = decode_packet(&pr[0]);
+            let (h3, sent3) = decode_packet(&pr[1]);
+            assert_eq!(h2.seq, 2);
+            assert_eq!(msg_ids(&sent2), vec![0, 1]);
+            assert_eq!(h3.seq, 3);
+            assert_eq!(msg_ids(&sent3), vec![2]);
+
+            (sender, t_retrans)
+        };
+
+        // 분기 A: seq 2가 먼저 ACK되어 msg 0, 1이 완료돼도, seq 1은 미완료 msg 2를 포함하므로
+        // forget 후 유지되고 뒤늦은 seq 1 ACK로 msg 2가 완료된다.
+        let t0 = Instant::now();
+        let (mut sender_a, t_retrans) = setup(t0);
+        let mut pending: HashSet<u16> = HashSet::from([0, 1, 2]);
+        let t_ack1 = t_retrans + Duration::from_millis(20);
+        assert_eq!(
+            sender_a.on_ack(2, 0, t_ack1),
+            vec![(Ordered, 0), (Ordered, 1)]
+        );
+        pending.remove(&0);
+        pending.remove(&1);
+
+        sender_a.forget(|(_, msg_id)| pending.contains(&msg_id));
+        assert!(!sender_a.sent_packets.contains_key(&0)); // msg 0 완료로 정리
+        assert!(sender_a.sent_packets.contains_key(&1)); // msg 2 미완료로 유지
+        assert!(sender_a.sent_packets.contains_key(&3));
+
+        // seq 1에는 이미 완료된 msg 1도 실려 있었다. 함께 돌려주고, 채널의 on_ack이 무시한다.
+        let t_ack2 = t_retrans + Duration::from_millis(40);
+        assert_eq!(
+            sender_a.on_ack(1, 0, t_ack2),
+            vec![(Ordered, 1), (Ordered, 2)]
+        );
+        pending.remove(&2);
+        sender_a.forget(|(_, msg_id)| pending.contains(&msg_id));
+        assert!(sender_a.sent_packets.is_empty());
+
+        // 분기 B: seq 2와 seq 3 ACK로 모든 메시지가 완료되면, 끝내 ACK가 안 온 유실 seq 1도
+        // 다음 forget에서 제거된다.
+        let (mut sender_b, t_retrans) = setup(t0);
+        let t_ack = t_retrans + Duration::from_millis(20);
+        assert_eq!(
+            sender_b.on_ack(2, 0, t_ack),
+            vec![(Ordered, 0), (Ordered, 1)]
+        );
+        assert_eq!(sender_b.on_ack(3, 0, t_ack), vec![(Ordered, 2)]);
+        assert!(sender_b.sent_packets.contains_key(&1)); // forget 전에는 남아 있음
+
+        sender_b.forget(|_| false);
+        assert!(sender_b.sent_packets.is_empty());
+    }
+
+    #[test]
+    fn send_ack_updates_rtt_only_on_direct_ack() {
+        let mut sender = send_ack();
+        let t0 = Instant::now();
+
+        // seq 0 (t0), seq 1 (t0 + 40ms) 전송
+        let a = vec![msg(Ordered, 0, Bytes::from_static(b"a"))];
+        assert_eq!(sender.send(a, t0, 0, 0).len(), 1);
+
+        let t1 = t0 + Duration::from_millis(40);
+        let b = vec![msg(Ordered, 1, Bytes::from_static(b"b"))];
+        assert_eq!(sender.send(b, t1, 0, 0).len(), 1);
+
+        // header.ack = 2(미등록)이고 ack_bits로만 seq 0이 확인된 경우:
+        // msg 0은 완료되지만 RTT는 갱신되지 않는다.
+        let acked = sender.on_ack(2, 1 << 1, t0 + Duration::from_millis(100));
+        assert_eq!(acked, vec![(Ordered, 0)]);
+        assert_eq!(sender.rtt.srtt, None);
+        assert_eq!(sender.rto(), Duration::from_millis(200));
+
+        // seq 2 (t0 + 100ms) 추가 전송 후, seq 1은 ack_bits로 / seq 2는 header.ack로 동시 확인
+        let t2 = t0 + Duration::from_millis(100);
+        let c = vec![msg(Ordered, 2, Bytes::from_static(b"c"))];
+        assert_eq!(sender.send(c, t2, 0, 0).len(), 1);
+
+        // t0 + 150ms: seq 1 경과 110ms(ack_bits, 무시), seq 2 경과 50ms(직접 ack, 반영)
+        let acked = sender.on_ack(2, 1 << 0, t0 + Duration::from_millis(150));
+        assert_eq!(acked, vec![(Ordered, 1), (Ordered, 2)]);
+        assert_eq!(sender.rtt.srtt, Some(Duration::from_millis(50)));
+        assert_eq!(sender.rto(), Duration::from_millis(100));
+    }
+
+    #[test]
+    fn send_ack_ack_only_packet_consumes_seq_without_tracking() {
+        let mut sender = send_ack();
+
+        // build_ack_only는 seq를 소비하지만 sent_packets에는 등록하지 않는다.
+        let ack_pkt = sender.build_ack_only(99, 0xDEAD_BEEF);
+        assert_eq!(ack_pkt.len(), PACKET_HEADER_LEN);
+        let (ack_hdr, ack_msgs) = decode_packet(&ack_pkt);
+        assert_eq!(ack_hdr, PacketHeader::new(0, 99, 0xDEAD_BEEF));
+        assert!(ack_msgs.is_empty());
+        assert!(sender.sent_packets.is_empty());
+        assert_eq!(sender.next_seq, 1);
     }
 }
