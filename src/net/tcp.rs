@@ -9,6 +9,7 @@ use bytes::{Bytes, BytesMut};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
+use tracing::{Instrument, info, info_span, warn};
 
 const INITIAL_BUFFER_CAPACITY: usize = 4096;
 
@@ -89,18 +90,14 @@ pub async fn serve<F: Future>(
         tokio::select! {
             res = listener.accept() => {
                 let (stream, addr) = res?;
-                tokio::spawn(connection(
-                    stream,
-                    addr,
-                    events.clone(),
-                    idle,
-                    shutdown_rx.clone(),
-                    done.clone(),
-                ));
+                tokio::spawn(
+                    connection(stream, addr, events.clone(), idle, shutdown_rx.clone(), done.clone())
+                        .instrument(info_span!("tcp", peer = %addr)),
+                );
             }
             _ = &mut shutdown => {
                 let _ = shutdown_tx.send(true);
-                println!("shutdown signal");
+                info!("shutdown");
                 return Ok(());
             }
         }
@@ -118,11 +115,14 @@ async fn connection(
     let (read_half, write_half) = stream.into_split(); // 둘 다 drop 되면 FIN 전송
     let (tx, mut rx) = mpsc::unbounded_channel::<Bytes>();
 
-    if let Err(e) = events.send(Event::Connected {
-        peer: PeerId::Tcp(addr),
-        tx: PeerSender::tcp(tx),
-    }) {
-        eprintln!("[{addr}] Event::Connected failed {:?}", e);
+    if events
+        .send(Event::Connected {
+            peer: PeerId::Tcp(addr),
+            tx: PeerSender::tcp(tx),
+        })
+        .is_err()
+    {
+        warn!("events closed");
     }
 
     let writer_done = done.clone();
@@ -147,39 +147,36 @@ async fn connection(
                 match res {
                     Ok(Some(frame)) => {
                         // 앱이 events를 닫았다. Disconnected도 받을 곳이 없다.
-                        if let Err(e) = events.send(Event::Message { peer: PeerId::Tcp(addr), payload: frame.freeze() }) {
-                            eprintln!("[{addr}] Event::Message failed {:?}", e);
+                        if events.send(Event::Message { peer: PeerId::Tcp(addr), payload: frame.freeze() }).is_err() {
+                            warn!("events closed");
                             return;
                         }
                     }
                     Ok(None) => break DisconnectReason::Remote,
                     Err(e) => {
-                        eprintln!("[{addr}] error {:?}", e);
+                        warn!(error = %e, "read failed");
                         break DisconnectReason::Error;
                     }
                 }
             }
             // 반복마다 새로 만들어야 "마지막 입력 이후" 유휴 타이머가 된다.
-            _ = tokio::time::sleep(idle) => {
-                println!("[{addr}] idle {idle:?} timeout");
-                break DisconnectReason::Timeout;
-            }
+            _ = tokio::time::sleep(idle) => break DisconnectReason::Timeout,
             // watch::Receiver는 자기가 마지막으로 본 버전을 receiver 안에 기억한다.
             // future를 drop해서 버리더라도 아직 못 본 변경은 receiver 내부에 있기 때문에 cancel-safe 하다.
-            _ = shutdown.changed() => {
-                println!("[{addr}] shutdown");
-                break DisconnectReason::Shutdown;
-            }
+            _ = shutdown.changed() => break DisconnectReason::Shutdown,
         }
     };
 
-    // 루프가 어떻게 끝났든 여기서 한 번만 보낸다
+    // 루프가 어떻게 끝났든 여기서 한 번만 보낸다. 끊김 로그는 reason을 받은 앱이 남긴다.
     // events는 여기에서 drop -> 마지막 events가 drop 되면 앱의 recv()가 None을 받아 종료
-    if let Err(e) = events.send(Event::Disconnected {
-        peer: PeerId::Tcp(addr),
-        reason,
-    }) {
-        eprintln!("[{addr}] Event::Disconnected failed {:?}", e);
+    if events
+        .send(Event::Disconnected {
+            peer: PeerId::Tcp(addr),
+            reason,
+        })
+        .is_err()
+    {
+        warn!("events closed");
     }
 }
 

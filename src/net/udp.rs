@@ -15,6 +15,7 @@ use reliable::{
 };
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
+use tracing::warn;
 
 pub const MAX_PACKET_SIZE: usize = 1200;
 
@@ -132,7 +133,7 @@ async fn send_packets(
 ) {
     for packet in packets {
         if let Err(e) = socket.send_to(&packet, addr).await {
-            eprintln!("[{addr}] send to error {e}");
+            warn!(peer = %addr, error = %e, "send failed");
         }
     }
 }
@@ -243,7 +244,7 @@ async fn run<F: Future>(
                 let packet = match Packet::decode(&buf[..len]) {
                     Ok(packet) => packet,
                     Err(e) => {
-                        eprintln!("[{addr}] bad packet {e}");
+                        warn!(peer = %addr, error = %e, "malformed packet");
                         continue;
                     }
                 };

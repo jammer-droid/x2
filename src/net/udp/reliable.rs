@@ -7,6 +7,7 @@ use super::MAX_PACKET_SIZE;
 use crate::error::{Error, Result};
 use crate::net::{Delivery, DisconnectReason};
 use crate::util::seq_gt;
+use tracing::debug;
 
 /*
  * 데이터: [type=0: u8][seq: u16][ack: u16][ack_bits: u32]  // 9 bytes
@@ -461,6 +462,7 @@ impl ReliableSender {
                     if pending.retries >= self.max_retries {
                         return Err(DisconnectReason::RetriesExceeded);
                     }
+                    debug!(delivery = ?key.0, msg_id = key.1, retries = pending.retries + 1, ?rto, "retransmit");
                 }
                 Some(_) => continue,
             }
@@ -1393,7 +1395,10 @@ mod tests {
     }
 
     fn payloads(names: &[&'static str]) -> Vec<Bytes> {
-        names.iter().map(|n| Bytes::from_static(n.as_bytes())).collect()
+        names
+            .iter()
+            .map(|n| Bytes::from_static(n.as_bytes()))
+            .collect()
     }
 
     #[test]

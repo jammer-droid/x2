@@ -30,6 +30,7 @@ const KINDS: [Delivery; 3] = [
 /// ReliableUnordered는 0..TOTAL이 순서와 상관없이 한 번씩 왔는지 본다. Unreliable은 받은 수만 센다.
 #[tokio::main]
 async fn main() -> Result<()> {
+    x2::log::init();
     let server_addr = SocketAddr::from(([127, 0, 0, 1], PORT));
     let server_sock = UdpSocket::bind(server_addr).await?;
     let client_sock = UdpSocket::bind("127.0.0.1:0").await?;

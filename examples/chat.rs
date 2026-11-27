@@ -4,6 +4,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use tokio::net::{TcpListener, UdpSocket};
 use tokio::sync::mpsc;
+use tracing::{info, warn};
 use x2::error::Result;
 use x2::net::{Delivery, Event, PeerId, PeerSender, tcp, udp};
 
@@ -21,7 +22,7 @@ async fn chat(mut events: mpsc::UnboundedReceiver<Event>, _done: mpsc::Sender<()
         match event {
             Event::Connected { peer, tx } => {
                 peers.insert(peer, tx);
-                println!("[{peer:?}] joined (total: {})", peers.len());
+                info!(peer = ?peer, total = peers.len(), "joined");
             }
             Event::Message { peer, payload } => {
                 let msg = Bytes::from(format!("{peer:?}: {}", String::from_utf8_lossy(&payload)));
@@ -31,13 +32,13 @@ async fn chat(mut events: mpsc::UnboundedReceiver<Event>, _done: mpsc::Sender<()
                     }
                     // 앞에 "{peer:?}: "가 붙어서 MAX_MESSAGE_LEN 근처 입력은 여기서 TooLarge가 된다.
                     if let Err(e) = tx.send(Delivery::ReliableOrdered, msg.clone()) {
-                        eprintln!("[{id:?}] send failed {e:?}");
+                        warn!(peer = ?id, error = %e, "send failed");
                     }
                 }
             }
             Event::Disconnected { peer, reason } => {
                 peers.remove(&peer);
-                println!("[{peer:?}] left {reason:?} (total: {})", peers.len());
+                info!(peer = ?peer, ?reason, total = peers.len(), "left");
             }
         }
     }
@@ -45,6 +46,7 @@ async fn chat(mut events: mpsc::UnboundedReceiver<Event>, _done: mpsc::Sender<()
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    x2::log::init();
     // 프로토콜이 다르면 같은 포트 번호를 함께 쓸 수 있다.
     let listener = TcpListener::bind("127.0.0.1:8080").await?;
     let socket = UdpSocket::bind("127.0.0.1:8080").await?;
@@ -70,10 +72,10 @@ async fn main() -> Result<()> {
     // 읽지 않는 TCP 클라이언트가 있으면 쓰기 task가 write_all에서 끝나지 않는다.
     // 기한이 지나면 main이 return하고, 런타임이 남은 task를 .await 지점에서 drop한다.
     match tokio::time::timeout(SHUTDOWN_GRACE, done_rx.recv()).await {
-        Ok(_) => println!("all tasks finished"), // None이 오면 전부 끝난 것
-        Err(_) => println!("shutdown timed out after {SHUTDOWN_GRACE:?}"),
+        Ok(_) => info!("all tasks finished"), // None이 오면 전부 끝난 것
+        Err(_) => warn!(grace = ?SHUTDOWN_GRACE, "shutdown timed out"),
     }
 
-    println!("Server Stopped");
+    info!("server stopped");
     Ok(())
 }

@@ -5,6 +5,7 @@ use bytes::Bytes;
 use tokio::io::{self, AsyncBufReadExt, BufReader};
 use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, oneshot};
+use tracing::{info, warn};
 use x2::error::Result;
 use x2::net::{Delivery, Event, udp};
 
@@ -16,6 +17,7 @@ const TICK: Duration = Duration::from_millis(50);
 /// 사용: cargo run --example chat_client [서버 주소, 기본 127.0.0.1:8080]
 #[tokio::main]
 async fn main() -> Result<()> {
+    x2::log::init();
     let server: SocketAddr = std::env::args()
         .nth(1)
         .as_deref()
@@ -48,14 +50,14 @@ async fn main() -> Result<()> {
         tokio::select! {
             event = events.recv() => match event {
                 Some(Event::Connected { peer, tx: peer_tx }) => {
-                    println!("[{peer:?}] connected");
+                    info!(peer = ?peer, "connected");
                     tx = Some(peer_tx);
                 }
                 Some(Event::Message { payload, .. }) => {
                     println!("{}", String::from_utf8_lossy(&payload));
                 }
                 Some(Event::Disconnected { peer, reason }) => {
-                    println!("[{peer:?}] disconnected {reason:?}");
+                    info!(peer = ?peer, ?reason, "disconnected");
                     break;
                 }
                 None => break,
@@ -64,7 +66,7 @@ async fn main() -> Result<()> {
                 let Some(line) = line? else { break };
                 let tx = tx.as_ref().expect("if tx.is_some()로 걸렀다");
                 if let Err(e) = tx.send(Delivery::ReliableOrdered, Bytes::from(line)) {
-                    eprintln!("send failed {e:?}");
+                    warn!(error = %e, "send failed");
                 }
             }
             _ = &mut ctrl_c => break,
