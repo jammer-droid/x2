@@ -115,7 +115,7 @@ N3-1 공통 계층 만들기
   - 수준: `error`는 serve가 끝나는 실패, `warn`은 peer 하나에 생긴 실패(형식이 틀린 패킷, 송신 실패), `info`는 연결·끊김·shutdown, `debug`는 재전송 같은 패킷 단위 사건.
   - peer 주소는 메시지 문자열에 넣지 않고 `peer` 필드로 싣는다.
 - `util.rs`: `seq_gt`를 `reliable.rs`에서 테스트와 함께 복사한다. 원본은 N3-2에서 지운다.
-- 확인: `cargo test`가 기존 72개와 새 테스트(`error`의 `io::Error` 변환과 `Display`, `util`의 `seq_gt`)를 통과한다. `log::init`은 아직 부르는 곳이 없어 N3-2에서 확인한다.
+- 확인: `cargo test`가 기존 72개와 `util`의 `seq_gt` 테스트를 통과한다. `error`는 테스트하지 않는다. 변환과 `Display`만 다시 확인하는 테스트라 잡을 버그가 없고, N3-2에서 기존 테스트가 `Malformed`, `TooLarge`, `Timeout`을 확인한다. `log::init`은 아직 부르는 곳이 없어 N3-2에서 확인한다.
 
 N3-2 공통 계층 반영
 
@@ -136,7 +136,8 @@ N3-2 공통 계층 반영
 
   - `SendError`를 없애고 `PeerSender::send`가 `Result<()>`를 돌려준다(`TooLarge`, `Closed`).
   - `MaxRetriesExceeded`를 없앤다. `poll_packets`와 `Peer::poll`은 `Result<Vec<Bytes>, DisconnectReason>`을 돌려주고, `run`은 그 reason을 그대로 `Disconnected`에 싣는다.
-  - `reliable.rs`와 `frame.rs`의 decode는 `Error::Malformed`를 돌려준다. `frame::encode`의 크기 초과는 `Error::TooLarge`.
+  - `reliable.rs`와 `frame.rs`의 decode는 `Error::Malformed`를 돌려준다. `frame::encode`와 `encode_packet`의 크기 초과는 `Error::TooLarge`. `read_frame`이 frame 중간에 EOF를 만나면 `Error::Malformed`다. 끝나지 않은 frame은 형식 오류로 본다.
+  - 공개 함수인 `FrameReader::read_frame`, `FrameWriter::write_frame`도 `Result`를 돌려준다.
   - `udp::connect`가 accept를 받지 못하면 `Error::Timeout`.
   - `tcp::serve`, `udp::serve`, `udp::connect`, examples의 `main`은 `Result<()>`를 돌려준다. `chat`의 `left` 출력에 reason을 찍는다.
 - log
@@ -188,7 +189,7 @@ N3-6 메시지 protobuf
 |---|---|---|---|
 | N1 | 완료 | `94188ed`, `bb8f34e`, `724d6db` | `cargo test` 27개 통과(`MAX_MESSAGE_LEN` 경계 포함). `cargo run --example chat`에 `t4-client`와 `nc -u`로 붙어 TCP↔UDP 메시지 전달, 끊을 때 `left` 확인. SIGINT 한 번에 두 serve가 종료되고 UDP peer도 `left`, TCP 클라이언트는 FIN(EOF) 수신. 접두어가 붙어 1188B를 넘는 브로드캐스트는 `TooLarge`로 로그. |
 | N2 | 완료 (손실 검증 미룸) | `1707bda`, `3eb57fa`, `2a8d45d`, `f05e0cb` | `cargo test` 72개 통과(패킷 코덱, ack, 재전송, 재시도 한도, 순서·중복 처리, connect/accept/disconnect, conn_id 재연결). `chat` + `chat_client` 두 개로 UDP 메시지 전달, stdin 종료 시 disconnect로 즉시 `left`, 서버 SIGINT 시 클라이언트 즉시 `disconnected`, 서버 없을 때 10초 뒤 `TimedOut`. `loss_check` 손실 없이 세 종류 1000/1000. 손실 아래 검증은 lossy sender 뒤로 미룸. |
-| N3-1 | 대기 | | |
+| N3-1 | 완료 | `3e7324e` | `cargo test` 73개 통과(기존 72개 + `util`의 `seq_gt`). `net`과 examples는 바뀌지 않음. 경고 없음. |
 | N3-2 | 대기 | | |
 | N3-3 | 대기 | | |
 | N3-4 | 대기 | | |
