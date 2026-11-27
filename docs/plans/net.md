@@ -10,19 +10,36 @@
 
 ## 모양
 
+N3이 끝났을 때의 모양이다. 괄호는 그 파일이 생기거나 바뀌는 단계다.
+
 ```text
+proto/
+  chat.proto           examples가 주고받는 메시지                (N3-6)
+build.rs               proto를 Rust 타입으로 만든다              (N3-6)
 src/
-  lib.rs               pub mod net;
-  net.rs               PeerId, Delivery, Event, PeerSender, MAX_MESSAGE_LEN
-  net/tcp.rs           serve, FrameReader, FrameWriter        (rnet tcp.rs)
-  net/tcp/frame.rs     길이 접두 코덱                         (rnet frame.rs)
-  net/udp.rs           serve, connect, Peer, PeerTable        (rnet udp.rs)
-  net/udp/reliable.rs  Packet, Control, ack, ReliableSender ... (N2에서 rnet udp.rs)
+  lib.rs               pub mod error; log; net; proto; util;
+  error.rs             Error, Result                             (N3-1)
+  log.rs               init                                      (N3-1)
+  util.rs              seq_gt                                    (N3-1)
+  proto.rs             prost가 만든 타입                         (N3-6)
+  net.rs               PeerId, Channel, Event, DisconnectReason, PeerSender, MAX_MESSAGE_LEN
+  net/tcp.rs           serve, FrameReader, FrameWriter
+  net/tcp/frame.rs     길이 접두 코덱
+  net/udp.rs           serve, connect, run
+  net/udp/peer.rs      Peer, PeerTable                           (N3-3)
+  net/udp/packet.rs    wire 코덱: PacketHeader, Packet, Control, Msg  (N3-3)
+  net/udp/ack.rs       RecvAckState, RttEstimator, 보낸 패킷 추적     (N3-3, N3-5)
+  net/udp/channel.rs   채널마다 송신 큐와 수신 상태              (N3-5)
+  net/udp/lossy.rs     손실 주입                                 (N3-4)
 examples/
-  chat.rs              확인용 브로드캐스트 서버 + main        (rnet t5-chat)
+  chat.rs              확인용 브로드캐스트 서버 + main
   chat_client.rs       chat에 UDP로 붙는 stdin 클라이언트
-  loss_check.rs        손실 아래 세 Delivery를 검사하는 하네스
+  loss_check.rs        손실 아래 세 채널을 검사하는 하네스
 ```
+
+`net/udp/reliable.rs`는 N3-3에서 줄어들고 N3-5에서 없어진다.
+
+계층은 위에서 아래로 앱 → proto → net 공통 인터페이스 → 전송(`net::udp`, `net::tcp`) → tokio 소켓이다. `net::udp` 안은 연결(`udp.rs`, `peer.rs`) → 채널(`channel.rs`) → 패킷 신뢰성(`ack.rs`) → wire 코덱(`packet.rs`) 순이다. `error`, `log`, `util`은 모든 계층이 쓴다. 위 계층만 아래 계층을 부른다.
 
 ## 단계
 
@@ -30,8 +47,9 @@ examples/
 |---|---|---|
 | N1 | 공통 인터페이스(`net.rs`), `net::tcp` 이관, `net::udp`에 지금 모양의 `serve`와 `PeerTable`만 이관, TCP와 UDP를 함께 받아 브로드캐스트하는 확인용 서버 | 아래 |
 | N2 | UDP 신뢰 계층을 `udp::serve`에 연결 | 아래 |
-| N3 | 분할·재조립 | N2 뒤에 정한다 |
-| N4 | 연결 제어와 연결 확인을 신뢰 계층으로 옮긴다 (ENet 방식) | 순서와 상세는 N2 뒤에 정한다 |
+| N3 | 구조 재정리: 공통 계층(에러 규격, 로깅, 유틸), 역할별 파일 분할, 송신 채널 분리, 메시지 protobuf | 아래 |
+
+N3 다음에 올 것은 분할·재조립(대용량 채널)과, 연결 제어를 신뢰 계층 위로 옮기는 것(제어 채널)이다. N3이 끝난 뒤 단계로 잡는다. 연결 제어의 이전 방향 메모(ENet 방식)는 `03e2557`의 이 문서 N4에 있다.
 
 N1
 
@@ -52,20 +70,117 @@ N2
 - connect와 짝으로 disconnect 알림 패킷을 둔다. 지금 UDP의 `Disconnected`는 로컬 이벤트일 뿐이라 상대는 자기 timeout으로만 끊김을 안다(TCP는 소켓을 닫으면 FIN이 간다). shutdown 때 남은 peer에 한 번 보내고 기다리지 않는다. 유실되면 상대는 timeout으로 끊는다. 받은 쪽은 conn_id가 맞으면 timeout을 기다리지 않고 `Disconnected`를 낸다. 알림은 앱이 아니라 `udp::serve` 안에서 보낸다. 앱이 `Disconnected`를 받을 때는 peer가 이미 테이블에서 빠져 송신이 버려진다.
 - 확인: ReliableOrdered는 송신 수와 수신 수가 같고 순서가 유지되는지, ReliableUnordered는 송신 수와 수신 수가 같고 중복이 없는지 본다. `cargo run --example loss_check`가 세 종류를 1000개씩 보내 이를 검사한다. 손실 아래 검증은 미룬다. dummynet은 sudo와 pf 규칙 교체가 필요해서, 송신 경로에 rnet `LossySender` 같은 손실 주입(lossy sender)을 붙인 뒤 같은 하네스로 확인한다.
 
-N4 (방향만 정함)
+N3
 
-- 지금(N2): 연결 제어와 연결 확인이 신뢰 계층 밖에 있다.
-  - connect/accept/disconnect는 패킷 type 1–3의 별도 제어 패킷이고 seq와 ack가 없다. connect는 tick마다 다시 보내고, accept는 같은 connect를 다시 받을 때만, disconnect는 shutdown 때 한 번 보낸다.
-  - 연결 확인은 받는 쪽이 판단한다. tick마다 보낼 것이 없으면 ack만 든 데이터 패킷(heartbeat)을 보내고, 받는 쪽은 `last_seen`에서 `timeout`이 지나면 끊는다. 신뢰 메시지의 재시도 한도 초과로도 따로 끊는다. 끊김을 판단하는 장치가 둘이다.
-- 방향: ENet처럼 연결 제어와 연결 확인을 신뢰 계층 위의 제어 메시지로 옮긴다.
-  - connect, accept, disconnect, ping을 메시지 종류 바이트에 추가하고, `ReliableSender`가 Delivery와 다른 msg_id 카운터로 재전송한다. 받는 쪽은 `OrderedRecvBuffer`와 `MsgDeduplicator`를 거치지 않고 종류별로 바로 처리한다. ENet의 channelID 0xFF 명령과 같은 자리다.
-  - ping은 상대에게서 받은 지 일정 시간이 지났고 ack를 기다리는 신뢰 메시지가 없을 때만 보낸다(ENet 기본 500ms). 상대가 ack해야 하므로 끊김은 보낸 쪽의 재전송 한도 하나로 판단한다. `last_seen` timeout과 tick마다 보내는 heartbeat는 없앤다.
-  - 재전송 간격은 재전송마다 두 배로 늘린다. 끊김 기준을 새로 정한다(ENet: 처음 보낸 지 30초, 또는 RTO 32배이고 5초 경과).
-- 정할 것:
-  - 연결이 확정되기 전에도 `ReliableSender`를 쓰려면 connecting 상태의 `Peer`가 필요하다. 확정 전에는 데이터를 앱에 올리지 않는다.
-  - 서버가 `Connected`를 내는 시점. ENet은 VERIFY_CONNECT(accept)의 ack를 받은 뒤다.
-  - 끊기를 지금처럼 한 번 보내고 끝낼지, ack를 기다릴지. ENet은 둘 다 있다(`enet_peer_disconnect_now`, `enet_peer_disconnect`).
-- 참고: ENet `5a9c537`의 protocol.c `enet_protocol_handle_connect`, `enet_protocol_check_timeouts`, 송신 루프의 ping 조건(1643행), peer.c `enet_peer_ping`, `enet_peer_disconnect*`.
+N2까지의 코드는 rnet의 파일 구성을 그대로 따른다. 기능을 더하기 전에 역할별로 나눈다. 작은 단계 여섯으로 나누고, 단계마다 `cargo test`와 examples가 도는 상태로 끝낸다. N3-1부터 N3-3까지는 상세히 적고, 나머지는 방향과 확인 방법만 적어 그 단계에 들어갈 때 구체화한다.
+
+| 단계 | 만드는 것 | 확인 방법 |
+|---|---|---|
+| N3-1 | 공통 계층 `error`, `log`, `util`을 새 파일로 만든다. `net`은 건드리지 않는다 | 기존 72개와 새 테스트 통과 |
+| N3-2 | 공통 계층을 지금 코드에 반영한다 | 아래 |
+| N3-3 | 역할별 파일 분할. 동작은 바꾸지 않는다 | 테스트 수와 결과가 N3-2와 같다 |
+| N3-4 | 손실 주입, N2에서 미룬 손실 검증 | `loss_check`가 손실 아래에서 통과 |
+| N3-5 | 송신 채널 분리 | N3-4의 `loss_check`가 그대로 통과 |
+| N3-6 | 메시지에 protobuf 도입 | `chat`과 `chat_client`가 protobuf 메시지로 대화 |
+
+순서를 이렇게 둔 이유
+
+- 공통 계층을 먼저 만들고(N3-1) 지금 코드에 반영한다(N3-2). 그러면 파일 분할과 채널 분리에서 옮기고 새로 쓰는 코드가 처음부터 공통 `Error`와 `tracing`을 쓴다. 순서를 뒤집으면 나눠 놓은 파일을 에러와 로그 때문에 한 번씩 더 고친다.
+- 만드는 것과 반영하는 것을 나눈다. N3-1은 새 파일만 더해서 기존 동작이 바뀔 수 없고, N3-2의 변경은 기존 파일을 공통 계층에 맞추는 것만 남는다.
+- N3-4를 N3-5 앞에 둔다. N3-5는 송신기를 다시 짜는 일이라, 손실 아래 검증이 먼저 있어야 재전송이 깨진 것을 알 수 있다.
+
+N3-1 공통 계층 만들기
+
+- 새 파일 셋과 `lib.rs`의 `pub mod`, `Cargo.toml`의 의존성(`tracing`, `tracing-subscriber`)만 바뀐다. `net` 아래 파일과 examples는 고치지 않는다. 이 단계가 끝나도 `net`은 아직 공통 계층을 쓰지 않는다.
+- `error.rs`: crate 전체가 쓰는 타입 하나를 둔다.
+
+  ```rust
+  pub enum Error {
+      Io(io::Error),            // 소켓이 낸 실패
+      Malformed(&'static str),  // 상대가 보낸 바이트가 형식에 맞지 않는다
+      TooLarge,                 // MAX_MESSAGE_LEN, MAX_FRAME_LEN 초과
+      Closed,                   // 받을 쪽이 사라졌다
+      Timeout,                  // 기한 안에 응답이 없다
+  }
+  pub type Result<T> = std::result::Result<T, Error>;
+  ```
+
+  `From<io::Error>`, `Display`, `std::error::Error`를 직접 구현한다. variant가 다섯이라 `thiserror`는 넣지 않는다.
+- 입출력 규칙
+  - 공개 함수는 `x2::error::Result<T>`를 돌려준다. `io::Result`를 공개 시그니처에 쓰지 않는다.
+  - 연결 하나가 끊기는 것은 에러가 아니다. 이벤트로 알린다(N3-2의 `DisconnectReason`). `Err`는 그 호출 전체가 더 돌 수 없을 때만 쓴다.
+  - 한 곳에서만 쓰는 에러 타입을 새로 만들지 않는다. 필요하면 `Error`에 variant를 더한다.
+- `log.rs`: `init()`이 출력 형식과 수준을 정한다(`tracing-subscriber`). 라이브러리 코드는 `tracing` 매크로만 쓰고 `init`을 부르지 않는다. examples와 이후의 bin이 `main` 처음에 부른다.
+- 로그 규칙
+  - 수준: `error`는 serve가 끝나는 실패, `warn`은 peer 하나에 생긴 실패(형식이 틀린 패킷, 송신 실패), `info`는 연결·끊김·shutdown, `debug`는 재전송 같은 패킷 단위 사건.
+  - peer 주소는 메시지 문자열에 넣지 않고 `peer` 필드로 싣는다.
+- `util.rs`: `seq_gt`를 `reliable.rs`에서 테스트와 함께 복사한다. 원본은 N3-2에서 지운다.
+- 확인: `cargo test`가 기존 72개와 새 테스트(`error`의 `io::Error` 변환과 `Display`, `util`의 `seq_gt`)를 통과한다. `log::init`은 아직 부르는 곳이 없어 N3-2에서 확인한다.
+
+N3-2 공통 계층 반영
+
+- util, error, log 순으로 반영하고 커밋도 그 순서로 나눈다.
+- util: `reliable.rs`의 `seq_gt`와 그 테스트를 지우고 `crate::util::seq_gt`를 쓴다.
+- error
+  - 지금 실패를 알리는 모양이 넷이다. `SendError`(`net.rs`), 단위 구조체 `MaxRetriesExceeded`(`reliable.rs`), 형식이 틀린 패킷의 `io::Error(InvalidData)`, connect 실패의 `io::Error(TimedOut)`. 그리고 `Event::Disconnected`는 왜 끊겼는지 싣지 않는다.
+  - `net.rs`에 `DisconnectReason`을 두고 `Event::Disconnected { peer, reason }`으로 싣는다.
+
+    | reason | 언제 |
+    |---|---|
+    | `Remote` | UDP disconnect 패킷, TCP EOF |
+    | `Timeout` | UDP `last_seen` timeout, TCP idle timeout |
+    | `RetriesExceeded` | 신뢰 메시지의 재시도 한도 초과 |
+    | `Replaced` | 같은 주소에서 새 conn_id로 connect가 왔다 |
+    | `Shutdown` | 이쪽이 shutdown으로 끝낸다 |
+    | `Error` | TCP 읽기 실패, 형식이 틀린 frame |
+
+  - `SendError`를 없애고 `PeerSender::send`가 `Result<()>`를 돌려준다(`TooLarge`, `Closed`).
+  - `MaxRetriesExceeded`를 없앤다. `poll_packets`와 `Peer::poll`은 `Result<Vec<Bytes>, DisconnectReason>`을 돌려주고, `run`은 그 reason을 그대로 `Disconnected`에 싣는다.
+  - `reliable.rs`와 `frame.rs`의 decode는 `Error::Malformed`를 돌려준다. `frame::encode`의 크기 초과는 `Error::TooLarge`.
+  - `udp::connect`가 accept를 받지 못하면 `Error::Timeout`.
+  - `tcp::serve`, `udp::serve`, `udp::connect`, examples의 `main`은 `Result<()>`를 돌려준다. `chat`의 `left` 출력에 reason을 찍는다.
+- log
+  - `src`의 `println!`/`eprintln!` 9곳(tcp 7, udp 2)을 `tracing` 매크로로 바꾼다. TCP는 접속 task를 `peer` 필드가 붙은 span으로 감싼다.
+  - examples의 `main`이 `log::init()`을 부른다. examples에서 로그인 것(`joined`, `left`, `send failed`)은 `tracing`으로 바꾼다. `chat_client`가 받은 채팅을 찍는 것과 `loss_check`의 결과는 프로그램 출력이라 `println!`으로 둔다.
+- 확인
+  - `cargo test` 통과. reason마다 테스트가 하나씩 있다.
+  - `chat` + `chat_client`에서 stdin 종료는 `Remote`, 서버 SIGINT는 클라이언트 쪽 `Remote`와 서버 쪽 `Shutdown`, 클라이언트를 강제 종료하면 `Timeout`이 찍힌다(그 클라이언트로 보내던 신뢰 메시지가 있으면 `RetriesExceeded`가 먼저 날 수 있다).
+  - 연결·끊김 로그가 같은 형식으로 나오고, 수준을 `debug`로 올리면 재전송이 보인다.
+  - `src`에 `println!`, `eprintln!`, `io::Result`, `SendError`, `MaxRetriesExceeded`가 남지 않는다.
+
+N3-3 파일 분할
+
+- 옮기기만 한다. 타입, 함수, 테스트의 내용은 그대로 두고 `use`와 `pub(super)` 같은 공개 범위만 맞춘다.
+- `net/udp/packet.rs`: `reliable.rs`의 wire 코덱. 포맷 주석, 패킷 type 상수와 길이 상수, `PacketHeader`, `Control`, `Packet`, `Msg`, `encode_delivery`, `decode_delivery`.
+- `net/udp/ack.rs`: `RecvAck`, `RecvAckState`, `RttEstimator`.
+- `net/udp/reliable.rs`: `ReliableConfig`, `ReliableSender`, `MsgDeduplicator`, `OrderedRecvBuffer`가 남는다. `ReliableSender`가 패킷 번호와 메시지 큐를 함께 쥐고 있어 여기서는 쪼개지 않는다. N3-5에서 나눈다.
+- `net/udp/peer.rs`: `udp.rs`의 `RELIABLE`, `Peer`, `PeerTable`. `udp.rs`에는 `send_packets`, `serve`, `connect`, `run`이 남는다.
+- 테스트는 대상 코드를 따라간다. `reliable.rs`의 테스트는 코덱·ack·송신기·수신 버퍼별로, `udp.rs`의 `PeerTable` 테스트는 `peer.rs`로 옮긴다. 소켓을 여는 테스트는 `udp.rs`에 남는다.
+- 확인: `cargo test`의 테스트 수와 결과가 N3-2 끝과 같다. `chat` + `chat_client`, `loss_check`가 전과 같이 돈다.
+
+N3-4 손실 주입
+
+- `udp.rs`의 `send_packets`가 유일한 송신 경로라 여기에 붙인다. rnet `udp.rs`의 `LossySender`(drop, dup, delay, seed)를 `net/udp/lossy.rs`로 옮긴다. `rand` 의존성이 생긴다.
+- 손실 설정을 `serve`와 `connect`에 어떻게 넘길지는 이 단계에서 정한다.
+- 확인: `loss_check`를 손실 아래에서 돌려 ReliableOrdered는 1000/1000에 순서 유지, ReliableUnordered는 1000/1000에 중복 없음, Unreliable은 중복 없이 받은 수만 보고. 손실률은 이 단계에서 정한다.
+
+N3-5 채널 분리
+
+- 지금 `ReliableSender`가 두 계층의 일을 한다. 패킷 번호(`next_seq`), 보낸 패킷 추적(`sent_packets`), RTT는 패킷의 일이다. 메시지 큐(`pending_msgs`, `pending_order`, `unreliable`)와 msg_id 카운터는 메시지 종류마다의 일이다. 수신 상태(`ordered`, `dedup`)는 또 `Peer`에 따로 있다.
+- 패킷 계층(`ack.rs`)은 peer마다 하나다. seq를 매기고, 어느 seq에 어느 채널의 어느 msg_id가 실렸는지 기억하고, ack가 오면 해당 채널에 알린다. 배칭도 여기서 한다.
+- 채널(`channel.rs`)은 자기 송신 큐, msg_id 카운터, 재시도 횟수, 수신 상태(`OrderedRecvBuffer` 또는 `MsgDeduplicator` 또는 없음)를 갖는다. `Peer`는 채널을 종류별로 하나씩 갖는다.
+- 공개 API는 `Delivery`를 `Channel { Ordered, Unordered, Unreliable }`로 바꾸고 `PeerSender::send(Channel, Bytes)`가 된다. 전달 방식은 채널의 속성이다. TCP는 `Channel`을 무시한다. ADR 0002를 고친다.
+- wire는 메시지 헤더의 `delivery: u8` 자리를 `channel: u8`로 읽는다. 값 0·1·2는 그대로라 바이트는 바뀌지 않는다.
+- 채널을 더할 때 고칠 곳이 `Channel` variant와 `channel.rs` 안으로 끝나야 한다. 분할·재조립은 대용량 채널, 연결 제어는 제어 채널로 이 뒤에 들어온다.
+- 확인: `cargo test` 통과. N3-4의 손실 아래 `loss_check`가 세 채널에서 그대로 통과.
+
+N3-6 메시지 protobuf
+
+- protobuf는 메시지 payload에만 쓴다. 패킷 헤더(9B), 메시지 헤더(5B), 제어 패킷(5B), TCP 길이 접두(4B)는 직접 만든 코덱을 유지한다. protobuf는 필드 값에 따라 길이가 달라져, 헤더에 쓰면 `MAX_MESSAGE_LEN`과 배칭 계산이 고정값으로 떨어지지 않는다.
+- `net`은 지금처럼 `Bytes`만 나른다. proto 계층이 그 위에서 `Bytes`와 메시지 타입을 오간다. decode 실패는 `Error::Malformed`.
+- 지금 protobuf로 바꿀 메시지는 examples의 채팅뿐이다. `proto/chat.proto`에 보낸 이와 본문을 담은 메시지를 두고, `chat`이 붙이던 `"{peer:?}: "` 접두어를 필드로 옮긴다. gw·hub·node 메시지는 hub 작업에서, connect/accept/disconnect는 제어 채널로 옮길 때 더한다.
+- `prost`를 쓴다. `prost-build`는 `protoc`가 필요한데 이 머신에는 없다. `protoc`를 설치할지, 순수 Rust 컴파일러(`protox`)를 쓸지, 생성된 코드를 커밋할지는 이 단계에서 정한다.
+- 확인: `chat` + `chat_client` 두 개가 protobuf 메시지로 대화한다. encode한 크기가 `MAX_MESSAGE_LEN`을 넘으면 전처럼 `TooLarge`가 난다. 형식이 틀린 payload는 버리고 `warn` 로그를 남긴다.
 
 ## 진행 기록
 
@@ -73,5 +188,9 @@ N4 (방향만 정함)
 |---|---|---|---|
 | N1 | 완료 | `94188ed`, `bb8f34e`, `724d6db` | `cargo test` 27개 통과(`MAX_MESSAGE_LEN` 경계 포함). `cargo run --example chat`에 `t4-client`와 `nc -u`로 붙어 TCP↔UDP 메시지 전달, 끊을 때 `left` 확인. SIGINT 한 번에 두 serve가 종료되고 UDP peer도 `left`, TCP 클라이언트는 FIN(EOF) 수신. 접두어가 붙어 1188B를 넘는 브로드캐스트는 `TooLarge`로 로그. |
 | N2 | 완료 (손실 검증 미룸) | `1707bda`, `3eb57fa`, `2a8d45d`, `f05e0cb` | `cargo test` 72개 통과(패킷 코덱, ack, 재전송, 재시도 한도, 순서·중복 처리, connect/accept/disconnect, conn_id 재연결). `chat` + `chat_client` 두 개로 UDP 메시지 전달, stdin 종료 시 disconnect로 즉시 `left`, 서버 SIGINT 시 클라이언트 즉시 `disconnected`, 서버 없을 때 10초 뒤 `TimedOut`. `loss_check` 손실 없이 세 종류 1000/1000. 손실 아래 검증은 lossy sender 뒤로 미룸. |
-| N3 | 대기 | | |
-| N4 | 대기 | | |
+| N3-1 | 대기 | | |
+| N3-2 | 대기 | | |
+| N3-3 | 대기 | | |
+| N3-4 | 대기 | | |
+| N3-5 | 대기 | | |
+| N3-6 | 대기 | | |
