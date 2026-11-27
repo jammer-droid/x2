@@ -2,8 +2,11 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
+mod reliable;
+
 use crate::net::{Event, PeerId, PeerSender};
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
+use reliable::{PacketHeader, RecvAckState, ReliableMsg};
 use tokio::io;
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
@@ -12,6 +15,8 @@ pub const MAX_PACKET_SIZE: usize = 1200;
 
 struct Peer {
     last_seen: Instant,
+    next_seq: u16,
+    recv_ack: RecvAckState,
 }
 
 struct PeerTable {
@@ -35,7 +40,14 @@ impl PeerTable {
                 false
             }
             None => {
-                self.peers.insert(addr, Peer { last_seen: now });
+                self.peers.insert(
+                    addr,
+                    Peer {
+                        last_seen: now,
+                        next_seq: 0,
+                        recv_ack: RecvAckState::new(),
+                    },
+                );
                 true
             }
         }
@@ -62,9 +74,10 @@ impl PeerTable {
     }
 }
 
-/// shutdown이 끝날 때까지 datagram을 받는다.
-/// 받은 datagram은 그대로 Message로 넘긴다. 처음 보는 주소면 그 앞에 Connected를 보낸다.
-/// timeout 동안 datagram이 없던 peer와, shutdown 때 남아 있던 peer에는 Disconnected를 보낸다.
+/// shutdown이 끝날 때까지 패킷을 받는다.
+/// 받은 패킷의 메시지마다 Message를 넘긴다. 처음 보는 주소면 그 앞에 Connected를 보낸다.
+/// 형식이 틀린 datagram은 버리고 peer로 받지 않는다.
+/// timeout 동안 패킷이 없던 peer와, shutdown 때 남아 있던 peer에는 Disconnected를 보낸다.
 pub async fn serve<F: Future>(
     socket: UdpSocket,
     events: mpsc::UnboundedSender<Event>,
@@ -83,6 +96,15 @@ pub async fn serve<F: Future>(
         tokio::select! {
             res = socket.recv_from(&mut buf) => {
                 let (len, addr) = res?;
+                let decoded = PacketHeader::decode(&buf[..len])
+                    .and_then(|(header, body)| Ok((header, ReliableMsg::decode_message(body)?)));
+                let (header, msgs) = match decoded {
+                    Ok(packet) => packet,
+                    Err(e) => {
+                        eprintln!("[{addr}] bad packet {e}");
+                        continue;
+                    }
+                };
                 let now = Instant::now();
                 if table.touch(addr, now) {
                     let tx = PeerSender::udp(addr, out_tx.clone());
@@ -91,16 +113,27 @@ pub async fn serve<F: Future>(
                         return Ok(());
                     }
                 }
-                if let Err(e) = events.send(Event::Message { peer: PeerId::Udp(addr), payload: Bytes::copy_from_slice(&buf[..len])}) {
-                    eprintln!("[{addr}] Message error {e}");
-                    return Ok(());
+                table.peers.get_mut(&addr).expect("touch로 등록했다").recv_ack.on_recv(header.seq);
+                for msg in msgs {
+                    if let Err(e) = events.send(Event::Message { peer: PeerId::Udp(addr), payload: msg.payload }) {
+                        eprintln!("[{addr}] Message error {e}");
+                        return Ok(());
+                    }
                 }
             }
             Some((addr, payload)) = out_rx.recv() => {
-                if !table.peers.contains_key(&addr) {
+                let Some(peer) = table.peers.get_mut(&addr) else {
                     continue;
-                }
-                if let Err(e) = socket.send_to(&payload, addr).await {
+                };
+                let (ack, ack_bits) = peer.recv_ack.to_header_ack();
+                let header = PacketHeader::new(peer.next_seq, ack, ack_bits);
+                peer.next_seq = peer.next_seq.wrapping_add(1);
+                // msg_id는 아직 아무도 읽지 않는다. 신뢰 계층을 붙일 때 발급한다.
+                let msg = ReliableMsg { msg_id: 0, payload };
+                let mut packet = BytesMut::new();
+                ReliableMsg::encode_packet(&header, &[msg], &mut packet)
+                    .expect("PeerSender::send가 MAX_MESSAGE_LEN을 확인했다");
+                if let Err(e) = socket.send_to(&packet, addr).await {
                     eprintln!("[{addr}] send to error {e}");
                 }
             }
@@ -253,6 +286,27 @@ mod tests {
             .expect("timed out waiting for event")
     }
 
+    /// 테스트 클라이언트가 보내는 메시지 하나짜리 패킷. 서버에게 받은 패킷이 없다고 ack한다.
+    fn packet(seq: u16, payload: &'static [u8]) -> BytesMut {
+        let msg = ReliableMsg {
+            msg_id: 0,
+            payload: Bytes::from_static(payload),
+        };
+        let mut buf = BytesMut::new();
+        ReliableMsg::encode_packet(&PacketHeader::new(seq, u16::MAX, 0), &[msg], &mut buf).unwrap();
+        buf
+    }
+
+    async fn recv_packet(sock: &UdpSocket) -> (PacketHeader, Vec<ReliableMsg>) {
+        let mut buf = [0u8; MAX_PACKET_SIZE];
+        let n = tokio::time::timeout(Duration::from_secs(1), sock.recv(&mut buf))
+            .await
+            .expect("timed out waiting for packet")
+            .unwrap();
+        let (header, body) = PacketHeader::decode(&buf[..n]).unwrap();
+        (header, ReliableMsg::decode_message(body).unwrap())
+    }
+
     #[tokio::test]
     async fn serve_connect_message_and_reply() {
         let (server_addr, mut events_rx, shutdown_tx, handle) =
@@ -262,7 +316,7 @@ mod tests {
         let client_addr = client.local_addr().unwrap();
         client.connect(server_addr).await.unwrap();
 
-        client.send(b"hello").await.unwrap();
+        client.send(&packet(0, b"hello")).await.unwrap();
 
         let tx = match recv_event(&mut events_rx).await.unwrap() {
             Event::Connected { peer, tx } => {
@@ -281,7 +335,7 @@ mod tests {
         }
 
         // 두 번째 패킷에서는 Connected 없이 Message만 와야 한다.
-        client.send(b"world").await.unwrap();
+        client.send(&packet(1, b"world")).await.unwrap();
         match recv_event(&mut events_rx).await.unwrap() {
             Event::Message { peer, payload } => {
                 assert_eq!(peer, PeerId::Udp(client_addr));
@@ -293,12 +347,11 @@ mod tests {
         // PeerSender로 보낸 응답이 클라이언트 소켓에 도착한다.
         tx.send(Delivery::Unreliable, Bytes::from_static(b"reply"))
             .unwrap();
-        let mut buf = [0u8; 64];
-        let n = tokio::time::timeout(Duration::from_secs(1), client.recv(&mut buf))
-            .await
-            .expect("timed out waiting for reply")
-            .unwrap();
-        assert_eq!(&buf[..n], b"reply");
+        let (header, msgs) = recv_packet(&client).await;
+        // 서버의 첫 패킷(seq 0)이 클라이언트의 seq 1과 그 앞의 seq 0을 ack한다.
+        assert_eq!(header, PacketHeader::new(0, 1, 0b1));
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].payload, Bytes::from_static(b"reply"));
 
         // shutdown 시 남은 peer에 Disconnected를 보내고 종료한다.
         // events sender가 drop되어 그 뒤 recv()는 None을 반환한다.
@@ -320,7 +373,7 @@ mod tests {
         let client_addr = client.local_addr().unwrap();
         client.connect(server_addr).await.unwrap();
 
-        client.send(b"ping").await.unwrap();
+        client.send(&packet(0, b"ping")).await.unwrap();
 
         let tx = match recv_event(&mut events_rx).await.unwrap() {
             Event::Connected { peer, tx } => {
@@ -347,7 +400,7 @@ mod tests {
         assert!(recv_res.is_err(), "expired peer must not receive packets");
 
         // 만료 뒤 같은 주소로 다시 보내면 새 Connected + Message가 발행된다.
-        client.send(b"back").await.unwrap();
+        client.send(&packet(1, b"back")).await.unwrap();
         assert!(matches!(
             recv_event(&mut events_rx).await.unwrap(),
             Event::Connected { peer, .. } if peer == PeerId::Udp(client_addr)
@@ -374,7 +427,7 @@ mod tests {
         let addr2 = client2.local_addr().unwrap();
         client2.connect(server_addr).await.unwrap();
 
-        client1.send(b"from-1").await.unwrap();
+        client1.send(&packet(0, b"from-1")).await.unwrap();
         let tx1 = match recv_event(&mut events_rx).await.unwrap() {
             Event::Connected { peer, tx } => {
                 assert_eq!(peer, PeerId::Udp(addr1));
@@ -387,7 +440,7 @@ mod tests {
             Event::Message { peer, payload } if peer == PeerId::Udp(addr1) && payload == Bytes::from_static(b"from-1")
         ));
 
-        client2.send(b"from-2").await.unwrap();
+        client2.send(&packet(0, b"from-2")).await.unwrap();
         let tx2 = match recv_event(&mut events_rx).await.unwrap() {
             Event::Connected { peer, tx } => {
                 assert_eq!(peer, PeerId::Udp(addr2));
@@ -405,19 +458,11 @@ mod tests {
         tx2.send(Delivery::Unreliable, Bytes::from_static(b"to-2"))
             .unwrap();
 
-        let mut buf1 = [0u8; 64];
-        let n1 = tokio::time::timeout(Duration::from_secs(1), client1.recv(&mut buf1))
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(&buf1[..n1], b"to-1");
+        let (_, msgs1) = recv_packet(&client1).await;
+        assert_eq!(msgs1[0].payload, Bytes::from_static(b"to-1"));
 
-        let mut buf2 = [0u8; 64];
-        let n2 = tokio::time::timeout(Duration::from_secs(1), client2.recv(&mut buf2))
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(&buf2[..n2], b"to-2");
+        let (_, msgs2) = recv_packet(&client2).await;
+        assert_eq!(msgs2[0].payload, Bytes::from_static(b"to-2"));
 
         let _ = shutdown_tx.send(());
         handle.await.unwrap().unwrap();
@@ -432,11 +477,41 @@ mod tests {
 
         let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         client.connect(server_addr).await.unwrap();
-        client.send(b"hello").await.unwrap();
+        client.send(&packet(0, b"hello")).await.unwrap();
 
         let res = tokio::time::timeout(Duration::from_secs(1), handle)
             .await
             .expect("serve did not exit after events receiver dropped");
         res.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn serve_drops_malformed_datagram_without_connecting() {
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
+            spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
+
+        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        client.connect(server_addr).await.unwrap();
+
+        // 패킷 헤더보다 짧은 datagram, 메시지 len(9)이 남은 본문(1B)보다 긴 패킷
+        client.send(b"hello").await.unwrap();
+        client
+            .send(&[0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 9, b'x'])
+            .await
+            .unwrap();
+        client.send(&packet(0, b"ok")).await.unwrap();
+
+        // 버린 datagram은 이벤트를 내지 않으므로 첫 이벤트가 정상 패킷의 Connected다.
+        assert!(matches!(
+            recv_event(&mut events_rx).await.unwrap(),
+            Event::Connected { .. }
+        ));
+        assert!(matches!(
+            recv_event(&mut events_rx).await.unwrap(),
+            Event::Message { payload, .. } if payload == Bytes::from_static(b"ok")
+        ));
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
     }
 }
