@@ -7,7 +7,8 @@ mod reliable;
 use crate::net::{Delivery, Event, PeerId, PeerSender};
 use bytes::Bytes;
 use reliable::{
-    MaxRetriesExceeded, Msg, PacketHeader, RecvAckState, ReliableConfig, ReliableSender,
+    MaxRetriesExceeded, Msg, MsgDeduplicator, OrderedRecvBuffer, PacketHeader, RecvAckState,
+    ReliableConfig, ReliableSender,
 };
 use tokio::io;
 use tokio::net::UdpSocket;
@@ -27,6 +28,8 @@ struct Peer {
     last_seen: Instant,
     recv_ack: RecvAckState,
     sender: ReliableSender,
+    ordered: OrderedRecvBuffer,
+    dedup: MsgDeduplicator,
 }
 
 impl Peer {
@@ -39,6 +42,26 @@ impl Peer {
             packets.push(self.sender.build_ack_only(ack, ack_bits));
         }
         Ok(packets)
+    }
+
+    /// 받은 메시지 중 앱에 올릴 payload를 순서대로 돌려준다.
+    /// ReliableOrdered는 빠진 번호가 채워질 때까지 붙잡고, ReliableUnordered는 중복만 거른다.
+    fn receive(&mut self, msgs: Vec<Msg>) -> Vec<Bytes> {
+        let mut payloads = Vec::new();
+        for msg in msgs {
+            match msg.delivery {
+                Delivery::ReliableOrdered => {
+                    payloads.extend(self.ordered.push(msg.msg_id, msg.payload));
+                }
+                Delivery::ReliableUnordered => {
+                    if self.dedup.accept(msg.msg_id) {
+                        payloads.push(msg.payload);
+                    }
+                }
+                Delivery::Unreliable => payloads.push(msg.payload),
+            }
+        }
+        payloads
     }
 }
 
@@ -69,6 +92,8 @@ impl PeerTable {
                         last_seen: now,
                         recv_ack: RecvAckState::new(),
                         sender: ReliableSender::new(&RELIABLE),
+                        ordered: OrderedRecvBuffer::default(),
+                        dedup: MsgDeduplicator::default(),
                     },
                 );
                 true
@@ -155,8 +180,8 @@ pub async fn serve<F: Future>(
                     Ok(packets) => send_packets(&socket, addr, packets).await,
                     Err(MaxRetriesExceeded) => failed.push(addr),
                 }
-                for msg in msgs {
-                    if let Err(e) = events.send(Event::Message { peer: PeerId::Udp(addr), payload: msg.payload }) {
+                for payload in peer.receive(msgs) {
+                    if let Err(e) = events.send(Event::Message { peer: PeerId::Udp(addr), payload }) {
                         eprintln!("[{addr}] Message error {e}");
                         return Ok(());
                     }
@@ -683,5 +708,62 @@ mod tests {
 
         let _ = shutdown_tx.send(());
         handle.await.unwrap().unwrap();
+    }
+
+    /// (delivery, msg_id, payload)를 패킷 하나씩 차례로 보내고, 앱에 올라온 Message payload를 모은다.
+    /// 끝에 보낸 Unreliable "end"까지 받으면 앞의 패킷은 모두 처리된 것이다.
+    async fn deliver(sends: &[(Delivery, u16, &'static str)]) -> Vec<Bytes> {
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
+            spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
+        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        client.connect(server_addr).await.unwrap();
+
+        let end = (Delivery::Unreliable, 0, "end");
+        for (seq, (delivery, msg_id, payload)) in sends.iter().chain([&end]).enumerate() {
+            let msg = Msg {
+                delivery: *delivery,
+                msg_id: *msg_id,
+                payload: Bytes::from_static(payload.as_bytes()),
+            };
+            let header = PacketHeader::new(seq as u16, u16::MAX, 0);
+            client.send(&encode(header, &[msg])).await.unwrap();
+        }
+
+        let mut got = Vec::new();
+        loop {
+            match recv_event(&mut events_rx).await.unwrap() {
+                Event::Message { payload, .. } if payload == "end" => break,
+                Event::Message { payload, .. } => got.push(payload),
+                _ => {}
+            }
+        }
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
+        got
+    }
+
+    #[tokio::test]
+    async fn serve_delivers_reliable_ordered_in_order_once() {
+        let got = deliver(&[
+            (Delivery::ReliableOrdered, 1, "b"), // 0을 기다린다
+            (Delivery::ReliableOrdered, 0, "a"),
+            (Delivery::ReliableOrdered, 0, "a"), // 재전송 중복
+            (Delivery::ReliableOrdered, 2, "c"),
+        ])
+        .await;
+        assert_eq!(got, ["a", "b", "c"]);
+    }
+
+    #[tokio::test]
+    async fn serve_delivers_reliable_unordered_on_arrival_once() {
+        let got = deliver(&[
+            (Delivery::ReliableUnordered, 1, "y"), // 0을 기다리지 않는다
+            (Delivery::ReliableUnordered, 1, "y"), // 재전송 중복
+            (Delivery::ReliableUnordered, 0, "x"),
+            (Delivery::ReliableOrdered, 0, "o"), // msg_id는 종류마다 따로 센다
+        ])
+        .await;
+        assert_eq!(got, ["y", "x", "o"]);
     }
 }

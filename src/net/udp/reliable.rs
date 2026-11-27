@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Error, ErrorKind};
 use std::time::{Duration, Instant};
 
@@ -480,6 +480,64 @@ impl ReliableSender {
         Msg::encode_packet(&header, &[], &mut buf).unwrap();
 
         buf.freeze()
+    }
+}
+
+/// ReliableUnordered 수신: 처음 받은 msg_id만 통과시킨다.
+#[derive(Default)]
+pub struct MsgDeduplicator {
+    next_base: u16,
+    received: HashSet<u16>,
+}
+
+impl MsgDeduplicator {
+    pub fn accept(&mut self, msg_id: u16) -> bool {
+        if msg_id == self.next_base {
+            self.next_base = self.next_base.wrapping_add(1);
+            while self.received.remove(&self.next_base) {
+                self.next_base = self.next_base.wrapping_add(1);
+            }
+            true
+        }
+        // over watermark: future msg
+        // received에 이미 있는 id -> 중복으로 insert fail -> false
+        // received에 없는 id -> insert success -> true
+        else if seq_gt(msg_id, self.next_base) {
+            self.received.insert(msg_id)
+        }
+        // under watermark: 이미 next_base에 반영됨(중복)
+        // or ambiguous
+        else {
+            false
+        }
+    }
+}
+
+/// ReliableOrdered 수신: msg_id 순서대로 이어지는 payload만 내보내고, 앞선 번호가 빠졌으면 기다린다.
+#[derive(Default)]
+pub struct OrderedRecvBuffer {
+    next_expected: u16,
+    buffered: HashMap<u16, Bytes>,
+}
+
+impl OrderedRecvBuffer {
+    pub fn push(&mut self, msg_id: u16, payload: Bytes) -> Vec<Bytes> {
+        let mut ordered: Vec<Bytes> = Vec::new();
+        if msg_id == self.next_expected {
+            ordered.push(payload);
+            self.next_expected = self.next_expected.wrapping_add(1);
+
+            while let Some(received_bytes) = self.buffered.remove(&self.next_expected) {
+                ordered.push(received_bytes);
+                self.next_expected = self.next_expected.wrapping_add(1);
+            }
+        }
+        // 미래의 msg_id
+        else if seq_gt(msg_id, self.next_expected) {
+            self.buffered.entry(msg_id).or_insert(payload);
+        }
+
+        ordered
     }
 }
 
@@ -1190,5 +1248,215 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn dedup_in_order_advances_watermark_without_buffering() {
+        let mut dedup = MsgDeduplicator::default();
+        assert_eq!(dedup.next_base, 0);
+
+        for id in 0..4 {
+            assert!(dedup.accept(id));
+            assert_eq!(dedup.next_base, id + 1);
+            assert!(dedup.received.is_empty());
+        }
+    }
+
+    #[test]
+    fn dedup_out_of_order_drains_contiguous_entries_on_gap_fill() {
+        let mut dedup = MsgDeduplicator::default();
+
+        for id in [1, 2, 4] {
+            assert!(dedup.accept(id));
+        }
+        assert_eq!(dedup.next_base, 0);
+        assert_eq!(dedup.received.len(), 3);
+
+        // 0이 도착하면 1, 2까지 연쇄 전진하고 4만 남는다.
+        assert!(dedup.accept(0));
+        assert_eq!(dedup.next_base, 3);
+        assert_eq!(dedup.received.len(), 1);
+        assert!(dedup.received.contains(&4));
+
+        // 3이 도착하면 4까지 연쇄 전진하고 집합이 비워진다.
+        assert!(dedup.accept(3));
+        assert_eq!(dedup.next_base, 5);
+        assert!(dedup.received.is_empty());
+    }
+
+    #[test]
+    fn dedup_rejects_past_and_buffered_duplicates() {
+        let mut dedup = MsgDeduplicator::default();
+
+        assert!(dedup.accept(0));
+        assert!(dedup.accept(1));
+        assert_eq!(dedup.next_base, 2);
+
+        // next_base 미만 과거 중복 거부
+        assert!(!dedup.accept(0));
+        assert!(!dedup.accept(1));
+        assert_eq!(dedup.next_base, 2);
+        assert!(dedup.received.is_empty());
+
+        // 미래 번호 버퍼링 후 중복 거부
+        assert!(dedup.accept(3));
+        assert!(dedup.accept(5));
+        assert!(!dedup.accept(3));
+        assert!(!dedup.accept(5));
+        assert_eq!(dedup.received.len(), 2);
+
+        // 2 도착 -> 3까지 연쇄 전진 후 과거·버퍼 중복 모두 거부
+        assert!(dedup.accept(2));
+        assert_eq!(dedup.next_base, 4);
+        assert!(!dedup.accept(2));
+        assert!(!dedup.accept(3));
+        assert!(!dedup.accept(5));
+        assert_eq!(dedup.received.len(), 1);
+        assert!(dedup.received.contains(&5));
+    }
+
+    #[test]
+    fn dedup_wraparound_65535_to_0_and_32768_boundary() {
+        let mut dedup = MsgDeduplicator::default();
+        dedup.next_base = 65534;
+
+        // 65535 -> 0 wrap-around 너머 미래 번호가 먼저 도착
+        assert!(dedup.accept(0));
+        assert!(dedup.accept(1));
+        assert!(!dedup.accept(0));
+        assert_eq!(dedup.next_base, 65534);
+        assert_eq!(dedup.received.len(), 2);
+
+        assert!(dedup.accept(65534));
+        assert_eq!(dedup.next_base, 65535);
+        assert_eq!(dedup.received.len(), 2);
+
+        // 65535 도착 시 0, 1까지 wrap-around 연쇄 전진
+        assert!(dedup.accept(65535));
+        assert_eq!(dedup.next_base, 2);
+        assert!(dedup.received.is_empty());
+
+        // wrap-around 이전 과거 번호 중복 거부
+        for past in [65534, 65535, 0, 1] {
+            assert!(!dedup.accept(past));
+        }
+
+        // 32768 정반대 경계 거부 및 received 미삽입
+        assert!(!dedup.accept(2u16.wrapping_add(32768)));
+        assert!(dedup.received.is_empty());
+
+        // 최대 과거(delta = -32767) 거부, 최대 미래(delta = +32767) 수락 후 중복 거부
+        assert!(!dedup.accept(2u16.wrapping_sub(32767)));
+        let max_future = 2u16.wrapping_add(32767);
+        assert!(dedup.accept(max_future));
+        assert!(!dedup.accept(max_future));
+        assert_eq!(dedup.received.len(), 1);
+    }
+
+    fn payloads(names: &[&'static str]) -> Vec<Bytes> {
+        names.iter().map(|n| Bytes::from_static(n.as_bytes())).collect()
+    }
+
+    #[test]
+    fn ordered_in_order_deliver_immediately() {
+        let mut buf = OrderedRecvBuffer::default();
+
+        for i in 0..4 {
+            let out = buf.push(i, Bytes::from(format!("msg-{i}")));
+            assert_eq!(out, vec![Bytes::from(format!("msg-{i}"))]);
+        }
+
+        assert_eq!(buf.next_expected, 4);
+        assert!(buf.buffered.is_empty());
+    }
+
+    #[test]
+    fn ordered_out_of_order_drains_contiguous_on_gap_fill() {
+        let mut buf = OrderedRecvBuffer::default();
+
+        // 1, 2, 4 먼저 도착 -> 모두 대기 버퍼에 보관, 방출 없음
+        for id in [1u16, 2, 4] {
+            let out = buf.push(id, Bytes::from(format!("msg-{id}")));
+            assert!(out.is_empty());
+        }
+        assert_eq!(buf.next_expected, 0);
+        assert_eq!(buf.buffered.len(), 3);
+
+        // 0 도착 -> 0, 1, 2만 순서대로 연쇄 방출, 4는 3을 기다리며 유지
+        let out = buf.push(0, Bytes::from_static(b"msg-0"));
+        assert_eq!(out, payloads(&["msg-0", "msg-1", "msg-2"]));
+        assert_eq!(buf.next_expected, 3);
+        assert_eq!(buf.buffered.len(), 1);
+
+        // 3 도착 -> 3, 4 연쇄 방출 후 버퍼 비워짐
+        let out = buf.push(3, Bytes::from_static(b"msg-3"));
+        assert_eq!(out, payloads(&["msg-3", "msg-4"]));
+        assert_eq!(buf.next_expected, 5);
+        assert!(buf.buffered.is_empty());
+    }
+
+    #[test]
+    fn ordered_ignores_past_and_buffered_duplicates() {
+        let mut buf = OrderedRecvBuffer::default();
+
+        assert_eq!(buf.push(0, Bytes::from_static(b"m0")).len(), 1);
+        assert_eq!(buf.push(1, Bytes::from_static(b"m1")).len(), 1);
+        assert_eq!(buf.next_expected, 2);
+
+        // 이미 전달된 과거 번호 중복 무시
+        assert!(buf.push(0, Bytes::from_static(b"dup-0")).is_empty());
+        assert!(buf.push(1, Bytes::from_static(b"dup-1")).is_empty());
+        assert_eq!(buf.next_expected, 2);
+        assert!(buf.buffered.is_empty());
+
+        // 버퍼에 대기 중인 미래 번호 중복 무시 및 기존 payload 유지
+        assert!(buf.push(4, Bytes::from_static(b"orig-4")).is_empty());
+        assert!(buf.push(4, Bytes::from_static(b"dup-4")).is_empty());
+        assert_eq!(buf.buffered.len(), 1);
+
+        // 2, 3 채워서 4까지 방출 시 orig-4가 그대로 나와야 한다
+        assert_eq!(buf.push(2, Bytes::from_static(b"m2")).len(), 1);
+        let out = buf.push(3, Bytes::from_static(b"m3"));
+        assert_eq!(out, payloads(&["m3", "orig-4"]));
+        assert_eq!(buf.next_expected, 5);
+        assert!(buf.buffered.is_empty());
+    }
+
+    #[test]
+    fn ordered_wraparound_65535_to_0_and_32768_boundary() {
+        let mut buf = OrderedRecvBuffer::default();
+        buf.next_expected = 65534;
+
+        // 65535 -> 0 wrap-around 너머 미래 번호 선도착 버퍼링
+        assert!(buf.push(0, Bytes::from_static(b"m0")).is_empty());
+        assert!(buf.push(1, Bytes::from_static(b"m1")).is_empty());
+        assert_eq!(buf.next_expected, 65534);
+        assert_eq!(buf.buffered.len(), 2);
+
+        // 65534 도착 -> 65534만 방출
+        let out = buf.push(65534, Bytes::from_static(b"m65534"));
+        assert_eq!(out, payloads(&["m65534"]));
+        assert_eq!(buf.next_expected, 65535);
+        assert_eq!(buf.buffered.len(), 2);
+
+        // 65535 도착 -> 65535, 0, 1 연쇄 방출
+        let out = buf.push(65535, Bytes::from_static(b"m65535"));
+        assert_eq!(out, payloads(&["m65535", "m0", "m1"]));
+        assert_eq!(buf.next_expected, 2);
+        assert!(buf.buffered.is_empty());
+
+        // wrap-around 이전 과거 번호 중복 거부
+        for past in [65534u16, 65535, 0, 1] {
+            assert!(buf.push(past, Bytes::from_static(b"past")).is_empty());
+        }
+        assert!(buf.buffered.is_empty());
+
+        // 차이 32768 정반대 경계 거부 및 버퍼 미삽입
+        assert!(
+            buf.push(2u16.wrapping_add(32768), Bytes::from_static(b"boundary"))
+                .is_empty()
+        );
+        assert_eq!(buf.next_expected, 2);
+        assert!(buf.buffered.is_empty());
     }
 }
