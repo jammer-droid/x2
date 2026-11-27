@@ -7,6 +7,7 @@ use tokio::io;
 
 use super::MAX_PACKET_SIZE;
 use crate::net::Delivery;
+use crate::util::seq_gt;
 
 /*
  * 데이터: [type=0: u8][seq: u16][ack: u16][ack_bits: u32]  // 9 bytes
@@ -96,10 +97,6 @@ impl Packet {
         }
         Ok(Packet::Control(control, buf.get_u32()))
     }
-}
-
-pub fn seq_gt(a: u16, b: u16) -> bool {
-    (a.wrapping_sub(b) as i16) > 0
 }
 
 struct RecvAck {
@@ -634,27 +631,6 @@ mod tests {
             let err = Packet::decode(bad).unwrap_err();
             assert_eq!(err.kind(), ErrorKind::InvalidData);
         }
-    }
-
-    #[test]
-    fn seq_gt_handles_order_wraparound_and_boundaries() {
-        assert!(seq_gt(1, 0));
-        assert!(!seq_gt(0, 1));
-        assert!(!seq_gt(42, 42));
-
-        // 65535 -> 0 wrap-around
-        assert!(seq_gt(0, 65535));
-        assert!(!seq_gt(65535, 0));
-        assert!(seq_gt(10, 65530));
-        assert!(!seq_gt(65530, 10));
-
-        // 반원 경계: 32767은 미래, 32768은 양방향 모두 false
-        assert!(seq_gt(32767, 0));
-        assert!(!seq_gt(0, 32767));
-        assert!(!seq_gt(32768, 0));
-        assert!(!seq_gt(0, 32768));
-        assert!(!seq_gt(32762, 65530));
-        assert!(!seq_gt(65530, 32762));
     }
 
     #[test]
