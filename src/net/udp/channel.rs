@@ -12,17 +12,18 @@ use crate::util::seq_gt;
 pub const COUNT: usize = 3;
 
 /// 채널을 Channel 선언 순서대로 하나씩 만든다. Peer는 `channel as usize`로 찾는다.
+/// Ordered와 Unordered는 수신 창이 앞선 메시지를 붙잡는지(hold)만 다르다.
 pub fn new_all() -> [Chan; COUNT] {
     [
-        Chan::Reliable(ChannelState::new(Channel::Ordered)),
-        Chan::Reliable(ChannelState::new(Channel::Unordered)),
+        Chan::Reliable(Reliable::new(Channel::Ordered, true)),
+        Chan::Reliable(Reliable::new(Channel::Unordered, false)),
         Chan::Unreliable(Unreliable::default()),
     ]
 }
 
 /// Channel 종류
 pub enum Chan {
-    Reliable(ChannelState),
+    Reliable(Reliable),
     Unreliable(Unreliable),
 }
 
@@ -80,42 +81,31 @@ struct PendingMsg {
     retries: u32,
 }
 
-// Reliable Channel
-pub struct ChannelState {
+/// Ordered, Unordered: ack가 올 때까지 기억했다가 다시 보낸다.
+pub struct Reliable {
     /// 채널 식별자
     channel: Channel,
-    /// true면 ack가 올 때까지 기억했다가 다시 보낸다. false면 한 번 내놓고 잊는다.
-    resend: bool,
     /// 채널마다 msg_id를 관리한다.
     next_id: u16,
     /// 보낼 메시지와, 보냈지만 아직 ack를 받지 못한 메시지
     pending: HashMap<u16, PendingMsg>,
     /// pending에 있는 msg_id 목록
     order: VecDeque<u16>,
-    /// Unreliable은 수신 상태가 없다.
-    recv: Option<RecvWindow>,
+    window: RecvWindow,
 }
 
-impl ChannelState {
-    fn new(channel: Channel) -> Self {
-        let (resend, recv) = match channel {
-            Channel::Ordered => (
-                true,
-                Some(RecvWindow {
-                    hold: true,
-                    ..Default::default()
-                }),
-            ),
-            Channel::Unordered => (true, Some(RecvWindow::default())),
-            Channel::Unreliable => (false, None),
-        };
+impl Reliable {
+    /// hold: true면 Ordered, false면 Unordered
+    fn new(channel: Channel, hold: bool) -> Self {
         Self {
             channel,
-            resend,
             next_id: 0,
             pending: HashMap::new(),
             order: VecDeque::new(),
-            recv,
+            window: RecvWindow {
+                hold,
+                ..Default::default()
+            },
         }
     }
 
@@ -176,11 +166,7 @@ impl ChannelState {
                 payload: pending.payload.clone(),
             });
 
-            if self.resend {
-                self.order.push_back(msg_id);
-            } else {
-                self.pending.remove(&msg_id);
-            }
+            self.order.push_back(msg_id);
         }
         Ok(())
     }
@@ -197,10 +183,7 @@ impl ChannelState {
 
     /// 사용자에게 전달할 payload를 out에 넣는다.
     pub fn receive(&mut self, msg_id: u16, payload: Bytes, out: &mut Vec<Bytes>) {
-        match &mut self.recv {
-            Some(window) => window.receive(msg_id, payload, out),
-            None => out.push(payload),
-        }
+        self.window.receive(msg_id, payload, out);
     }
 }
 
@@ -277,7 +260,7 @@ mod tests {
 
     /// 채널이 지금 내놓는 메시지
     fn sendable(
-        channel: &mut ChannelState,
+        channel: &mut Reliable,
         now: Instant,
         max_retries: u32,
     ) -> Result<Vec<Msg>, DisconnectReason> {
@@ -288,7 +271,7 @@ mod tests {
 
     #[test]
     fn send_retransmits_after_rto_until_acked() {
-        let mut channel = ChannelState::new(Ordered);
+        let mut channel = Reliable::new(Ordered, true);
         let t0 = Instant::now();
 
         channel.enqueue(Bytes::from_static(b"hello"));
@@ -326,7 +309,7 @@ mod tests {
 
     #[test]
     fn send_fails_after_max_retries() {
-        let mut channel = ChannelState::new(Ordered);
+        let mut channel = Reliable::new(Ordered, true);
         let t0 = Instant::now();
 
         // 최초 전송(retries 0) + 1차 재전송(retries 1) + 2차 재전송(retries 2)
