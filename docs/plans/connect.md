@@ -76,7 +76,7 @@ loop {
 }
 ```
 
-서버(`run`에서 `server`가 `None`일 때).
+서버(`serve`).
 
 | 받은 패킷 | 하는 일 |
 |---|---|
@@ -113,7 +113,8 @@ C1 4단계 절차
   2. 코덱. `Control`에 `Challenge`, `Response`를 더하고 `Connect`를 `Request`로 바꾼다.
   3. 서버. request 분기를 새로 쓰고, 지금의 connect 분기를 response로 옮긴다.
   4. 클라이언트. `connect`의 루프에 상태를 넣는다.
-  5. 테스트를 맞춘다.
+  5. `run`을 `serve`와 `connect`로 나눈다. 동작은 바꾸지 않는다. 클라이언트는 표 없이 `Peer` 하나를 갖는다.
+  6. 테스트를 맞춘다.
 - 테스트
   - 1의 테스트는 request를 보내 challenge를 받고 이벤트가 없는 것을 본다. 연결이 있는 주소에서 다른 `conn_id`로 request만 보냈을 때 `Replaced`가 나오지 않는 것도 본다.
   - 새 테스트: 손으로 움직이는 서버 소켓이 첫 request와 첫 response를 버리고 두 번째에만 답한다. `connect`가 `Connected`를 내는지 본다. 답이 올 때까지 반복하는 것을 손실 주입 없이 확인한다.
@@ -126,7 +127,7 @@ C2 salt
 - 작은 단계
   1. 실패를 본다. request를 보내지 않은 소켓이 response만 보내면 `Connected`가 나오지 않아야 한다는 테스트를 쓴다. C1 끝의 코드에서 실패한다.
   2. 코덱. `Control`이 "모양"의 필드를 갖고, 종류마다 길이가 달라진다. `Packet::Control(Control)`이 된다.
-  3. 서버. `run`이 시작할 때 비밀값을 하나 뽑는다. request에는 계산한 `server_salt`로 답하고, response는 다시 계산해 비교한다. `Peer`의 `conn_id: u32`가 `token: u64`가 된다.
+  3. 서버. `serve`가 시작할 때 비밀값을 하나 뽑는다. request에는 계산한 `server_salt`로 답하고, response는 다시 계산해 비교한다. `Peer`의 `conn_id: u32`가 `token: u64`가 된다.
   4. 클라이언트. `client_salt`를 뽑고, challenge에서 받은 `server_salt`로 response와 token을 만든다.
   5. 테스트를 맞춘다.
 - 테스트
@@ -142,7 +143,7 @@ C3 데이터 패킷에 token
 - 작은 단계
   1. 실패를 본다. 연결하고, 같은 주소에서 새로 연결한 뒤, 이전 연결의 Ordered `msg_id` 1을 보내고 새 연결의 `msg_id` 0과 1을 보낸다. 앱이 새 연결의 둘만 받아야 한다. 지금은 이전 연결의 payload가 `msg_id` 1 자리에 올라와 실패한다.
   2. 코덱과 `SendAckState`가 token을 싣는다.
-  3. `run`은 주소로 찾은 `Peer`의 token과 다른 데이터 패킷을 버린다. 버린 패킷으로는 `last_seen`을 갱신하지 않는다.
+  3. `serve`는 주소로 찾은 `Peer`의 token과 다른 데이터 패킷을 버린다. `connect`는 자기 token과 다른 데이터 패킷을 버린다. 버린 패킷으로는 `last_seen`을 갱신하지 않는다.
 - 확인: `cargo test` 통과. `chat` + `chat_client`가 C1과 같이 돈다.
 
 C4 CRC32와 `protocol_id`
@@ -164,14 +165,15 @@ C5 손실 아래 확인
 ## 정한 것
 
 - 서버는 challenge를 기억하지 않고 해시로 되찾는다. 대기 테이블을 두면 위조 request마다 항목이 쌓여 정리가 따로 필요하다.
-- 해시는 std의 `RandomState`를 쓴다. `run`이 시작할 때 하나 만들어 끝날 때까지 쓴다. 암호화가 들어오면 그때의 키와 MAC으로 바뀐다.
+- 해시는 std의 `RandomState`를 쓴다. `serve`가 시작할 때 하나 만들어 끝날 때까지 쓴다. 암호화가 들어오면 그때의 키와 MAC으로 바뀐다.
 - crc32는 모든 패킷에 붙인다. 받는 쪽이 type을 읽기 전에 우리 패킷인지부터 가려야 해서, 일부에만 붙일 수 없다.
 - token은 모든 패킷에 붙인다(request, challenge, response는 token이 생기기 전이라 salt를 싣는다).
 - `Connected`는 서버가 response를 검증했을 때, 클라이언트가 accept를 받았을 때 낸다.
 - 클라이언트만 반복해서 보낸다. 서버는 받은 패킷에 답만 한다.
 - 반복 주기는 `tick_interval`, 기한은 `timeout` 그대로다. 기한은 핸드셰이크 전체에 하나다.
 - 상태가 바뀌어도 바로 보내지 않고 다음 tick에 보낸다. 연결에 tick 하나가 더 든다. 연결 시간이 문제가 되면 그때 바꾼다.
-- 연결 수립 코드를 `run`과 `connect`에서 떼어 내지 않는다. 서버가 갖는 것이 비밀값 하나와 계산 하나라서 나눌 것이 없다. 대기 상태나 만료가 생길 때 본다.
+- 서버와 클라이언트는 루프를 따로 갖는다(C1-5). 하나의 `run`을 `server: Option`으로 가르면 가드와 나머지 받기 arm에 두 쪽의 경우가 섞여 읽기 어려웠다. 공통 레이어는 두지 않는다. 공통 동작은 이미 `Peer`와 코덱에 있다.
+- 연결 수립 코드를 `serve`와 `connect`에서 떼어 내지 않는다. 서버가 갖는 것이 비밀값 하나와 계산 하나라서 나눌 것이 없다. 대기 상태나 만료가 생길 때 본다.
 
 ## 알고 두는 것
 

@@ -27,7 +27,7 @@ pub struct Peer {
 }
 
 impl Peer {
-    fn new(addr: SocketAddr, conn_id: u32, now: Instant) -> Self {
+    pub fn new(addr: SocketAddr, conn_id: u32, now: Instant) -> Self {
         Self {
             addr,
             conn_id,
@@ -36,6 +36,14 @@ impl Peer {
             send_ack: SendAckState::new(INITIAL_RTO, MIN_RTO, MAX_RTO),
             channels: channel::new_all(),
         }
+    }
+
+    pub fn touch(&mut self, now: Instant) {
+        self.last_seen = now;
+    }
+
+    pub fn is_expired(&self, now: Instant, timeout: Duration) -> bool {
+        now.duration_since(self.last_seen) >= timeout
     }
 
     pub fn send(&mut self, channel: Channel, payload: Bytes) {
@@ -107,7 +115,7 @@ impl PeerTable {
     /// 연결된 주소면 last_seen을 갱신하고 peer를 돌려준다.
     pub fn touch(&mut self, addr: SocketAddr, now: Instant) -> Option<&mut Peer> {
         let peer = self.peers.get_mut(&addr)?;
-        peer.last_seen = now;
+        peer.touch(now);
         Some(peer)
     }
 
@@ -115,13 +123,7 @@ impl PeerTable {
         let expired = self
             .peers
             .iter()
-            .filter_map(|(addr, peer)| {
-                if now.duration_since(peer.last_seen) >= self.timeout {
-                    Some(*addr)
-                } else {
-                    None
-                }
-            })
+            .filter_map(|(addr, peer)| peer.is_expired(now, self.timeout).then_some(*addr))
             .collect();
 
         for addr in &expired {

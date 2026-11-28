@@ -12,7 +12,7 @@ use crate::error::{Error, Result};
 use crate::net::{Channel, DisconnectReason, Event, PeerId, PeerSender};
 use bytes::Bytes;
 use packet::{Control, Packet};
-use peer::PeerTable;
+use peer::{Peer, PeerTable};
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tracing::warn;
@@ -33,91 +33,17 @@ async fn send_packets(
 
 /// shutdown이 끝날 때까지 연결을 받고 연결된 peer와 패킷을 주고받는다.
 /// request에는 challenge로만 답하고, response를 받으면 accept로 답하고 Connected를 보낸다. 연결되지 않은 주소의 데이터와 형식이 틀린 datagram은 버린다.
+///
+/// 신뢰 메시지는 ack가 올 때까지 tick마다 RTO를 확인해 다시 보낸다.
+/// tick마다 보낼 것이 없는 peer에는 ack만 담은 패킷을 보내 heartbeat를 겸한다.
+/// disconnect를 받은 peer, timeout 동안 패킷이 없던 peer, 재시도 한도를 넘긴 peer,
+/// shutdown 때 남아 있던 peer에는 Disconnected를 보낸다.
 pub async fn serve<F: Future>(
     socket: UdpSocket,
     events: mpsc::UnboundedSender<Event>,
     shutdown: F,
     timeout: Duration,
     tick_interval: Duration,
-) -> Result<()> {
-    run(socket, events, shutdown, timeout, tick_interval, None).await
-}
-
-/// server에 request를 tick마다 보내고, challenge를 받으면 response로 바꿔 보낸다.
-/// accept를 받으면 Connected를 보낸 뒤 serve와 같이 주고받는다.
-/// timeout 안에 accept가 없으면 Error::Timeout을 돌려준다. 연결이 끊기거나 shutdown이 끝나면 Ok로 끝난다.
-pub async fn connect<F: Future>(
-    socket: UdpSocket,
-    server: SocketAddr,
-    events: mpsc::UnboundedSender<Event>,
-    shutdown: F,
-    timeout: Duration,
-    tick_interval: Duration,
-) -> Result<()> {
-    let mut shutdown = std::pin::pin!(shutdown);
-    // 같은 주소에서 다시 연결해도 상대가 새 연결로 알아보도록 연결마다 다른 값을 쓴다.
-    let conn_id = RandomState::new().build_hasher().finish() as u32;
-    // 지금 반복해서 보내는 패킷이 곧 핸드셰이크 상태다.
-    let mut sending = Control::Request;
-    let deadline = Instant::now() + timeout;
-    let mut interval = tokio::time::interval(tick_interval);
-    let mut buf = [0u8; MAX_PACKET_SIZE];
-
-    loop {
-        tokio::select! {
-            _ = interval.tick() => {
-                if Instant::now() >= deadline {
-                    return Err(Error::Timeout);
-                }
-                socket.send_to(&sending.encode(conn_id), server).await?;
-            }
-            res = socket.recv_from(&mut buf) => {
-                let (len, addr) = res?;
-                if addr != server {
-                    continue;
-                }
-                let Ok(Packet::Control(control, id)) = Packet::decode(&buf[..len]) else {
-                    continue;
-                };
-                if id != conn_id {
-                    continue;
-                }
-                match (sending, control) {
-                    (Control::Request, Control::Challenge) => sending = Control::Response,
-                    (Control::Response, Control::Accept) => break,
-                    // 상태에 맞지 않는 패킷(늦게 온 중복 challenge 등)은 버린다.
-                    _ => {}
-                }
-            }
-            _ = &mut shutdown => return Ok(()),
-        }
-    }
-
-    run(
-        socket,
-        events,
-        shutdown,
-        timeout,
-        tick_interval,
-        Some((server, conn_id)),
-    )
-    .await
-}
-
-/// server가 None이면 request와 response를 받는다.
-/// Some이면 그 상대와 연결된 상태로 시작하고, request와 response는 받지 않으며, 그 연결이 끊기면 끝난다.
-///
-/// 신뢰 메시지는 ack가 올 때까지 tick마다 RTO를 확인해 다시 보낸다.
-/// tick마다 보낼 것이 없는 peer에는 ack만 담은 패킷을 보내 heartbeat를 겸한다.
-/// disconnect를 받은 peer, timeout 동안 패킷이 없던 peer, 재시도 한도를 넘긴 peer,
-/// shutdown 때 남아 있던 peer에는 Disconnected를 보낸다.
-async fn run<F: Future>(
-    socket: UdpSocket,
-    events: mpsc::UnboundedSender<Event>,
-    shutdown: F,
-    timeout: Duration,
-    tick_interval: Duration,
-    server: Option<(SocketAddr, u32)>,
 ) -> Result<()> {
     tokio::pin!(shutdown);
 
@@ -128,20 +54,6 @@ async fn run<F: Future>(
     let mut failed: Vec<(SocketAddr, DisconnectReason)> = Vec::new();
 
     // events가 닫혔으면 앱이 끝난 것이므로 같이 끝낸다.
-    if let Some((addr, conn_id)) = server {
-        table.insert(addr, conn_id, Instant::now());
-        let tx = PeerSender::udp(addr, out_tx.clone());
-        if events
-            .send(Event::Connected {
-                peer: PeerId::Udp(addr),
-                tx,
-            })
-            .is_err()
-        {
-            return Ok(());
-        }
-    }
-
     loop {
         tokio::select! {
             res = socket.recv_from(&mut buf) => {
@@ -156,11 +68,11 @@ async fn run<F: Future>(
                 let now = Instant::now();
                 match packet {
                     // 1. Client: Request -> Server: Challenge
-                    Packet::Control(Control::Request, conn_id) if server.is_none() => {
+                    Packet::Control(Control::Request, conn_id) => {
                         send_packets(&socket, addr, [Control::Challenge.encode(conn_id)]).await;
                     }
                     // 2. Client: Response -> Server: Connected
-                    Packet::Control(Control::Response, conn_id) if server.is_none() => {
+                    Packet::Control(Control::Response, conn_id) => {
                         match table.peers.get(&addr) {
                             // accept가 유실돼 같은 response가 다시 왔다. accept만 다시 보낸다.
                             Some(peer) if peer.conn_id == conn_id => {}
@@ -189,8 +101,8 @@ async fn run<F: Future>(
                             }
                         }
                     }
-                    // 핸드셰이크 뒤 클라이언트에 늦게 온 challenge와 accept, 서버에 온 challenge와 accept, 클라이언트에 온 request와 response
-                    Packet::Control(..) => {}
+                    // 서버가 보내는 패킷이 서버에 왔다.
+                    Packet::Control(Control::Challenge | Control::Accept, _) => {}
                     Packet::Data(header, msgs) => {
                         let Some(peer) = table.touch(addr, now) else {
                             continue;
@@ -256,10 +168,139 @@ async fn run<F: Future>(
                 return Ok(());
             }
         }
-        if server.is_some() && table.peers.is_empty() {
-            return Ok(());
+    }
+}
+
+/// server에 request를 tick마다 보내고, challenge를 받으면 response로 바꿔 보낸다.
+/// accept를 받으면 Connected를 보내고, 그 연결 하나로 serve와 같이 주고받는다.
+/// timeout 안에 accept가 없으면 Error::Timeout을 돌려준다. 연결이 끊기거나 shutdown이 끝나면 Disconnected를 보내고 Ok로 끝난다.
+pub async fn connect<F: Future>(
+    socket: UdpSocket,
+    server: SocketAddr,
+    events: mpsc::UnboundedSender<Event>,
+    shutdown: F,
+    timeout: Duration,
+    tick_interval: Duration,
+) -> Result<()> {
+    let mut shutdown = std::pin::pin!(shutdown);
+    // 같은 주소에서 다시 연결해도 상대가 새 연결로 알아보도록 연결마다 다른 값을 쓴다.
+    let conn_id = RandomState::new().build_hasher().finish() as u32;
+    // 지금 반복해서 보내는 패킷이 곧 핸드셰이크 상태다.
+    let mut sending = Control::Request;
+    let deadline = Instant::now() + timeout;
+    let mut interval = tokio::time::interval(tick_interval);
+    let mut buf = [0u8; MAX_PACKET_SIZE];
+
+    // request loop (Client to Server)
+    loop {
+        tokio::select! {
+            // 매 틱마다 서버에게 Request 패킷을 보낸다.
+            _ = interval.tick() => {
+                if Instant::now() >= deadline {
+                    return Err(Error::Timeout);
+                }
+                socket.send_to(&sending.encode(conn_id), server).await?;
+            }
+            res = socket.recv_from(&mut buf) => {
+                let (len, addr) = res?;
+                if addr != server {
+                    continue;
+                }
+                let Ok(Packet::Control(control, id)) = Packet::decode(&buf[..len]) else {
+                    continue;
+                };
+                if id != conn_id {
+                    continue;
+                }
+                match (sending, control) {
+                    // Request를 전송하고 Challenge를 받았다면 Response 상태로 전이한다.
+                    (Control::Request, Control::Challenge) => sending = Control::Response,
+                    // Response를 전송하고 Accept를 받았다면 Connect 상태로 전이한다.
+                    (Control::Response, Control::Accept) => break,
+                    // 상태에 맞지 않는 패킷(늦게 온 중복 challenge 등)은 버린다.
+                    _ => {}
+                }
+            }
+            _ = &mut shutdown => return Ok(()),
         }
     }
+
+    let mut peer = Peer::new(server, conn_id, Instant::now());
+    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, Channel, Bytes)>();
+    let tx = PeerSender::udp(server, out_tx.clone());
+    // events가 닫혔으면 앱이 끝난 것이므로 같이 끝낸다.
+    if events.send(Event::Connected { peer: PeerId::Udp(server), tx }).is_err() {
+        return Ok(());
+    }
+
+    let reason = loop {
+        tokio::select! {
+            res = socket.recv_from(&mut buf) => {
+                let (len, addr) = res?;
+                if addr != server {
+                    continue;
+                }
+                let packet = match Packet::decode(&buf[..len]) {
+                    Ok(packet) => packet,
+                    Err(e) => {
+                        warn!(peer = %addr, error = %e, "malformed packet");
+                        continue;
+                    }
+                };
+                let now = Instant::now();
+                match packet {
+                    Packet::Control(Control::Disconnect, id) if id == conn_id => break DisconnectReason::Remote,
+                    // 핸드셰이크 뒤 늦게 온 challenge와 accept, 다른 연결의 disconnect
+                    Packet::Control(..) => {}
+                    Packet::Data(header, msgs) => {
+                        peer.touch(now);
+                        // 메시지가 든 패킷은 바로 ack한다. ack만 든 패킷에도 ack하면 양쪽이 끝없이 주고받는다.
+                        let need_ack = !msgs.is_empty();
+                        let payloads = peer.receive(&header, msgs, now);
+                        let failed = match peer.poll(now, need_ack) {
+                            Ok(packets) => {
+                                send_packets(&socket, server, packets).await;
+                                None
+                            }
+                            Err(reason) => Some(reason),
+                        };
+                        for payload in payloads {
+                            if events.send(Event::Message { peer: PeerId::Udp(server), payload }).is_err() {
+                                return Ok(());
+                            }
+                        }
+                        if let Some(reason) = failed {
+                            break reason;
+                        }
+                    }
+                }
+            }
+            Some((_, channel, payload)) = out_rx.recv() => {
+                peer.send(channel, payload);
+                match peer.poll(Instant::now(), false) {
+                    Ok(packets) => send_packets(&socket, server, packets).await,
+                    Err(reason) => break reason,
+                }
+            }
+            _ = interval.tick() => {
+                let now = Instant::now();
+                if peer.is_expired(now, timeout) {
+                    break DisconnectReason::Timeout;
+                }
+                match peer.poll(now, true) {
+                    Ok(packets) => send_packets(&socket, server, packets).await,
+                    Err(reason) => break reason,
+                }
+            }
+            _ = &mut shutdown => {
+                // disconnect를 한 번 보낸다. 유실되면 서버는 자기 timeout으로 끊는다.
+                send_packets(&socket, server, [Control::Disconnect.encode(conn_id)]).await;
+                break DisconnectReason::Shutdown;
+            }
+        }
+    };
+    let _ = events.send(Event::Disconnected { peer: PeerId::Udp(server), reason });
+    Ok(())
 }
 
 #[cfg(test)]
