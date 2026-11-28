@@ -155,6 +155,7 @@ L2c `LargeLink`
 - `MsgChannel`: `Channel::Large`를 더하면 Data 코덱의 빠짐없는 match(`encode_channel`, `has_msg_id`)가 멈춘다. 이때 Data 쪽(`packet.rs`, `ack.rs`의 `MsgKey`, `channel.rs`)을 `MsgChannel`로 바꾼다. `udp.rs`의 앱 송신 채널과 `loss_check`는 `net::Channel` 그대로다.
 - 크기 상한
   - `PeerSender::send`의 크기 검사가 채널별이 된다. Large는 TCP의 `MAX_FRAME_LEN`(1MiB)과 같게 둔다. TCP는 `Channel`을 무시하므로, 상한이 다르면 같은 `send`가 전송에 따라 달리 실패한다. 나머지는 `MAX_MESSAGE_LEN` 그대로다.
+    - TCP의 1MiB는 rnet T3 길이 접두 프레이밍 과제(rnet `753507e`)에서 왔다. 길이 헤더에 `u32::MAX`를 보내면 받는 쪽이 그만큼 잡으려 해서 넣은 방어값이고, 메시지 크기 요구에서 나온 값이 아니다. rnet `src/frame.rs`를 거쳐 x2 포팅(`94188ed`) 때 그대로 왔다.
   - ADR 0002의 "메시지 최대 크기는 `MAX_MESSAGE_LEN` 하나"와 채널 목록을 고친다.
 - 채널을 더할 때 고칠 곳(`Channel` variant, `Peer::send`, 크기 검사, `loss_check`의 `CHANNELS`)을 직접 고쳐 보고, 부담이 보이면 `Channel::ALL`과 `#[repr(u8)]`로 모은다.
 - 확인 예제: `loss_check`의 5B 태그 payload로는 1MiB를 볼 수 없어 예제를 따로 둔다. 손실 프록시(`proxy`, `LossySender`)를 복사할지 `examples/common`으로 빼서 같이 쓸지는 들어갈 때 정한다. 위임할 수 있다.
