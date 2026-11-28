@@ -7,13 +7,15 @@ use crate::net::Channel;
 /*
  * 데이터: [type=0: u8][seq: u16][ack: u16][ack_bits: u32]  // 9 bytes
  *         [channel: u8][msg_id: u16][len: u16][payload]   // 5 bytes + @, 반복
- * 제어:   [type=1 connect | 2 accept | 3 disconnect: u8][conn_id: u32]  // 5 bytes
+ * 제어:   [type=1 request | 2 challenge | 3 response | 4 accept | 5 disconnect: u8][conn_id: u32]  // 5 bytes
  */
 
 const DATA: u8 = 0;
-const CONNECT: u8 = 1;
-const ACCEPT: u8 = 2;
-const DISCONNECT: u8 = 3;
+const REQUEST: u8 = 1;
+const CHALLENGE: u8 = 2;
+const RESPONSE: u8 = 3;
+const ACCEPT: u8 = 4;
+const DISCONNECT: u8 = 5;
 
 pub const PACKET_HEADER_LEN: usize = 9;
 pub const MSG_HEADER_LEN: usize = 5; // channel: u8 + msg_id: u16 + len: u16
@@ -38,10 +40,12 @@ impl PacketHeader {
     }
 }
 
-/// 연결을 맺고 끊는 패킷. conn_id는 connect를 보낸 쪽이 정하고, 같은 연결의 제어 패킷은 모두 같은 값을 싣는다.
+/// Client-Server 가상 연결 핸드셰이크용 패킷
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Control {
-    Connect,
+    Request,
+    Challenge,
+    Response,
     Accept,
     Disconnect,
 }
@@ -50,7 +54,9 @@ impl Control {
     pub fn encode(self, conn_id: u32) -> Bytes {
         let mut buf = BytesMut::with_capacity(CONTROL_LEN);
         buf.put_u8(match self {
-            Control::Connect => CONNECT,
+            Control::Request => REQUEST,
+            Control::Challenge => CHALLENGE,
+            Control::Response => RESPONSE,
             Control::Accept => ACCEPT,
             Control::Disconnect => DISCONNECT,
         });
@@ -82,7 +88,9 @@ impl Packet {
                 };
                 return Ok(Packet::Data(header, Msg::decode_message(buf)?));
             }
-            CONNECT => Control::Connect,
+            REQUEST => Control::Request,
+            CHALLENGE => Control::Challenge,
+            RESPONSE => Control::Response,
             ACCEPT => Control::Accept,
             DISCONNECT => Control::Disconnect,
             _ => return Err(Error::Malformed("unknown packet type")),
@@ -213,7 +221,13 @@ mod tests {
 
     #[test]
     fn control_packet_round_trip() {
-        for control in [Control::Connect, Control::Accept, Control::Disconnect] {
+        for control in [
+            Control::Request,
+            Control::Challenge,
+            Control::Response,
+            Control::Accept,
+            Control::Disconnect,
+        ] {
             let buf = control.encode(0xdead_beef);
             assert_eq!(buf.len(), CONTROL_LEN);
             assert_eq!(
@@ -229,7 +243,7 @@ mod tests {
         let err = Packet::decode(b"raw text").unwrap_err();
         assert!(matches!(err, Error::Malformed(_)));
 
-        for bad in [&[CONNECT, 0, 0, 0][..], &[ACCEPT, 0, 0, 0, 0, 0][..]] {
+        for bad in [&[REQUEST, 0, 0, 0][..], &[ACCEPT, 0, 0, 0, 0, 0][..]] {
             let err = Packet::decode(bad).unwrap_err();
             assert!(matches!(err, Error::Malformed(_)));
         }
