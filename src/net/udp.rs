@@ -61,7 +61,11 @@ pub async fn serve<F: Future>(
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Channel, Bytes)>();
     let mut recv_buf = BytesMut::with_capacity(CHUNK);
     let mut send_buf = BytesMut::with_capacity(CHUNK);
-    let mut msgs = Vec::with_capacity(MAX_MSGS_PER_PACKET); // 받은 패킷의 메시지. 패킷마다 비워서 다시 쓴다
+    // peer를 하나씩 처리하므로 작업용 Vec은 루프에 한 벌만 두고 peer들이 같이 쓴다. 쓸 때마다 비운다.
+    let mut msgs = Vec::with_capacity(MAX_MSGS_PER_PACKET); // 받은 패킷의 메시지
+    let mut payloads = Vec::new(); // 앱에 올릴 payload
+    let mut sendable = Vec::new(); // poll이 채널에서 꺼낸 메시지
+    let mut packets = Vec::new(); // poll이 만든 패킷
     let mut interval = tokio::time::interval(tick_interval);
     let mut failed: Vec<(SocketAddr, DisconnectReason)> = Vec::new();
 
@@ -131,12 +135,12 @@ pub async fn serve<F: Future>(
                         };
                         // 메시지가 든 패킷은 바로 ack한다. ack만 든 패킷에도 ack하면 양쪽이 끝없이 주고받는다.
                         let need_ack = !msgs.is_empty();
-                        let payloads = peer.receive(&header, msgs.drain(..), now);
-                        match peer.poll(now, need_ack, &mut send_buf) {
-                            Ok(packets) => send_packets(&socket, addr, packets).await,
+                        peer.receive(&header, msgs.drain(..), now, &mut payloads);
+                        match peer.poll(now, need_ack, &mut send_buf, &mut sendable, &mut packets) {
+                            Ok(()) => send_packets(&socket, addr, packets.drain(..)).await,
                             Err(reason) => failed.push((addr, reason)),
                         }
-                        for payload in payloads {
+                        for payload in payloads.drain(..) {
                             if events.send(Event::Message { peer: PeerId::Udp(addr), payload }).is_err() {
                                 return Ok(());
                             }
@@ -150,8 +154,8 @@ pub async fn serve<F: Future>(
                     continue;
                 };
                 peer.send(channel, payload);
-                match peer.poll(Instant::now(), false, &mut send_buf) {
-                    Ok(packets) => send_packets(&socket, addr, packets).await,
+                match peer.poll(Instant::now(), false, &mut send_buf, &mut sendable, &mut packets) {
+                    Ok(()) => send_packets(&socket, addr, packets.drain(..)).await,
                     Err(reason) => failed.push((addr, reason)),
                 }
             }
@@ -163,8 +167,8 @@ pub async fn serve<F: Future>(
                     }
                 }
                 for (addr, peer) in &mut table.peers {
-                    match peer.poll(now, true, &mut send_buf) {
-                        Ok(packets) => send_packets(&socket, *addr, packets).await,
+                    match peer.poll(now, true, &mut send_buf, &mut sendable, &mut packets) {
+                        Ok(()) => send_packets(&socket, *addr, packets.drain(..)).await,
                         Err(reason) => failed.push((*addr, reason)),
                     }
                 }
@@ -214,7 +218,11 @@ pub async fn connect<F: Future>(
     let mut interval = tokio::time::interval(tick_interval);
     let mut recv_buf = BytesMut::with_capacity(CHUNK);
     let mut send_buf = BytesMut::with_capacity(CHUNK);
-    let mut msgs = Vec::with_capacity(MAX_MSGS_PER_PACKET); // 받은 패킷의 메시지. 패킷마다 비워서 다시 쓴다
+    // 작업용 Vec. serve와 같다
+    let mut msgs = Vec::with_capacity(MAX_MSGS_PER_PACKET); // 받은 패킷의 메시지
+    let mut payloads = Vec::new(); // 앱에 올릴 payload
+    let mut sendable = Vec::new(); // poll이 채널에서 꺼낸 메시지
+    let mut packets = Vec::new(); // poll이 만든 패킷
 
     // request loop (Client to Server)
     let token = loop {
@@ -292,15 +300,15 @@ pub async fn connect<F: Future>(
                         peer.touch(now);
                         // 메시지가 든 패킷은 바로 ack한다. ack만 든 패킷에도 ack하면 양쪽이 끝없이 주고받는다.
                         let need_ack = !msgs.is_empty();
-                        let payloads = peer.receive(&header, msgs.drain(..), now);
-                        let failed = match peer.poll(now, need_ack, &mut send_buf) {
-                            Ok(packets) => {
-                                send_packets(&socket, server, packets).await;
+                        peer.receive(&header, msgs.drain(..), now, &mut payloads);
+                        let failed = match peer.poll(now, need_ack, &mut send_buf, &mut sendable, &mut packets) {
+                            Ok(()) => {
+                                send_packets(&socket, server, packets.drain(..)).await;
                                 None
                             }
                             Err(reason) => Some(reason),
                         };
-                        for payload in payloads {
+                        for payload in payloads.drain(..) {
                             if events.send(Event::Message { peer: PeerId::Udp(server), payload }).is_err() {
                                 return Ok(());
                             }
@@ -313,8 +321,8 @@ pub async fn connect<F: Future>(
             }
             Some((_, _, channel, payload)) = out_rx.recv() => {
                 peer.send(channel, payload);
-                match peer.poll(Instant::now(), false, &mut send_buf) {
-                    Ok(packets) => send_packets(&socket, server, packets).await,
+                match peer.poll(Instant::now(), false, &mut send_buf, &mut sendable, &mut packets) {
+                    Ok(()) => send_packets(&socket, server, packets.drain(..)).await,
                     Err(reason) => break reason,
                 }
             }
@@ -323,8 +331,8 @@ pub async fn connect<F: Future>(
                 if peer.is_expired(now, timeout) {
                     break DisconnectReason::Timeout;
                 }
-                match peer.poll(now, true, &mut send_buf) {
-                    Ok(packets) => send_packets(&socket, server, packets).await,
+                match peer.poll(now, true, &mut send_buf, &mut sendable, &mut packets) {
+                    Ok(()) => send_packets(&socket, server, packets.drain(..)).await,
                     Err(reason) => break reason,
                 }
             }

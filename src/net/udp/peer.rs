@@ -50,59 +50,64 @@ impl Peer {
         self.channels[channel as usize].enqueue(payload);
     }
 
-    /// 받은 패킷을 처리하고, 앱에 올릴 payload를 순서대로 돌려준다.
+    /// 받은 패킷을 처리하고, 앱에 올릴 payload를 out에 순서대로 넣는다.
     /// Ordered는 빠진 번호가 채워질 때까지 붙잡고, Unordered는 중복만 거른다.
     pub fn receive(
         &mut self,
         header: &PacketHeader,
         msgs: impl Iterator<Item = Msg>,
         now: Instant,
-    ) -> Vec<Bytes> {
+        out: &mut Vec<Bytes>,
+    ) {
         self.recv_ack.on_recv(header.seq);
 
         // ack된 패킷에 실렸던 메시지를 그 채널에 알린다.
-        for (channel, msg_id) in self.send_ack.on_ack(header.ack, header.ack_bits, now) {
-            self.channels[channel as usize].on_ack(msg_id);
-        }
+        let channels = &mut self.channels;
+        self.send_ack
+            .on_ack(header.ack, header.ack_bits, now, |(channel, msg_id)| {
+                channels[channel as usize].on_ack(msg_id)
+            });
 
-        let mut payloads = Vec::new();
         for msg in msgs {
-            self.channels[msg.channel as usize].receive(msg.msg_id, msg.payload, &mut payloads);
+            self.channels[msg.channel as usize].receive(msg.msg_id, msg.payload, out);
         }
-        payloads
     }
 
-    /// 새 메시지와 RTO가 지난 메시지를 buf에 패킷으로 쓴다.
+    /// 새 메시지와 RTO가 지난 메시지를 buf에 패킷으로 쓰고 out에 넣는다.
     /// 보낼 메시지가 없고 need_ack이면 ack만 담은 패킷을 하나 만든다.
+    /// msgs는 채널이 내놓은 메시지를 담는 작업 공간이다. 호출하는 쪽이 peer들 사이에서 같이 쓴다.
     pub fn poll(
         &mut self,
         now: Instant,
         need_ack: bool,
         buf: &mut BytesMut,
-    ) -> Result<Vec<Bytes>, DisconnectReason> {
+        msgs: &mut Vec<Msg>,
+        out: &mut Vec<Bytes>,
+    ) -> Result<(), DisconnectReason> {
         let _span = debug_span!("udp", peer = %self.addr).entered();
         let (ack, ack_bits) = self.recv_ack.to_header_ack();
 
         // 각 채널의 pending 목록에서 전송할 메시지를 가져오고,
+        // 앞선 poll이 RetriesExceeded로 중간에 끝났으면 다른 peer의 메시지가 남아 있을 수 있어 먼저 비운다.
+        msgs.clear();
         let rto = self.send_ack.rto();
-        let mut msgs = Vec::new();
         for channel in &mut self.channels {
-            channel.take_sendable(now, rto, MAX_RETRIES, &mut msgs)?;
+            channel.take_sendable(now, rto, MAX_RETRIES, msgs)?;
         }
-        // 메시지를 하나의 패킷으로 묶는다.
-        let mut packets = self
-            .send_ack
-            .send(msgs, now, self.token, ack, ack_bits, buf);
+        // 메시지를 패킷으로 묶는다.
+        let before = out.len();
+        self.send_ack
+            .send(msgs, now, self.token, ack, ack_bits, buf, out);
 
         let channels = &self.channels;
         // 이미 ack를 받은 메시지는 forget
         self.send_ack
             .forget(|(channel, msg_id)| channels[channel as usize].is_pending(msg_id));
 
-        if packets.is_empty() && need_ack {
-            packets.push(self.send_ack.build_ack_only(self.token, ack, ack_bits, buf));
+        if out.len() == before && need_ack {
+            out.push(self.send_ack.build_ack_only(self.token, ack, ack_bits, buf));
         }
-        Ok(packets)
+        Ok(())
     }
 }
 
