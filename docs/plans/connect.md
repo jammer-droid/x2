@@ -195,6 +195,6 @@ C5 손실 아래 확인
 |---|---|---|---|
 | C1 | 완료 | `79a5d60`, `9eb9349`, `ab40565`, `693f063` | `cargo test` 76개 통과, 경고 없음. 새 테스트는 request만으로 연결되지 않음(이미 연결된 주소의 다른 `conn_id` request도 `Replaced`를 내지 않음)과, 첫 request와 첫 response에 답하지 않는 서버에도 `connect`가 다시 보내 연결됨. 작은 단계 사이에 `run`을 `serve`와 `connect`로 나눴다(5). 클라이언트 루프의 timeout, 재시도 초과, shutdown 경로는 테스트가 없다. `chat` + `chat_client`: 메시지 전달, stdin 닫기에 서버 `left reason=Remote`, 서버 SIGINT에 클라이언트 `Remote`, 서버 없이 10.1초 뒤 `Timeout`. 서버 SIGINT 뒤 `chat_client`가 stdin 입력까지 끝나지 않던 것은 C1 이전(`838415b`)에도 있었다. `tokio::io::stdin`의 취소할 수 없는 read를 런타임 종료가 기다려서였고, stdin을 std 스레드에서 읽도록 고친 뒤 0.00초에 끝남. |
 | C2 | 완료 | `f4b8cba` | `cargo test` 79개 통과, 경고 없음, `src`와 `examples`에 `conn_id` 없음. response만 보낸 소켓은 C1 코드에서 `Connected`를 받아 실패하는 것을 먼저 봤다. 새 테스트: challenge 없이 보낸 response와 틀린 `server_salt`(`^ 1`)의 response는 이벤트가 없고 맞는 값에는 `Connected`, 소켓 A의 두 salt를 소켓 B가 보내면 연결되지 않음, 같은 request에 같은 challenge, 제어 패킷 다섯 종류의 길이(9/17B)·왕복·1바이트 짧거나 긴 본문 거절. 해시에서 주소를 뺀 변이에서 다른 주소 테스트가 실패하는 것을 확인했다. `chat`은 돌리지 않았다(확인 기준이 `cargo test`). |
-| C3 | 대기 | | |
+| C3 | 완료 | `254b141` | `cargo test` 81개 통과, 경고 없음. 새 테스트 둘을 먼저 실패로 봤다: 재연결 뒤 이전 연결의 Ordered `msg_id` 1이 새 연결의 1 자리에 올라옴, 이전 `tx`로 보낸 `old`가 새 연결의 `msg_id` 0으로 나감. 작은 단계 4(보내는 쪽)를 계획에 더했다. `PeerTable::touch` 테스트에 다른 token이 `last_seen`을 갱신하지 않음을 더했다. `connect`가 다른 token의 데이터를 버리는 경로는 테스트가 없다. `chat` + `chat_client`: 다른 클라이언트에 메시지 전달, stdin 닫기에 서버 `left reason=Remote`, 서버 SIGINT에 클라이언트 `Remote`, 서버 없이 10.02초 뒤 `Timeout`. |
 | C4 | 대기 | | |
 | C5 | 대기 | | |
