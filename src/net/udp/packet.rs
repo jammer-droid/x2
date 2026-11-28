@@ -260,6 +260,7 @@ impl Packet {
         dst.put_u8(SLICE_ACK);
         dst.put_u64(token);
         dst.put_u16(chunk_id);
+        // bool 8개씩 끊어 바이트로 packing
         for bits in received.chunks(8) {
             let byte = bits
                 .iter()

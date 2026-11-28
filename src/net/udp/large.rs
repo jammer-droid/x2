@@ -97,6 +97,7 @@ impl LargeLink {
             *acked |= received.get(i);
         }
         if s.acked.iter().all(|&acked| acked) {
+            // 모두 받았을 때
             send.current = None;
         }
     }
@@ -111,13 +112,16 @@ impl LargeLink {
     ) {
         let r = &mut self.recv;
         let num_slices = slice.num_slices as usize;
+
+        // 현재 chunk 이전의 chunk slice가 들어온 경우(curr = N, slice.chunk_id = N-1)
         if slice.chunk_id == r.chunk_id.wrapping_sub(1) {
-            // 바로 앞 chunk는 끝냈는데 보내는 쪽이 아직 모른다. 다음 chunk의 슬라이스가 오기 전까지 received는 모두 켜져 있다.
-            // 다음 chunk가 시작됐으면 보내는 쪽은 이미 앞 chunk를 끝낸 것이라 답하지 않는다.
+            // 수신측은 chunk N을 받아야 하는데, 아직 어떤 슬라이스도 못 받은 상태
+            // chunk N-1을 모두 받은 상태라서 num_slices와 같으면 N-1 완료 패킷을 보낸다.
             if r.num_received == 0 && r.received.len() == num_slices {
                 Packet::encode_slice_ack(slice.token, slice.chunk_id, &r.received, buf);
                 out.push(buf.split().freeze());
             }
+            // 다음 chunk가 시작됐으면 보내는 쪽은 이미 앞 chunk를 끝낸 것이라 답하지 않는다.
             return;
         }
         if slice.chunk_id != r.chunk_id {
