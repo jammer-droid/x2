@@ -4,6 +4,8 @@
 
 갱신: 2026-11-28. Large를 Data 패킷의 메시지로 싣지 않고 별도 파이프라인(`LargeLink`, KB의 chunk/slice 방식)으로 보낸다. 신뢰 없이 보내는 분할(Fragment)을 L3로 더한다.
 
+갱신: 2026-11-29. L3 앞에 L2d(Large 재전송 간격)를 더한다. L2c가 빌려 쓰는 Data RTO는 Large의 전송 모양과 맞지 않는다.
+
 ## 범위
 
 - 넣는 것
@@ -104,6 +106,7 @@ struct ChunkReceiver {
 | L2a | `Peer`의 Data 파이프라인을 `DataLink`로 옮긴다. 동작은 그대로다 | `cargo test`, 손실 아래 `loss_check`가 그대로 통과 |
 | L2b | SLICE/SLICE_ACK 코덱과 검사 | 왕복 wire 테스트, `Malformed` 경계 |
 | L2c | `LargeLink`, `Channel::Large`, `MsgChannel`, 채널별 크기 검사, ADR 0002 | 손실 아래 1MiB 여러 개가 바이트 그대로, 보낸 순서로 도착 |
+| L2d | Large 재전송 간격: Data RTO 대신 `LargeLink`가 직접 잰 RTT | 손실 없이 지연만 있을 때 재전송 0, 손실 아래 재전송 수와 걸린 시간을 L2c와 비교 |
 | L3 | Fragment: Data 파이프라인 안의 신뢰 없는 분할 | 손실 아래 완성 비율이 $(1-0.3)^N$ 근처, 중복 전달 0 |
 | L4 | 1MiB 송신 측정. 문제가 보이면 송신 속도 제한 | 재전송 슬라이스 수, 걸린 시간, 같은 때 Ordered 지연, SLICE_ACK 바이트 |
 
@@ -141,7 +144,7 @@ L2c `LargeLink`
 - 먼저 볼 실패: 1MiB를 `send`하면 `TooLarge`.
 - 보내는 쪽(`ChunkSender::poll`)
   - 아직 ack되지 않았고, 보낸 적이 없거나 마지막 전송에서 재전송 간격이 지난 슬라이스를 SLICE로 만든다. 첫 회차는 모든 슬라이스가 한 번에 나간다(초기 버스트).
-  - 재전송 간격은 `DataLink`의 RTO를 그대로 쓴다. 측정에서 문제가 보이면 Large만의 값을 둔다.
+  - 재전송 간격은 `DataLink`의 RTO를 그대로 쓴다. 측정에서 문제가 보이면 Large만의 값을 둔다. → L2d에서 바꾼다.
   - 모든 슬라이스가 ack되면 `current`를 비우고 `queue`에서 다음 메시지를 꺼낸다.
   - SLICE_ACK는 `chunk_id`가 `current`의 것일 때만 받아 `acked`에 OR한다. 지난 chunk의 ack는 버린다.
 - 받는 쪽(`ChunkReceiver`)
@@ -160,6 +163,20 @@ L2c `LargeLink`
 - 채널을 더할 때 고칠 곳(`Channel` variant, `Peer::send`, 크기 검사, `loss_check`의 `CHANNELS`)을 직접 고쳐 보고, 부담이 보이면 `Channel::ALL`과 `#[repr(u8)]`로 모은다.
 - 확인 예제: `loss_check`의 5B 태그 payload로는 1MiB를 볼 수 없어 예제를 따로 둔다. 손실 프록시(`proxy`, `LossySender`)를 복사할지 `examples/common`으로 빼서 같이 쓸지는 들어갈 때 정한다. 위임할 수 있다.
 - 확인: 손실 아래에서 1MiB 메시지 여러 개가 바이트 그대로, 보낸 순서로 도착한다. 경계는 0B, 1181B, 1182B, 1MiB, 1MiB+1B(`TooLarge`). 기존 `loss_check`도 L1과 같은 기준으로 통과한다.
+
+L2d Large 재전송 간격
+
+- 왜: L2c는 `Peer::poll`에서 `data.send_ack.rto()`를 빌려 쓴다. 이 RTO는 `2 × SRTT`를 50ms–1s 범위로 자른 값이다. SRTT 샘플은 메시지를 실은 Data 패킷이 직접 ack될 때만 생긴다(`SendAckState::on_ack`). 코드에서 본 문제는 셋이다.
+  1. Large만 보내면 샘플이 생기지 않는다. ack-only heartbeat는 `sent_packets`에 오르지 않는다. 그래서 RTO가 초기값 150ms에 머문다. `large_check`의 프록시는 방향마다 10–80ms를 늦추므로 RTT가 최대 160ms쯤이고, ack가 돌아오기 전에 다시 보낼 수 있다.
+  2. RTO는 패킷 하나의 왕복이다. 첫 회차는 888개를 한 번에 내보내는데 `last_sent`에는 모두 같은 `now`가 찍힌다. 실제로 선로에 나가는 시각은 뒤로 갈수록 늦다. 대역폭이 좁은 링크(10Mbps면 1MiB에 약 0.84초)에서는 아직 날아가는 슬라이스까지 다시 보낸다. 계산으로 본 것이고 재지 않았다.
+  3. 버스트 뒤에 줄 선 Data 패킷의 RTT 샘플이 부풀어 Ordered의 RTO도 커진다. 이것은 L4에서 "같은 때 Ordered 지연"으로 잰다.
+- 먼저 볼 실패: 손실 없이 지연만 있는 프록시에서 `large_check`를 돌려 재전송한 슬라이스 수를 센다. 잃은 슬라이스가 없으므로 재전송은 모두 불필요한 것이다. 0보다 크면 1이 실제로 일어나는 것이다. 손실 아래(지금 설정)의 재전송 수와 걸린 시간도 같이 남겨 고친 뒤와 비교한다.
+  - 세는 방법은 들어갈 때 정한다. Data 채널의 `debug!(.., "retransmit")`처럼 이벤트를 찍고 세는 방법이 기존 방식과 같다.
+- 방향: `LargeLink`가 SLICE_ACK으로 직접 RTT를 잰다. `ack.rs`의 `RttEstimator`를 하나 더 둔다.
+  - 샘플은 한 번만 보낸 슬라이스의 비트가 SLICE_ACK에서 처음 켜졌을 때 `now - last_sent`다. 재전송한 슬라이스는 어느 전송에 대한 ack인지 모르므로 뺀다(Karn 규칙).
+  - 버스트 안에서 줄 선 시간이 샘플에 들어가므로 2도 어느 정도 반영된다. 버스트 자체를 나눠 보내는 송신 속도 제한은 L4 그대로다.
+- 들어갈 때 정할 것: 첫 샘플 전의 초기값(Data와 같은 150ms로 둘지), SLICE_ACK 하나에서 새로 켜진 비트가 여럿일 때 샘플을 몇 개 넣을지, 재전송 간격에 지금처럼 `2 × SRTT`를 쓸지.
+- 확인: 지연만 있는 조건에서 재전송이 0(또는 그 근처)이다. 손실 아래 재전송 수가 줄고 걸린 시간은 L2c(1MiB 4개 3.78초)보다 길어지지 않는다. `large_check`와 `loss_check`가 L2c와 같은 기준으로 통과한다.
 
 L3 Fragment
 
@@ -205,6 +222,7 @@ L4 측정과 송신 속도 제한
 | L1 | 완료 | `8114109`(헤더, 수신 메시지 `Vec` 재사용), `0b3e2bb`(나머지 작업용 `Vec` 재사용) | `cargo test` 84개 통과, 새 clippy 경고 없음(`channel.rs`의 `Default` 경고 1개는 전부터 있다). 새 `expected_wire`가 옛 코덱에서 실패하는 것을 먼저 봤다(Unreliable에 `0, 0`, 신뢰 채널 `len`에 msg_id 빠짐). 잘린 헤더·payload 테스트는 옛 바이트로도 통과했는데, 새 형식에서는 `missing msg_id`로 `Malformed`가 나서였다. 바이트를 새 형식으로 고치고 `Malformed`의 메시지까지 확인하게 했다. 새 테스트: 신뢰 채널의 `len` 0·1은 `missing msg_id`, Unreliable의 `len` 0은 빈 메시지. 헤더 변경에서 `Msg`, `MsgKey`, `Chan`은 바뀌지 않았다. 손실 아래 `loss_check`: Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 703/1000(전체 786), 5.32초. 작업용 `Vec` 재사용: `serve`·`connect` 루프가 `msgs`(받은 메시지, `MAX_MSGS_PER_PACKET` 393으로 미리 잡음), `payloads`, `sendable`, `packets`를 한 벌 들고 peer들이 같이 쓴다. 루프가 peer를 하나씩 처리해서 한 벌이면 되고, peer마다 두면 Large 한 번에 커진 용량(약 72KB)이 peer마다 남는다. `Packet::decode(buf, &mut msgs)`, `Peer::receive(.., out)`, `Peer::poll(.., msgs, out)`, `SendAckState::send(&[Msg], .., out)`, `SendAckState::on_ack`은 `Vec` 대신 콜백. `send`는 인자 8개라 `too_many_arguments`를 허용했다. 보낸 패킷마다의 `SentPacket.msg_ids`는 그대로 둔다. 디코딩 순서(전부 디코딩한 뒤 token 확인)는 그대로다. 테스트 84개 통과, 손실 아래 `loss_check` Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 719/1000(전체 825), 5.31초 |
 | L2a | 완료 | `055a6fe` | `peer.rs` 안에 `DataLink`(`recv_ack`, `send_ack`, `channels`, RTO·재시도 상수)를 두고 `Peer`에는 `addr`, `token`, `last_seen`과 위임만 남겼다. `token`은 `DataLink::poll`의 인자로 넘긴다(L2c의 `LargeLink`도 같은 token을 쓴다). `debug_span`은 `addr`을 가진 `Peer::poll`에 남겼다. ack-only 판단은 `DataLink::poll` 안에서 이번에 넣은 Data 패킷만 센다. `rto()` 접근자는 L2c에서 만든다. `cargo test` 84개 통과, 새 clippy 경고 없음. 손실 아래 `loss_check`: Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 696/1000(전체 792), 5.18초 |
 | L2b | 완료 | `ea48efc` | 새 왕복 테스트가 옛 코덱에서 `unknown packet type`으로 실패하는 것을 먼저 봤다. `Packet::Slice(Slice)`, `Packet::SliceAck { token, chunk_id, received: SliceBits }`. `Slice`를 구조체로 둔 것은 L2c의 `receive_slice`가 필드를 하나씩 받으면 인자가 8개가 되어서다. `SliceBits`는 비트필드를 `Bytes`로 드러내지 않으려고 두었다. 비트 순서(슬라이스 i는 바이트 i / 8의 비트 i % 8, LSB부터)는 `SliceBits::get`과 `encode_slice_ack`(`&[bool]`을 받아 packing)만 안다. 계획에 없던 검사 하나: `(num_slices - 1) * SLICE_LEN + len > MAX_LARGE_LEN`이면 `large message too long`. 없으면 888조각에 마지막 슬라이스를 꽉 채운 1MiB+152B가 통과한다. 이 검사는 마지막이 아닌 슬라이스에도 걸리는 버그가 있었고 L2c에서 고쳤다. `serve`·`connect`의 `match packet`은 Slice·SliceAck을 버리는 분기로 컴파일만 맞췄다. 테스트 86개 통과. 새 테스트: 왕복(이어 쓴 두 패킷의 crc32 포함, 비트 순서), 경계(0B, 1181B, 1MiB 마지막 1029B 통과, `num_slices` 0·889, `slice_id == num_slices`, 1180·1182B, 1030B, 헤더 1B 모자람). 손실 아래 `loss_check`: Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 697/1000(전체 805), 5.26초 |
-| L2c | 완료 | (이 커밋) | 먼저 `large_check`에서 1MiB `send`가 `TooLarge`로 실패하는 것을 봤다. `net::Channel::Large`, `MAX_LARGE_LEN`(`net.rs`, TCP `MAX_FRAME_LEN`이 이 값을 쓴다). Data 쪽(`packet.rs`, `ack.rs`의 `MsgKey`, `channel.rs`, `udp.rs` 테스트)은 `MsgChannel`로 바꿨다. `PeerSender::send`는 채널별 상한을 쓴다(Large 1MiB, 나머지 1174). ADR 0002를 고쳤다. `udp/large.rs`에 `LargeLink`(`ChunkSender`, `ChunkReceiver`)를 계획의 모양대로 두었다. `DataLink`는 `peer.rs`에 남겼다. RTO는 `Peer::poll`이 `data.send_ack.rto()`로 넘기므로 접근자를 따로 두지 않았다. 계획에 더한 것: (1) 받는 쪽은 chunk를 끝낸 뒤에도 `received`를 비우지 않는다. 다음 chunk의 첫 슬라이스가 올 때까지 이 값이 "바로 앞 chunk는 모두 받음" SLICE_ACK이 된다. 다음 chunk가 시작됐으면 보내는 쪽은 앞 chunk를 이미 끝낸 것이라 답하지 않는다. (2) 같은 chunk인데 `num_slices`가 첫 슬라이스와 다르면 버린다. 버퍼 밖에 쓰지 않기 위해서다. (3) 마지막 슬라이스가 오면 `buf`를 그 길이로 줄인다. 그래서 끝 길이를 따로 들지 않는다. `serve`·`connect`: Slice는 token을 확인하고 `touch`한 뒤 SLICE_ACK으로 바로 답한다. SliceAck 뒤에는 `poll`해서 다음 chunk를 내보낸다. 손실 프록시와 연결 준비는 `examples/common/mod.rs`로 빼서 `loss_check`와 `large_check`가 같이 쓴다. 처음 돌렸을 때 L2b에서 더한 전체 길이 검사가 1MiB의 마지막이 아닌 슬라이스를 모두 `large message too long`으로 버렸다(887 × 1181 + 1181 > 1MiB). 검사를 마지막 슬라이스에만 걸도록 고쳤고, 경계 테스트에 "1MiB의 마지막이 아닌 슬라이스 통과"를 더했다. `large_check`(손실 프록시: drop 0.3, dup 0.15, 10–80ms): 1MiB+1B는 `TooLarge`. 0B, 1181B, 1182B, 1MiB ×4가 7/7 보낸 순서로, 바이트 그대로 왔다. 1MiB 도착 시각은 0.99s, 2.19s, 2.91s, 3.78s(하나에 0.7–1.2초), 전체 4.3초. 테스트 86개 통과, 새 clippy 경고 없음. 손실 아래 `loss_check`: Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 701/1000(전체 809), 5.16초 |
+| L2c | 완료 | `0726139`, `8c4677a`(주석) | 먼저 `large_check`에서 1MiB `send`가 `TooLarge`로 실패하는 것을 봤다. `net::Channel::Large`, `MAX_LARGE_LEN`(`net.rs`, TCP `MAX_FRAME_LEN`이 이 값을 쓴다). Data 쪽(`packet.rs`, `ack.rs`의 `MsgKey`, `channel.rs`, `udp.rs` 테스트)은 `MsgChannel`로 바꿨다. `PeerSender::send`는 채널별 상한을 쓴다(Large 1MiB, 나머지 1174). ADR 0002를 고쳤다. `udp/large.rs`에 `LargeLink`(`ChunkSender`, `ChunkReceiver`)를 계획의 모양대로 두었다. `DataLink`는 `peer.rs`에 남겼다. RTO는 `Peer::poll`이 `data.send_ack.rto()`로 넘기므로 접근자를 따로 두지 않았다. 계획에 더한 것: (1) 받는 쪽은 chunk를 끝낸 뒤에도 `received`를 비우지 않는다. 다음 chunk의 첫 슬라이스가 올 때까지 이 값이 "바로 앞 chunk는 모두 받음" SLICE_ACK이 된다. 다음 chunk가 시작됐으면 보내는 쪽은 앞 chunk를 이미 끝낸 것이라 답하지 않는다. (2) 같은 chunk인데 `num_slices`가 첫 슬라이스와 다르면 버린다. 버퍼 밖에 쓰지 않기 위해서다. (3) 마지막 슬라이스가 오면 `buf`를 그 길이로 줄인다. 그래서 끝 길이를 따로 들지 않는다. `serve`·`connect`: Slice는 token을 확인하고 `touch`한 뒤 SLICE_ACK으로 바로 답한다. SliceAck 뒤에는 `poll`해서 다음 chunk를 내보낸다. 손실 프록시와 연결 준비는 `examples/common/mod.rs`로 빼서 `loss_check`와 `large_check`가 같이 쓴다. 처음 돌렸을 때 L2b에서 더한 전체 길이 검사가 1MiB의 마지막이 아닌 슬라이스를 모두 `large message too long`으로 버렸다(887 × 1181 + 1181 > 1MiB). 검사를 마지막 슬라이스에만 걸도록 고쳤고, 경계 테스트에 "1MiB의 마지막이 아닌 슬라이스 통과"를 더했다. `large_check`(손실 프록시: drop 0.3, dup 0.15, 10–80ms): 1MiB+1B는 `TooLarge`. 0B, 1181B, 1182B, 1MiB ×4가 7/7 보낸 순서로, 바이트 그대로 왔다. 1MiB 도착 시각은 0.99s, 2.19s, 2.91s, 3.78s(하나에 0.7–1.2초), 전체 4.3초. 테스트 86개 통과, 새 clippy 경고 없음. 손실 아래 `loss_check`: Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 701/1000(전체 809), 5.16초 |
+| L2d | 대기 | | |
 | L3 | 대기 | | |
 | L4 | 대기 | | |
