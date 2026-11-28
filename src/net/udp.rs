@@ -128,6 +128,8 @@ pub async fn serve<F: Future>(
                     }
                     // 서버가 보내는 패킷이 서버에 왔다.
                     Packet::Control(Control::Challenge { .. } | Control::Accept { .. }) => {}
+                    // Large 채널이 생기기 전이라 받을 곳이 없다.
+                    Packet::Slice { .. } | Packet::SliceAck { .. } => {}
                     Packet::Data(header) => {
                         // 같은 주소의 이전 연결이 보낸 패킷은 버린다. last_seen도 갱신하지 않는다.
                         let Some(peer) = table.touch(addr, header.token, now) else {
@@ -294,6 +296,8 @@ pub async fn connect<F: Future>(
                     Packet::Control(Control::Disconnect { token: t }) if t == token => break DisconnectReason::Remote,
                     // 핸드셰이크 뒤 늦게 온 challenge와 accept, 다른 연결의 disconnect
                     Packet::Control(..) => {}
+                    // Large 채널이 생기기 전이라 받을 곳이 없다.
+                    Packet::Slice { .. } | Packet::SliceAck { .. } => {}
                     // 서버가 끊고 새로 시작했으면 그 패킷은 이 연결의 것이 아니다.
                     Packet::Data(header) if header.token != token => {}
                     Packet::Data(header) => {

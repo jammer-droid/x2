@@ -8,13 +8,15 @@ use crate::net::Channel;
  * 모든 datagram: [crc32: u32][type: u8][본문]
  *   crc32는 PROTOCOL_ID, type, 본문을 모두 이용해 만든다.
  *
- * data      [type=0: u8][token: u64][seq: u16][ack: u16][ack_bits: u32]  // 17 bytes
- *           [channel: u8][len: u16][채널 바이트]   // 3 bytes + len, 반복. len은 채널 바이트 전체를 센다
+ * data      [type=0: u8][token: u64][seq: u16][ack: u16][ack_bits: u32]   // 17 bytes
+ *           [channel: u8][len: u16][채널 바이트]                             // 3 bytes + len, 반복. len은 채널 바이트 전체를 센다
  *             Ordered, Unordered: [msg_id: u16][payload]
  *             Unreliable:         [payload]
- * control   [type=1 request][client_salt: u64]                      // 9 bytes
+ * control   [type=1 request][client_salt: u64]                                   // 9 bytes
  *           [type=2 challenge | 3 response][client_salt: u64][server_salt: u64]  // 17 bytes
- *           [type=4 accept | 5 disconnect][token: u64]             // 9 bytes
+ *           [type=4 accept | 5 disconnect][token: u64]                           // 9 bytes
+ * slice     [type=6][token: u64][chunk_id: u16][slice_id: u16][num_slices: u16][slice]  // 15 bytes + SLICE_LEN 이하
+ * slice_ack [type=7][token: u64][chunk_id: u16][received: num_slices 비트]               // 11 bytes + 비트필드
  */
 
 /// 이 프로토콜(과 버전)의 이름표. 패킷에 싣지 않고 crc32 계산에만 넣는다.
@@ -28,6 +30,8 @@ const CHALLENGE: u8 = 2;
 const RESPONSE: u8 = 3;
 const ACCEPT: u8 = 4;
 const DISCONNECT: u8 = 5;
+const SLICE: u8 = 6;
+const SLICE_ACK: u8 = 7;
 
 pub const PACKET_HEADER_LEN: usize = 17; // crc32 뒤의 데이터 헤더
 pub const MSG_HEADER_LEN: usize = 3; // channel: u8 + len: u16. 채널 바이트는 세지 않는다
@@ -35,6 +39,14 @@ const MSG_ID_LEN: usize = 2;
 pub const MAX_BATCH_BYTES: usize = MAX_PACKET_SIZE - CRC_LEN - PACKET_HEADER_LEN;
 /// 패킷 하나에 들어가는 메시지 수의 상한. 빈 Unreliable 메시지(헤더 3B)만 채웠을 때다.
 pub const MAX_MSGS_PER_PACKET: usize = MAX_BATCH_BYTES / MSG_HEADER_LEN;
+
+const SLICE_HEADER_LEN: usize = 15; // crc32 뒤의 slice 헤더
+const SLICE_ACK_HEADER_LEN: usize = 11; // crc32 뒤의 slice_ack 헤더
+/// 마지막이 아닌 슬라이스는 정확히 이 길이이고, 마지막 슬라이스는 이 길이 이하다.
+pub const SLICE_LEN: usize = MAX_PACKET_SIZE - CRC_LEN - SLICE_HEADER_LEN;
+/// Large 메시지의 최대 크기. TCP의 MAX_FRAME_LEN과 같다.
+pub const MAX_LARGE_LEN: usize = 1024 * 1024;
+pub const MAX_SLICES: usize = MAX_LARGE_LEN.div_ceil(SLICE_LEN);
 
 /*
  * 미수신 상태 규약
@@ -113,6 +125,39 @@ impl Control {
 pub enum Packet {
     Data(PacketHeader), // 메시지는 decode에 넘긴 msgs에 채워진다
     Control(Control),
+    Slice(Slice),
+    SliceAck {
+        token: u64,
+        chunk_id: u16,
+        received: SliceBits,
+    },
+}
+
+/// Large 메시지 하나(chunk)를 SLICE_LEN씩 나눈 조각. data는 datagram 안을 가리킨다.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Slice {
+    pub token: u64,
+    pub chunk_id: u16,
+    pub slice_id: u16,
+    pub num_slices: u16,
+    pub data: Bytes,
+}
+
+/// SLICE_ACK에 실린, chunk의 슬라이스마다 받았는지를 담은 비트필드. datagram 안을 가리킨다.
+/// 슬라이스 i는 바이트 i / 8의 비트 i % 8(LSB부터)이다. 비트 순서는 이 타입과 encode_slice_ack만 안다.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SliceBits(Bytes);
+
+impl SliceBits {
+    /// 길이가 num_slices개 비트를 담는 바이트 수와 맞는지 본다. 코덱은 지금 chunk의 num_slices를 모른다.
+    pub fn fits(&self, num_slices: usize) -> bool {
+        self.0.len() == num_slices.div_ceil(8)
+    }
+
+    /// i < num_slices여야 한다. fits로 먼저 본다.
+    pub fn get(&self, i: usize) -> bool {
+        self.0[i / 8] >> (i % 8) & 1 == 1
+    }
 }
 
 impl Packet {
@@ -172,10 +217,98 @@ impl Packet {
                     token: buf.get_u64(),
                 }
             }
+            SLICE => return decode_slice(buf),
+            SLICE_ACK => {
+                if buf.len() < SLICE_ACK_HEADER_LEN - 1 {
+                    return Err(Error::Malformed("packet too short"));
+                }
+                return Ok(Packet::SliceAck {
+                    token: buf.get_u64(),
+                    chunk_id: buf.get_u16(),
+                    received: SliceBits(buf),
+                });
+            }
             _ => return Err(Error::Malformed("unknown packet type")),
         };
         Ok(Packet::Control(control))
     }
+
+    /// dst 뒤에 SLICE 패킷 하나를 쓴다. 부르는 쪽이 여러 슬라이스를 이어 쓰고 패킷마다 split한다.
+    pub fn encode_slice(
+        token: u64,
+        chunk_id: u16,
+        slice_id: u16,
+        num_slices: u16,
+        data: &[u8],
+        dst: &mut BytesMut,
+    ) {
+        let start = dst.len();
+        dst.reserve(CRC_LEN + SLICE_HEADER_LEN + data.len());
+        dst.put_u32(0); // crc32 자리
+        dst.put_u8(SLICE);
+        dst.put_u64(token);
+        dst.put_u16(chunk_id);
+        dst.put_u16(slice_id);
+        dst.put_u16(num_slices);
+        dst.extend_from_slice(data);
+        write_crc(&mut dst[start..]);
+    }
+
+    /// dst 뒤에 SLICE_ACK 패킷 하나를 쓴다. received[i]는 슬라이스 i를 받았는지다.
+    pub fn encode_slice_ack(token: u64, chunk_id: u16, received: &[bool], dst: &mut BytesMut) {
+        let start = dst.len();
+        dst.reserve(CRC_LEN + SLICE_ACK_HEADER_LEN + received.len().div_ceil(8));
+        dst.put_u32(0); // crc32 자리
+        dst.put_u8(SLICE_ACK);
+        dst.put_u64(token);
+        dst.put_u16(chunk_id);
+        for bits in received.chunks(8) {
+            let byte = bits
+                .iter()
+                .enumerate()
+                .fold(0u8, |byte, (i, &bit)| byte | (bit as u8) << i);
+            dst.put_u8(byte);
+        }
+        write_crc(&mut dst[start..]);
+    }
+}
+
+/// 받는 쪽은 num_slices로 버퍼를 잡고 slice_id로 쓸 위치를 정한다.
+/// 상대가 보낸 값으로 큰 메모리를 잡거나 버퍼 밖에 쓰지 않도록 여기서 막는다.
+fn decode_slice(mut buf: Bytes) -> Result<Packet> {
+    if buf.len() < SLICE_HEADER_LEN - 1 {
+        return Err(Error::Malformed("packet too short"));
+    }
+    let token = buf.get_u64();
+    let chunk_id = buf.get_u16();
+    let slice_id = buf.get_u16();
+    let num_slices = buf.get_u16();
+    if num_slices == 0 || num_slices as usize > MAX_SLICES {
+        return Err(Error::Malformed("bad num_slices"));
+    }
+    if slice_id >= num_slices {
+        return Err(Error::Malformed("slice_id out of range"));
+    }
+    // 마지막 슬라이스만 짧을 수 있다. 그래야 slice_id * SLICE_LEN이 메시지 안의 위치가 된다.
+    let len_ok = if slice_id == num_slices - 1 {
+        buf.len() <= SLICE_LEN  // 마지막 슬라이스
+    } else {
+        buf.len() == SLICE_LEN
+    };
+    if !len_ok {
+        return Err(Error::Malformed("bad slice length"));
+    }
+    // num_slices가 MAX_SLICES여도 마지막 슬라이스를 꽉 채우면 MAX_LARGE_LEN을 넘는다.
+    if (num_slices as usize - 1) * SLICE_LEN + buf.len() > MAX_LARGE_LEN {
+        return Err(Error::Malformed("large message too long"));
+    }
+    Ok(Packet::Slice(Slice {
+        token,
+        chunk_id,
+        slice_id,
+        num_slices,
+        data: buf,
+    }))
 }
 
 fn crc(body: &[u8]) -> u32 {
@@ -594,5 +727,125 @@ mod tests {
         let unknown: &[u8] = &[0x03, 0x00, 0x00];
         let err = decode_msgs(Bytes::copy_from_slice(unknown)).unwrap_err();
         assert!(matches!(err, Error::Malformed(_)));
+    }
+
+    #[test]
+    fn slice_and_slice_ack_round_trip() {
+        // 필드마다 다른 바이트를 두어 순서가 바뀌면 드러나게 한다.
+        // slice_id = num_slices - 1이라 짧은 마지막 슬라이스다.
+        let slice = with_crc(&[
+            SLICE, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x01, 0x02, 0x03, 0x04, 0x03,
+            0x05, 0xAA, 0xBB,
+        ]);
+        assert_eq!(
+            decode(&slice).unwrap(),
+            Packet::Slice(Slice {
+                token: 0x1112_1314_1516_1718,
+                chunk_id: 0x0102,
+                slice_id: 0x0304,
+                num_slices: 0x0305,
+                data: Bytes::from_static(&[0xAA, 0xBB]),
+            })
+        );
+
+        // 슬라이스 0, 2, 9를 받았다. 바이트 안에서 LSB가 앞 슬라이스다.
+        let received = [
+            true, false, true, false, false, false, false, false, false, true,
+        ];
+        let slice_ack = with_crc(&[
+            SLICE_ACK, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x01, 0x02, 0x05, 0x02,
+        ]);
+        let Packet::SliceAck {
+            token,
+            chunk_id,
+            received: bits,
+        } = decode(&slice_ack).unwrap()
+        else {
+            panic!("expected slice_ack");
+        };
+        assert_eq!((token, chunk_id), (0x1112_1314_1516_1718, 0x0102));
+        assert!(bits.fits(received.len()));
+        assert!(!bits.fits(received.len() + 7));
+        for (i, &bit) in received.iter().enumerate() {
+            assert_eq!(bits.get(i), bit, "slice {i}");
+        }
+
+        // 같은 dst에 이어 쓴다. crc32는 각 패킷의 바이트로만 만든다.
+        let mut buf = BytesMut::new();
+        Packet::encode_slice(
+            0x1112_1314_1516_1718,
+            0x0102,
+            0x0304,
+            0x0305,
+            &[0xAA, 0xBB],
+            &mut buf,
+        );
+        assert_eq!(&buf.split()[..], &slice[..]);
+        Packet::encode_slice(
+            0x1112_1314_1516_1718,
+            0x0102,
+            0x0304,
+            0x0305,
+            &[0xAA, 0xBB],
+            &mut buf,
+        );
+        Packet::encode_slice_ack(0x1112_1314_1516_1718, 0x0102, &received, &mut buf);
+        assert_eq!(&buf[..], &[&slice[..], &slice_ack[..]].concat()[..]);
+    }
+
+    fn slice_packet(slice_id: u16, num_slices: u16, len: usize) -> Vec<u8> {
+        let mut buf = BytesMut::new();
+        Packet::encode_slice(7, 1, slice_id, num_slices, &vec![0xAB; len], &mut buf);
+        buf.to_vec()
+    }
+
+    #[test]
+    fn slice_decode_bounds() {
+        let max = MAX_SLICES as u16;
+        let last_len_at_max = MAX_LARGE_LEN - (MAX_SLICES - 1) * SLICE_LEN;
+        assert_eq!((SLICE_LEN, MAX_SLICES, last_len_at_max), (1181, 888, 1029));
+
+        for (slice_id, num_slices, len) in [
+            (0, 1, 0),                       // 0B 메시지
+            (0, 1, SLICE_LEN),               // 꽉 찬 슬라이스 하나
+            (0, 2, SLICE_LEN),               // 마지막이 아닌 슬라이스
+            (max - 1, max, last_len_at_max), // 1MiB의 마지막 슬라이스
+        ] {
+            let pkt = slice_packet(slice_id, num_slices, len);
+            assert_eq!(pkt.len(), CRC_LEN + SLICE_HEADER_LEN + len);
+            assert!(matches!(decode(&pkt), Ok(Packet::Slice(s)) if s.data.len() == len));
+        }
+        assert_eq!(slice_packet(0, 1, SLICE_LEN).len(), MAX_PACKET_SIZE);
+
+        for (slice_id, num_slices, len, reason) in [
+            (0, 0, 0, "bad num_slices"),
+            (0, max + 1, SLICE_LEN, "bad num_slices"),
+            (1, 1, 0, "slice_id out of range"),
+            (0, 2, SLICE_LEN - 1, "bad slice length"),
+            (0, 2, SLICE_LEN + 1, "bad slice length"),
+            (0, 1, SLICE_LEN + 1, "bad slice length"),
+            (max - 1, max, last_len_at_max + 1, "large message too long"),
+        ] {
+            let err = decode(&slice_packet(slice_id, num_slices, len)).unwrap_err();
+            assert!(
+                matches!(err, Error::Malformed(r) if r == reason),
+                "{slice_id} {num_slices} {len}: {err:?}"
+            );
+        }
+
+        // 고정 헤더가 1B 모자라면 필드를 읽기 전에 버린다.
+        let slice = slice_packet(0, 1, 0);
+        let slice_ack = {
+            let mut buf = BytesMut::new();
+            Packet::encode_slice_ack(7, 1, &[], &mut buf);
+            buf.to_vec()
+        };
+        for pkt in [slice, slice_ack] {
+            let short = with_crc(&pkt[CRC_LEN..pkt.len() - 1]);
+            assert!(matches!(
+                decode(&short),
+                Err(Error::Malformed("packet too short"))
+            ));
+        }
     }
 }
