@@ -185,7 +185,7 @@ C5 손실 아래 확인
 
 ## 이 뒤
 
-- 폴리싱: 요청 패딩, challenge 만료, disconnect 반복 전송, 슬롯 상한, 암호화(Connect Token, AEAD). 암호화가 들어오면 crc32와 token은 MAC으로 대체된다.
+- 폴리싱: 요청 패딩, challenge 만료, disconnect 반복 전송, 슬롯 상한, 암호화(Connect Token, AEAD). 계획을 닫으며 [백로그](../backlog.md)로 옮겼다.
 - 채널 구조 개편: 이 계획이 끝나면 시작한다. 방향은 [백로그](../backlog.md)에 있고, 시작할 때 계획 문서를 따로 만든다.
 
 ## 진행 기록
