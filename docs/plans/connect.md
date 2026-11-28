@@ -150,12 +150,11 @@ C3 데이터 패킷에 token
 C4 CRC32와 `protocol_id`
 
 - 모든 datagram의 맨 앞에 `crc32: u32`가 붙는다. `MAX_MESSAGE_LEN`이 1178에서 1174가 된다.
-- CRC32는 `util.rs`에 직접 쓴다(IEEE, 다항식 `0xEDB88320`). 크레이트는 속도가 문제가 될 때 본다.
+- CRC32는 `crc32fast`(IEEE)를 쓴다. 원리는 이 단계의 목표가 아니고, 직접 쓰면 표준 검사값 테스트만 늘어난다.
 - 작은 단계
-  1. `util.rs`에 `crc32`를 쓰고 표준 검사값으로 확인한다. `b"123456789"`의 CRC32는 `0xCBF43926`이다.
-  2. 실패를 본다. `packet.rs`에 테스트를 쓴다: 인코딩한 패킷의 비트 하나를 뒤집으면 `Malformed`, 다른 `protocol_id`로 만든 패킷도 `Malformed`. 지금은 둘 다 다른 패킷으로 읽히거나 통과한다.
-  3. 코덱. 인코딩이 crc32를 붙이고, `Packet::decode`가 다른 것을 읽기 전에 crc32부터 본다.
-  4. 바이트를 직접 쓴 테스트를 맞춘다. 형식이 틀린 패킷을 보는 테스트는 crc32가 맞아야 그 검사까지 간다.
+  1. 실패를 본다. `packet.rs`에 테스트를 쓴다: 인코딩한 패킷의 payload 비트 하나를 뒤집으면 `Malformed`. 지금은 다른 payload로 읽혀 통과한다.
+  2. 코덱. 인코딩이 crc32를 붙이고, `Packet::decode`가 다른 것을 읽기 전에 crc32부터 본다. crc32는 `protocol_id`를 먼저 넣고 패킷을 이어 넣어 계산하며, `protocol_id`는 싣지 않는다. 다른 `protocol_id`로 만든 패킷이 `Malformed`인 테스트를 여기서 쓴다.
+  3. 바이트를 직접 쓴 테스트를 맞춘다. 형식이 틀린 패킷을 보는 테스트는 crc32가 맞아야 그 검사까지 간다.
 - 확인: `cargo test` 통과.
 
 C5 손실 아래 확인

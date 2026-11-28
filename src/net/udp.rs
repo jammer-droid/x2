@@ -646,20 +646,20 @@ mod tests {
 
         let client = client_socket(server_addr).await;
 
-        // 알 수 없는 type, 메시지 len(9)이 남은 본문(1B)보다 긴 패킷, 연결 없이 보낸 데이터
+        // 다른 프로그램의 datagram, 연결 없이 보낸 데이터
         client.send(b"hello").await.unwrap();
-        client
-            .send(&[
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 9, b'x',
-            ])
-            .await
-            .unwrap();
         client.send(&data(0, 0, b"early")).await.unwrap();
 
         // 버린 datagram은 이벤트를 내지 않으므로 첫 이벤트가 핸드셰이크의 Connected다.
         let token = handshake(&client, 1).await;
         expect_connected(&mut events_rx).await;
-        client.send(&data(token, 1, b"ok")).await.unwrap();
+
+        // 연결의 token이 맞아도 전송 중 손상된 패킷은 버린다.
+        let mut corrupted = data(token, 1, b"bad");
+        let last = corrupted.len() - 1;
+        corrupted[last] ^= 0b1;
+        client.send(&corrupted).await.unwrap();
+        client.send(&data(token, 2, b"ok")).await.unwrap();
         assert!(matches!(
             recv_event(&mut events_rx).await.unwrap(),
             Event::Message { payload, .. } if payload == "ok"

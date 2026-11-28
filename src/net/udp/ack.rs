@@ -247,7 +247,7 @@ mod tests {
     use super::*;
     use crate::net::Channel::Ordered;
     use crate::net::udp::MAX_PACKET_SIZE;
-    use crate::net::udp::packet::{PACKET_HEADER_LEN, Packet};
+    use crate::net::udp::packet::{CRC_LEN, PACKET_HEADER_LEN, Packet};
 
     fn msg(channel: Channel, msg_id: u16, payload: Bytes) -> Msg {
         Msg {
@@ -514,10 +514,10 @@ mod tests {
         let mut sender = send_ack();
         let t0 = Instant::now();
 
-        // 591B + 592B = 1183B == MAX_BATCH_BYTES -> 두 개가 패킷 1개(1200B)에 딱 맞게 배칭,
+        // 589B + 590B = 1179B == MAX_BATCH_BYTES -> 두 개가 패킷 1개(1200B)에 딱 맞게 배칭,
         // 세 번째 메시지는 예산을 넘겨 두 번째 패킷으로 분할된다.
-        let p0 = Bytes::from(vec![1u8; 586]);
-        let p1 = Bytes::from(vec![2u8; 587]);
+        let p0 = Bytes::from(vec![1u8; 584]);
+        let p1 = Bytes::from(vec![2u8; 585]);
         let p2 = Bytes::from_static(b"overflow");
 
         let msgs = vec![
@@ -549,12 +549,12 @@ mod tests {
     fn send_ack_n_to_m_delayed_ack_and_forget_cleanup() {
         // 공통 상황 구성:
         // - seq 0: [msg 0(10B)] (t0)
-        // - seq 1: [msg 1(586B), msg 2(587B)] (t0 + 100ms, 1183B 풀 배칭)
+        // - seq 1: [msg 1(584B), msg 2(585B)] (t0 + 100ms, 1179B 풀 배칭)
         // - t0 + 300ms에 채널이 [0, 1, 2]를 다시 내놓으면
         //   seq 2: [msg 0, msg 1], seq 3: [msg 2]로 갈라진다.
         let m0 = || msg(Ordered, 0, Bytes::from(vec![0u8; 10]));
-        let m1 = || msg(Ordered, 1, Bytes::from(vec![1u8; 586]));
-        let m2 = || msg(Ordered, 2, Bytes::from(vec![2u8; 587]));
+        let m1 = || msg(Ordered, 1, Bytes::from(vec![1u8; 584]));
+        let m2 = || msg(Ordered, 2, Bytes::from(vec![2u8; 585]));
         let setup = |t0: Instant| {
             let mut sender = send_ack();
             let p0 = sender.send(vec![m0()], t0, 0, 0, 0);
@@ -661,7 +661,7 @@ mod tests {
 
         // build_ack_only는 seq를 소비하지만 sent_packets에는 등록하지 않는다.
         let ack_pkt = sender.build_ack_only(7, 99, 0xDEAD_BEEF);
-        assert_eq!(ack_pkt.len(), PACKET_HEADER_LEN);
+        assert_eq!(ack_pkt.len(), CRC_LEN + PACKET_HEADER_LEN);
         let (ack_hdr, ack_msgs) = decode_packet(&ack_pkt);
         assert_eq!(ack_hdr, PacketHeader::new(7, 0, 99, 0xDEAD_BEEF));
         assert!(ack_msgs.is_empty());

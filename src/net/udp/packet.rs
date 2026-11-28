@@ -5,12 +5,20 @@ use crate::error::{Error, Result};
 use crate::net::Channel;
 
 /*
+ * 모든 datagram: [crc32: u32][type: u8][본문]
+ *   crc32는 PROTOCOL_ID(싣지 않는다)와 type부터 끝까지로 계산한다.
+ *
  * 데이터: [type=0: u8][token: u64][seq: u16][ack: u16][ack_bits: u32]  // 17 bytes
  *         [channel: u8][msg_id: u16][len: u16][payload]   // 5 bytes + @, 반복
  * 제어:   [type=1 request][client_salt: u64]                      // 9 bytes
  *         [type=2 challenge | 3 response][client_salt: u64][server_salt: u64]  // 17 bytes
  *         [type=4 accept | 5 disconnect][token: u64]             // 9 bytes
  */
+
+/// 이 프로토콜(과 버전)의 이름표. 패킷에 싣지 않고 crc32 계산에만 넣는다.
+/// 값이 다른 쪽이 보낸 패킷은 crc32가 맞지 않아 type을 읽기 전에 버려진다.
+const PROTOCOL_ID: u64 = 0x7832_0000_0000_0001;
+pub const CRC_LEN: usize = 4;
 
 const DATA: u8 = 0;
 const REQUEST: u8 = 1;
@@ -19,9 +27,9 @@ const RESPONSE: u8 = 3;
 const ACCEPT: u8 = 4;
 const DISCONNECT: u8 = 5;
 
-pub const PACKET_HEADER_LEN: usize = 17;
+pub const PACKET_HEADER_LEN: usize = 17; // crc32 뒤의 데이터 헤더
 pub const MSG_HEADER_LEN: usize = 5; // channel: u8 + msg_id: u16 + len: u16
-pub const MAX_BATCH_BYTES: usize = MAX_PACKET_SIZE - PACKET_HEADER_LEN;
+pub const MAX_BATCH_BYTES: usize = MAX_PACKET_SIZE - CRC_LEN - PACKET_HEADER_LEN;
 
 /*
  * 미수신 상태 규약
@@ -59,7 +67,8 @@ pub enum Control {
 
 impl Control {
     pub fn encode(self) -> Bytes {
-        let mut buf = BytesMut::with_capacity(1 + 16); // type + 가장 긴 본문(salt 둘)
+        let mut buf = BytesMut::with_capacity(CRC_LEN + 1 + 16); // crc32 + type + 가장 긴 본문(salt 둘)
+        buf.put_u32(0); // crc32 자리
         match self {
             Control::Request { client_salt } => {
                 buf.put_u8(REQUEST);
@@ -90,6 +99,7 @@ impl Control {
                 buf.put_u64(token);
             }
         }
+        write_crc(&mut buf);
         buf.freeze()
     }
 }
@@ -101,7 +111,8 @@ pub enum Packet {
 }
 
 impl Packet {
-    pub fn decode(mut buf: &[u8]) -> Result<Packet> {
+    pub fn decode(datagram: &[u8]) -> Result<Packet> {
+        let mut buf = check_crc(datagram)?;
         if buf.is_empty() {
             return Err(Error::Malformed("empty packet"));
         }
@@ -157,6 +168,31 @@ impl Packet {
     }
 }
 
+fn crc(body: &[u8]) -> u32 {
+    let mut hasher = crc32fast::Hasher::new();
+    hasher.update(&PROTOCOL_ID.to_be_bytes());
+    hasher.update(body);
+    hasher.finalize()
+}
+
+/// 맨 앞 CRC_LEN 바이트를 비워 두고 쓴 패킷에 crc32를 채운다.
+fn write_crc(packet: &mut [u8]) {
+    let crc = crc(&packet[CRC_LEN..]);
+    packet[..CRC_LEN].copy_from_slice(&crc.to_be_bytes());
+}
+
+/// crc32가 맞으면 그 뒤의 본문을 돌려준다. 우리 패킷인지 다른 무엇보다 먼저 본다.
+fn check_crc(datagram: &[u8]) -> Result<&[u8]> {
+    if datagram.len() < CRC_LEN {
+        return Err(Error::Malformed("packet too short"));
+    }
+    let (mut head, body) = datagram.split_at(CRC_LEN);
+    if head.get_u32() != crc(body) {
+        return Err(Error::Malformed("bad crc"));
+    }
+    Ok(body)
+}
+
 /// 제어 패킷은 type 뒤의 본문 길이가 종류마다 정해져 있다. get_u64는 모자라면 panic하므로 먼저 본다.
 fn control_len(body: &[u8], len: usize) -> Result<()> {
     if body.len() != len {
@@ -193,7 +229,7 @@ pub struct Msg {
 
 impl Msg {
     pub fn encode_packet(header: &PacketHeader, msgs: &[Msg], dst: &mut BytesMut) -> Result<()> {
-        let mut total_len: usize = PACKET_HEADER_LEN;
+        let mut total_len: usize = CRC_LEN + PACKET_HEADER_LEN;
 
         total_len += msgs
             .iter()
@@ -207,6 +243,8 @@ impl Msg {
         dst.reserve(total_len);
 
         // assemble packet header
+        let start = dst.len();
+        dst.put_u32(0); // crc32 자리
         dst.put_u8(DATA);
         dst.put_u64(header.token);
         dst.put_u16(header.seq);
@@ -221,6 +259,7 @@ impl Msg {
             dst.extend_from_slice(&msg.payload);
         }
 
+        write_crc(&mut dst[start..]);
         Ok(())
     }
 
@@ -275,10 +314,23 @@ mod tests {
         }
     }
 
+    /// 본문 앞에 맞는 crc32를 붙인다. 형식 검사를 보는 테스트는 crc32가 맞아야 그 검사까지 간다.
+    fn with_crc(body: &[u8]) -> Vec<u8> {
+        let mut packet = vec![0; CRC_LEN];
+        packet.extend_from_slice(body);
+        write_crc(&mut packet);
+        packet
+    }
+
     #[test]
     fn data_packet_decode_rejects_short_header() {
-        for short in [&[][..], &[DATA][..], &[0u8; PACKET_HEADER_LEN - 1][..]] {
-            let err = Packet::decode(short).unwrap_err();
+        for short in [
+            vec![0u8; CRC_LEN - 1],
+            with_crc(&[]),
+            with_crc(&[DATA]),
+            with_crc(&[0u8; PACKET_HEADER_LEN - 1]),
+        ] {
+            let err = Packet::decode(&short).unwrap_err();
             assert!(matches!(err, Error::Malformed(_)));
         }
     }
@@ -311,23 +363,56 @@ mod tests {
             (Control::Disconnect { token: 0x0303 }, 9),
         ] {
             let buf = control.encode();
-            assert_eq!(buf.len(), len);
+            assert_eq!(buf.len(), CRC_LEN + len);
             assert_eq!(Packet::decode(&buf).unwrap(), Packet::Control(control));
 
-            let short = &buf[..len - 1];
-            let mut long = buf.to_vec();
-            long.push(0);
-            for bad in [short, &long[..]] {
-                assert!(matches!(Packet::decode(bad), Err(Error::Malformed(_))));
+            let body = &buf[CRC_LEN..];
+            let short = with_crc(&body[..len - 1]);
+            let long = with_crc(&[body, &[0]].concat());
+            for bad in [short, long] {
+                assert!(matches!(Packet::decode(&bad), Err(Error::Malformed(_))));
             }
         }
     }
 
     #[test]
     fn packet_decode_rejects_unknown_type() {
-        // 텍스트 datagram은 첫 바이트가 알 수 없는 type이 된다.
-        let err = Packet::decode(b"raw text").unwrap_err();
+        // crc32가 맞아도 type을 모르면 버린다.
+        let err = Packet::decode(&with_crc(b"raw text")).unwrap_err();
         assert!(matches!(err, Error::Malformed(_)));
+    }
+
+    #[test]
+    fn packet_decode_rejects_flipped_bit() {
+        let mut buf = BytesMut::new();
+        let msgs = [msg(Ordered, 0, Bytes::from_static(b"hello"))];
+        Msg::encode_packet(&PacketHeader::new(7, 0, 0, 0), &msgs, &mut buf).unwrap();
+
+        // 전송 중 payload의 비트 하나가 바뀌었다.
+        let last = buf.len() - 1;
+        buf[last] ^= 0b1;
+        assert!(matches!(Packet::decode(&buf), Err(Error::Malformed(_))));
+    }
+
+    #[test]
+    fn packet_decode_accepts_only_own_protocol_id() {
+        let mut buf = BytesMut::new();
+        Msg::encode_packet(&PacketHeader::new(7, 0, 0, 0), &[], &mut buf).unwrap();
+        let body = &buf[CRC_LEN..];
+
+        // protocol_id를 앞에 넣고 계산한 crc32를 붙여, 그 id를 쓰는 쪽이 보낸 패킷을 만든다.
+        let sent_by = |protocol_id: u64| {
+            let mut hasher = crc32fast::Hasher::new();
+            hasher.update(&protocol_id.to_be_bytes());
+            hasher.update(body);
+            [&hasher.finalize().to_be_bytes()[..], body].concat()
+        };
+        assert!(Packet::decode(&sent_by(PROTOCOL_ID)).is_ok());
+        // 형식은 같지만 protocol_id가 다른 쪽(다른 프로그램, 이전 버전)이 보낸 패킷
+        assert!(matches!(
+            Packet::decode(&sent_by(PROTOCOL_ID + 1)),
+            Err(Error::Malformed(_))
+        ));
     }
 
     #[test]
@@ -336,7 +421,7 @@ mod tests {
         let mut buf = BytesMut::new();
 
         Msg::encode_packet(&header, &[], &mut buf).unwrap();
-        assert_eq!(buf.len(), PACKET_HEADER_LEN);
+        assert_eq!(buf.len(), CRC_LEN + PACKET_HEADER_LEN);
         assert_eq!(decode_packet(&buf), (header, vec![]));
     }
 
@@ -364,7 +449,7 @@ mod tests {
             // msg 3: Unreliable, id=0, len=6, "world!"
             0x02, 0x00, 0x00, 0x00, 0x06, b'w', b'o', b'r', b'l', b'd', b'!',
         ];
-        assert_eq!(&buf[..], expected_wire);
+        assert_eq!(&buf[CRC_LEN..], expected_wire); // crc32 뒤의 바이트
 
         assert_eq!(decode_packet(&buf), (header, msgs));
     }
@@ -394,10 +479,10 @@ mod tests {
         assert!(matches!(err, Error::TooLarge));
         assert!(untouched.is_empty());
 
-        // 다중 메시지 합산이 정확히 MAX_PACKET_SIZE(17 + (5 + 586) + (5 + 587) = 1200)이면 성공
+        // 다중 메시지 합산이 정확히 MAX_PACKET_SIZE(4 + 17 + (5 + 584) + (5 + 585) = 1200)이면 성공
         let exact_batch = vec![
-            msg(Ordered, 1, Bytes::from(vec![0x11; 586])),
-            msg(Ordered, 2, Bytes::from(vec![0x22; 587])),
+            msg(Ordered, 1, Bytes::from(vec![0x11; 584])),
+            msg(Ordered, 2, Bytes::from(vec![0x22; 585])),
         ];
         let mut exact_buf = BytesMut::new();
         Msg::encode_packet(&header, &exact_batch, &mut exact_buf).unwrap();
@@ -405,8 +490,8 @@ mod tests {
 
         // 개별 메시지는 한도 이하이지만 합산이 MAX_PACKET_SIZE를 1바이트 초과하면 실패, dst 미변경
         let over_batch = vec![
-            msg(Ordered, 1, Bytes::from(vec![0x11; 587])),
-            msg(Ordered, 2, Bytes::from(vec![0x22; 587])),
+            msg(Ordered, 1, Bytes::from(vec![0x11; 585])),
+            msg(Ordered, 2, Bytes::from(vec![0x22; 585])),
         ];
         let mut untouched_batch = BytesMut::from(&b"keep"[..]);
         let err = Msg::encode_packet(&header, &over_batch, &mut untouched_batch).unwrap_err();
