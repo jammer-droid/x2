@@ -13,15 +13,11 @@
 N3이 끝났을 때의 모양이다. 괄호는 그 파일이 생기거나 바뀌는 단계다.
 
 ```text
-proto/
-  chat.proto           examples가 주고받는 메시지                (N3-6)
-build.rs               proto를 Rust 타입으로 만든다              (N3-6)
 src/
-  lib.rs               pub mod error; log; net; proto; util;
+  lib.rs               pub mod error; log; net; util;
   error.rs             Error, Result                             (N3-1)
   log.rs               init                                      (N3-1)
   util.rs              seq_gt                                    (N3-1)
-  proto.rs             prost가 만든 타입                         (N3-6)
   net.rs               PeerId, Channel, Event, DisconnectReason, PeerSender, MAX_MESSAGE_LEN
   net/tcp.rs           serve, FrameReader, FrameWriter
   net/tcp/frame.rs     길이 접두 코덱
@@ -38,7 +34,7 @@ examples/
 
 `net/udp/reliable.rs`는 N3-3에서 줄어들고 N3-5에서 없어진다.
 
-계층은 위에서 아래로 앱 → proto → net 공통 인터페이스 → 전송(`net::udp`, `net::tcp`) → tokio 소켓이다. `net::udp` 안은 연결(`udp.rs`, `peer.rs`) → 채널(`channel.rs`) → 패킷 신뢰성(`ack.rs`) → wire 코덱(`packet.rs`) 순이다. `error`, `log`, `util`은 모든 계층이 쓴다. 위 계층만 아래 계층을 부른다.
+계층은 위에서 아래로 앱 → net 공통 인터페이스 → 전송(`net::udp`, `net::tcp`) → tokio 소켓이다. `net::udp` 안은 연결(`udp.rs`, `peer.rs`) → 채널(`channel.rs`) → 패킷 신뢰성(`ack.rs`) → wire 코덱(`packet.rs`) 순이다. `error`, `log`, `util`은 모든 계층이 쓴다. 위 계층만 아래 계층을 부른다.
 
 ## 단계
 
@@ -46,9 +42,9 @@ examples/
 |---|---|---|
 | N1 | 공통 인터페이스(`net.rs`), `net::tcp` 이관, `net::udp`에 지금 모양의 `serve`와 `PeerTable`만 이관, TCP와 UDP를 함께 받아 브로드캐스트하는 확인용 서버 | 아래 |
 | N2 | UDP 신뢰 계층을 `udp::serve`에 연결 | 아래 |
-| N3 | 구조 재정리: 공통 계층(에러 규격, 로깅, 유틸), 역할별 파일 분할, 송신 채널 분리, 메시지 protobuf | 아래 |
+| N3 | 구조 재정리: 공통 계층(에러 규격, 로깅, 유틸), 역할별 파일 분할, 송신 채널 분리 | 아래 |
 
-N3 다음에 올 것은 분할·재조립(대용량 채널)과, 연결 제어를 신뢰 계층 위로 옮기는 것(제어 채널)이다. N3이 끝난 뒤 단계로 잡는다. 연결 제어의 이전 방향 메모(ENet 방식)는 `03e2557`의 이 문서 N4에 있다.
+N3 다음에 올 것은 분할·재조립(대용량 채널)과, 연결 제어를 신뢰 계층 위로 옮기는 것(제어 채널)이다. N3이 끝난 뒤 단계로 잡는다. 연결 제어의 이전 방향 메모(ENet 방식)는 `03e2557`의 이 문서 N4에 있다. 메시지 protobuf는 N3-6으로 잡았다가 2026-11-28에 뺐다. 이 뒤의 일은 [백로그](../backlog.md)에 둔다.
 
 N1
 
@@ -71,7 +67,7 @@ N2
 
 N3
 
-N2까지의 코드는 rnet의 파일 구성을 그대로 따른다. 기능을 더하기 전에 역할별로 나눈다. 작은 단계 여섯으로 나누고, 단계마다 `cargo test`와 examples가 도는 상태로 끝낸다. N3-1부터 N3-3까지는 상세히 적고, 나머지는 방향과 확인 방법만 적어 그 단계에 들어갈 때 구체화한다.
+N2까지의 코드는 rnet의 파일 구성을 그대로 따른다. 기능을 더하기 전에 역할별로 나눈다. 작은 단계 다섯으로 나누고, 단계마다 `cargo test`와 examples가 도는 상태로 끝낸다. N3-1부터 N3-3까지는 상세히 적고, 나머지는 방향과 확인 방법만 적어 그 단계에 들어갈 때 구체화한다.
 
 | 단계 | 만드는 것 | 확인 방법 |
 |---|---|---|
@@ -80,7 +76,6 @@ N2까지의 코드는 rnet의 파일 구성을 그대로 따른다. 기능을 �
 | N3-3 | 역할별 파일 분할. 동작은 바꾸지 않는다 | 테스트 수와 결과가 N3-2와 같다 |
 | N3-4 | 손실 주입, N2에서 미룬 손실 검증 | `loss_check`가 손실 아래에서 통과 |
 | N3-5 | 송신 채널 분리 | N3-4의 `loss_check`가 그대로 통과 |
-| N3-6 | 메시지에 protobuf 도입 | `chat`과 `chat_client`가 protobuf 메시지로 대화 |
 
 순서를 이렇게 둔 이유
 
@@ -252,14 +247,6 @@ N3-5 채널 분리
   7. 진행 기록을 쓴다.
 - 확인: `cargo test` 통과. N3-4의 손실 아래 `loss_check`가 세 채널에서 그대로 통과(Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩). `Channel`로 갈리는 `match`가 `channel.rs`와 wire 코덱(`packet.rs`)에만 남는다.
 
-N3-6 메시지 protobuf
-
-- protobuf는 메시지 payload에만 쓴다. 패킷 헤더(9B), 메시지 헤더(5B), 제어 패킷(5B), TCP 길이 접두(4B)는 직접 만든 코덱을 유지한다. protobuf는 필드 값에 따라 길이가 달라져, 헤더에 쓰면 `MAX_MESSAGE_LEN`과 배칭 계산이 고정값으로 떨어지지 않는다.
-- `net`은 지금처럼 `Bytes`만 나른다. proto 계층이 그 위에서 `Bytes`와 메시지 타입을 오간다. decode 실패는 `Error::Malformed`.
-- 지금 protobuf로 바꿀 메시지는 examples의 채팅뿐이다. `proto/chat.proto`에 보낸 이와 본문을 담은 메시지를 두고, `chat`이 붙이던 `"{peer:?}: "` 접두어를 필드로 옮긴다. gw·hub·node 메시지는 hub 작업에서, connect/accept/disconnect는 제어 채널로 옮길 때 더한다.
-- `prost`를 쓴다. `prost-build`는 `protoc`가 필요한데 이 머신에는 없다. `protoc`를 설치할지, 순수 Rust 컴파일러(`protox`)를 쓸지, 생성된 코드를 커밋할지는 이 단계에서 정한다.
-- 확인: `chat` + `chat_client` 두 개가 protobuf 메시지로 대화한다. encode한 크기가 `MAX_MESSAGE_LEN`을 넘으면 전처럼 `TooLarge`가 난다. 형식이 틀린 payload는 버리고 `warn` 로그를 남긴다.
-
 ## 진행 기록
 
 | 단계 | 상태 | 코드 | 확인한 것 |
@@ -271,4 +258,3 @@ N3-6 메시지 protobuf
 | N3-3 | 완료 | `f088966` | `cargo test` 73개 통과, 테스트 이름 73개가 N3-2 끝과 같다(packet 9, ack 10, reliable 15, peer 5, udp 14). 경고 없음. 테스트 helper `msg`, `decode_packet`은 packet과 reliable 테스트에 하나씩 복사했다. `chat` + `chat_client` 두 개로 메시지 전달, stdin 종료 `Remote`, SIGINT에 서버 `Shutdown`·클라이언트 `Remote`. `loss_check` 손실 없이 세 종류 1000/1000. |
 | N3-4 | 완료 | `ca93ebd`, `5823289`, `ccd756b` | 손실 없는 프록시로 세 종류 1000/1000(배선 확인). 손실 아래(drop 0.3, dup 0.15, 10–80ms, seed 42/99) `loss_check` 다섯 번: ReliableOrdered 1000/1000 순서 유지, ReliableUnordered 1000/1000 한 번씩, Unreliable 중복 제외 698–719/1000에 전체 800–821, 5.2–5.3초. `RUST_LOG=…reliable=debug`로 본 한 번에 재전송 1743줄, 메시지당 최대 재시도 8(한도 20). net 코드는 바뀌지 않음. 보내기 task가 `tx`를 쥐려던 `pending`은 `run`이 채널과 연결을 유지하므로 지웠다. `cargo test` 73개 통과. |
 | N3-5 | 완료 | `6c9d6af`, `f965dda`, `cbfb353` | `cargo test` 74개 통과, 경고 없음. 이름 변경과 수신 이동·합치기에서는 73개의 이름이 그대로였고(경로와 `delivery`가 든 이름 둘만 바뀜), 송신 테스트 7개는 채널 4개와 패킷 계층 4개로 나뉘어 74가 됐다. 재전송 패킷의 새 seq·최신 ack와, 한도 초과 때 seq를 쓰지 않는 것은 두 계층에 걸쳐 단위 테스트로 남기지 않았다. 손실 아래 `loss_check`를 단계마다 돌려 Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 692–730/1000, 5.1–5.3초. `RUST_LOG=x2::net::udp=debug`로 본 한 번에 재전송 1755줄(N3-4는 1743줄), 줄마다 `udp{peer=…}`와 `channel`이 붙는다. `Channel`에 variant를 하나 더하면 컴파일 에러가 전에는 `packet.rs`, `peer.rs`, `reliable.rs` 세 곳(에러가 나지 않는 분기 둘은 따로)이었고 지금은 `packet.rs`와 `channel.rs` 두 곳이다. `chat` + `chat_client` 두 개로 메시지 전달, stdin 종료 `left reason=Remote`, SIGINT에 서버 종료. 3~6단계는 한 커밋이다. 단계별 중간 상태를 따로 커밋하지 않고 이어서 작업했다. |
-| N3-6 | 대기 | | |
