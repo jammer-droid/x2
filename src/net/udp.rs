@@ -31,8 +31,14 @@ async fn send_packets(
     }
 }
 
+// challenge 패킷에 담을 server salt를 계산한다.
+fn server_salt(secret: &RandomState, addr: SocketAddr, client_salt: u64) -> u64 {
+    secret.hash_one((addr, client_salt))
+}
+
 /// shutdown이 끝날 때까지 연결을 받고 연결된 peer와 패킷을 주고받는다.
-/// request에는 challenge로만 답하고, response를 받으면 accept로 답하고 Connected를 보낸다. 연결되지 않은 주소의 데이터와 형식이 틀린 datagram은 버린다.
+/// request에는 challenge로만 답하고, server_salt가 맞는 response를 받으면 accept로 답하고 Connected를 보낸다.
+/// 연결되지 않은 주소의 데이터와 형식이 틀린 datagram은 버린다.
 ///
 /// 신뢰 메시지는 ack가 올 때까지 tick마다 RTO를 확인해 다시 보낸다.
 /// tick마다 보낼 것이 없는 peer에는 ack만 담은 패킷을 보내 heartbeat를 겸한다.
@@ -47,6 +53,7 @@ pub async fn serve<F: Future>(
 ) -> Result<()> {
     tokio::pin!(shutdown);
 
+    let secret = RandomState::new(); // server secret key
     let mut table = PeerTable::new(timeout);
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, Channel, Bytes)>();
     let mut buf = [0u8; MAX_PACKET_SIZE];
@@ -68,33 +75,40 @@ pub async fn serve<F: Future>(
                 let now = Instant::now();
                 match packet {
                     // 1. Client: Request -> Server: Challenge
-                    Packet::Control(Control::Request, conn_id) => {
-                        send_packets(&socket, addr, [Control::Challenge.encode(conn_id)]).await;
+                    // 상태를 남기지 않고 challenge로 답만 한다. 같은 request에는 같은 challenge가 간다.
+                    Packet::Control(Control::Request { client_salt }) => {
+                        let challenge = Control::Challenge { client_salt, server_salt: server_salt(&secret, addr, client_salt) };
+                        send_packets(&socket, addr, [challenge.encode()]).await;
                     }
                     // 2. Client: Response -> Server: Connected
-                    Packet::Control(Control::Response, conn_id) => {
+                    Packet::Control(Control::Response { client_salt, server_salt: echoed }) => {
+                        // 이 주소로 보낸 challenge를 받은 상대만 맞는 server_salt를 싣는다.
+                        if echoed != server_salt(&secret, addr, client_salt) {
+                            continue;
+                        }
+                        let token = client_salt ^ echoed;   // 서버 <-> 클라이언트 사이 서명용 토큰
                         match table.peers.get(&addr) {
                             // accept가 유실돼 같은 response가 다시 왔다. accept만 다시 보낸다.
-                            Some(peer) if peer.conn_id == conn_id => {}
+                            Some(peer) if peer.token == token => {}
                             existing => {
-                                // 같은 주소에서 새 conn_id가 오면 상대가 다시 시작한 것이다. 이전 연결은 끊는다.
+                                // 같은 주소에서 새 token이 오면 상대가 다시 시작한 것이다. 이전 연결은 끊는다.
                                 if existing.is_some()
                                     && events.send(Event::Disconnected { peer: PeerId::Udp(addr), reason: DisconnectReason::Replaced }).is_err()
                                 {
                                     return Ok(());
                                 }
-                                table.insert(addr, conn_id, now);
+                                table.insert(addr, token, now);
                                 let tx = PeerSender::udp(addr, out_tx.clone());
                                 if events.send(Event::Connected { peer: PeerId::Udp(addr), tx }).is_err() {
                                     return Ok(());
                                 }
                             }
                         }
-                        send_packets(&socket, addr, [Control::Accept.encode(conn_id)]).await;
+                        send_packets(&socket, addr, [Control::Accept { token }.encode()]).await;
                     }
                     // 3. Client: Disconnect
-                    Packet::Control(Control::Disconnect, conn_id) => {
-                        if table.peers.get(&addr).is_some_and(|peer| peer.conn_id == conn_id) {
+                    Packet::Control(Control::Disconnect { token }) => {
+                        if table.peers.get(&addr).is_some_and(|peer| peer.token == token) {
                             table.peers.remove(&addr);
                             if events.send(Event::Disconnected { peer: PeerId::Udp(addr), reason: DisconnectReason::Remote }).is_err() {
                                 return Ok(());
@@ -102,7 +116,7 @@ pub async fn serve<F: Future>(
                         }
                     }
                     // 서버가 보내는 패킷이 서버에 왔다.
-                    Packet::Control(Control::Challenge | Control::Accept, _) => {}
+                    Packet::Control(Control::Challenge { .. } | Control::Accept { .. }) => {}
                     Packet::Data(header, msgs) => {
                         let Some(peer) = table.touch(addr, now) else {
                             continue;
@@ -150,7 +164,7 @@ pub async fn serve<F: Future>(
                 // 남은 peer에 disconnect를 한 번 보내고, TCP처럼 앱에도 Disconnected를 보낸다 (ADR 0002).
                 // disconnect가 유실되면 상대는 자기 timeout으로 끊는다.
                 for (addr, peer) in &table.peers {
-                    send_packets(&socket, *addr, [Control::Disconnect.encode(peer.conn_id)]).await;
+                    send_packets(&socket, *addr, [Control::Disconnect { token: peer.token }.encode()]).await;
                     let _ = events.send(Event::Disconnected { peer: PeerId::Udp(*addr), reason: DisconnectReason::Shutdown });
                 }
                 return Ok(());
@@ -184,52 +198,57 @@ pub async fn connect<F: Future>(
 ) -> Result<()> {
     let mut shutdown = std::pin::pin!(shutdown);
     // 같은 주소에서 다시 연결해도 상대가 새 연결로 알아보도록 연결마다 다른 값을 쓴다.
-    let conn_id = RandomState::new().build_hasher().finish() as u32;
+    let client_salt = RandomState::new().build_hasher().finish(); // 무작위 난수로 client salt 생성
     // 지금 반복해서 보내는 패킷이 곧 핸드셰이크 상태다.
-    let mut sending = Control::Request;
+    let mut sending = Control::Request { client_salt };
     let deadline = Instant::now() + timeout;
     let mut interval = tokio::time::interval(tick_interval);
     let mut buf = [0u8; MAX_PACKET_SIZE];
 
     // request loop (Client to Server)
-    loop {
+    let token = loop {
         tokio::select! {
             // 매 틱마다 서버에게 Request 패킷을 보낸다.
             _ = interval.tick() => {
                 if Instant::now() >= deadline {
                     return Err(Error::Timeout);
                 }
-                socket.send_to(&sending.encode(conn_id), server).await?;
+                socket.send_to(&sending.encode(), server).await?;
             }
             res = socket.recv_from(&mut buf) => {
                 let (len, addr) = res?;
                 if addr != server {
                     continue;
                 }
-                let Ok(Packet::Control(control, id)) = Packet::decode(&buf[..len]) else {
+                let Ok(Packet::Control(control)) = Packet::decode(&buf[..len]) else {
                     continue;
                 };
-                if id != conn_id {
-                    continue;
-                }
                 match (sending, control) {
-                    // Request를 전송하고 Challenge를 받았다면 Response 상태로 전이한다.
-                    (Control::Request, Control::Challenge) => sending = Control::Response,
-                    // Response를 전송하고 Accept를 받았다면 Connect 상태로 전이한다.
-                    (Control::Response, Control::Accept) => break,
+                    // Request를 전송하고 내 client_salt가 실린 Challenge를 받았다면 Response 상태로 전이한다.
+                    (Control::Request { .. }, Control::Challenge { client_salt: echoed, server_salt }) if echoed == client_salt => {
+                        sending = Control::Response { client_salt, server_salt };
+                    }
+                    // Response를 전송하고 내 token이 실린 Accept를 받았다면 Connect 상태로 전이한다.
+                    (Control::Response { server_salt, .. }, Control::Accept { token }) if token == client_salt ^ server_salt => break token,
                     // 상태에 맞지 않는 패킷(늦게 온 중복 challenge 등)은 버린다.
                     _ => {}
                 }
             }
             _ = &mut shutdown => return Ok(()),
         }
-    }
+    };
 
-    let mut peer = Peer::new(server, conn_id, Instant::now());
+    let mut peer = Peer::new(server, token, Instant::now());
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, Channel, Bytes)>();
     let tx = PeerSender::udp(server, out_tx.clone());
     // events가 닫혔으면 앱이 끝난 것이므로 같이 끝낸다.
-    if events.send(Event::Connected { peer: PeerId::Udp(server), tx }).is_err() {
+    if events
+        .send(Event::Connected {
+            peer: PeerId::Udp(server),
+            tx,
+        })
+        .is_err()
+    {
         return Ok(());
     }
 
@@ -249,7 +268,7 @@ pub async fn connect<F: Future>(
                 };
                 let now = Instant::now();
                 match packet {
-                    Packet::Control(Control::Disconnect, id) if id == conn_id => break DisconnectReason::Remote,
+                    Packet::Control(Control::Disconnect { token: t }) if t == token => break DisconnectReason::Remote,
                     // 핸드셰이크 뒤 늦게 온 challenge와 accept, 다른 연결의 disconnect
                     Packet::Control(..) => {}
                     Packet::Data(header, msgs) => {
@@ -294,12 +313,15 @@ pub async fn connect<F: Future>(
             }
             _ = &mut shutdown => {
                 // disconnect를 한 번 보낸다. 유실되면 서버는 자기 timeout으로 끊는다.
-                send_packets(&socket, server, [Control::Disconnect.encode(conn_id)]).await;
+                send_packets(&socket, server, [Control::Disconnect { token }.encode()]).await;
                 break DisconnectReason::Shutdown;
             }
         }
     };
-    let _ = events.send(Event::Disconnected { peer: PeerId::Udp(server), reason });
+    let _ = events.send(Event::Disconnected {
+        peer: PeerId::Udp(server),
+        reason,
+    });
     Ok(())
 }
 
@@ -411,23 +433,42 @@ mod tests {
         client
     }
 
-    async fn handshake(client: &UdpSocket, conn_id: u32) {
+    /// request를 보내고, 받은 challenge의 server_salt를 돌려준다.
+    async fn request(client: &UdpSocket, client_salt: u64) -> u64 {
         client
-            .send(&Control::Request.encode(conn_id))
+            .send(&Control::Request { client_salt }.encode())
             .await
             .unwrap();
-        let challenge = Packet::Control(Control::Challenge, conn_id);
-        recv_packet(client, Duration::from_secs(1), |p| *p == challenge)
-            .await
-            .expect("timed out waiting for challenge");
+        let challenge = recv_packet(
+            client,
+            Duration::from_secs(1),
+            |p| matches!(p, Packet::Control(Control::Challenge { client_salt: c, .. }) if *c == client_salt),
+        );
+        match challenge.await.expect("timed out waiting for challenge") {
+            Packet::Control(Control::Challenge { server_salt, .. }) => server_salt,
+            _ => unreachable!(),
+        }
+    }
+
+    /// request → challenge → response → accept. 연결의 token을 돌려준다.
+    async fn handshake(client: &UdpSocket, client_salt: u64) -> u64 {
+        let server_salt = request(client, client_salt).await;
         client
-            .send(&Control::Response.encode(conn_id))
+            .send(
+                &Control::Response {
+                    client_salt,
+                    server_salt,
+                }
+                .encode(),
+            )
             .await
             .unwrap();
-        let accept = Packet::Control(Control::Accept, conn_id);
+        let token = client_salt ^ server_salt;
+        let accept = Packet::Control(Control::Accept { token });
         recv_packet(client, Duration::from_secs(1), |p| *p == accept)
             .await
             .expect("timed out waiting for accept");
+        token
     }
 
     #[tokio::test]
@@ -438,7 +479,7 @@ mod tests {
 
         let client = client_socket(server_addr).await;
         let client_addr = client.local_addr().unwrap();
-        handshake(&client, 7).await;
+        let token = handshake(&client, 7).await;
 
         let tx = match recv_event(&mut events_rx).await.unwrap() {
             Event::Connected { peer, tx } => {
@@ -487,7 +528,7 @@ mod tests {
         // events sender가 drop되어 그 뒤 recv()는 None을 반환한다.
         let _ = shutdown_tx.send(());
         handle.await.unwrap().unwrap();
-        let disconnect = Packet::Control(Control::Disconnect, 7);
+        let disconnect = Packet::Control(Control::Disconnect { token });
         assert!(
             recv_packet(&client, Duration::from_secs(1), |p| *p == disconnect)
                 .await
@@ -576,7 +617,17 @@ mod tests {
         drop(events_rx);
 
         let client = client_socket(server_addr).await;
-        client.send(&Control::Response.encode(1)).await.unwrap();
+        let server_salt = request(&client, 1).await;
+        client
+            .send(
+                &Control::Response {
+                    client_salt: 1,
+                    server_salt,
+                }
+                .encode(),
+            )
+            .await
+            .unwrap();
 
         let res = tokio::time::timeout(Duration::from_secs(1), handle)
             .await
@@ -619,15 +670,87 @@ mod tests {
 
         // 첫 패킷 하나로는 연결되지 않는다.
         let client = client_socket(server_addr).await;
-        client.send(&Control::Request.encode(1)).await.unwrap();
+        client
+            .send(&Control::Request { client_salt: 1 }.encode())
+            .await
+            .unwrap();
         assert_no_event(&mut events_rx).await;
 
-        // 연결된 주소에서 다른 conn_id의 첫 패킷이 와도 이전 연결을 끊지 않는다.
+        // 연결된 주소에서 다른 client_salt의 첫 패킷이 와도 이전 연결을 끊지 않는다.
         let other = client_socket(server_addr).await;
         handshake(&other, 1).await;
         expect_connected(&mut events_rx).await;
-        other.send(&Control::Request.encode(2)).await.unwrap();
+        other
+            .send(&Control::Request { client_salt: 2 }.encode())
+            .await
+            .unwrap();
         assert_no_event(&mut events_rx).await;
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn serve_ignores_response_with_wrong_server_salt() {
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
+            spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
+        let client = client_socket(server_addr).await;
+        let response = |client_salt, server_salt| {
+            Control::Response {
+                client_salt,
+                server_salt,
+            }
+            .encode()
+        };
+
+        // challenge를 받지 않은 소켓은 server_salt를 짐작할 수밖에 없다.
+        client.send(&response(1, 2)).await.unwrap();
+        assert_no_event(&mut events_rx).await;
+
+        // challenge를 받았어도 다른 값을 실으면 연결되지 않는다.
+        let server_salt = request(&client, 1).await;
+        client.send(&response(1, server_salt ^ 1)).await.unwrap();
+        assert_no_event(&mut events_rx).await;
+
+        client.send(&response(1, server_salt)).await.unwrap();
+        expect_connected(&mut events_rx).await;
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn serve_ignores_response_from_other_address() {
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
+            spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
+        let a = client_socket(server_addr).await;
+        let b = client_socket(server_addr).await;
+
+        // a가 받은 challenge의 두 salt를 b가 보낸다. server_salt는 a의 주소로 계산됐다.
+        let server_salt = request(&a, 1).await;
+        let response = Control::Response {
+            client_salt: 1,
+            server_salt,
+        }
+        .encode();
+        b.send(&response).await.unwrap();
+        assert_no_event(&mut events_rx).await;
+
+        a.send(&response).await.unwrap();
+        expect_connected(&mut events_rx).await;
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn serve_answers_same_request_with_same_challenge() {
+        let (server_addr, _events_rx, shutdown_tx, handle) =
+            spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
+        let client = client_socket(server_addr).await;
+
+        // 서버가 기억하지 않아도 다시 계산한 값이 같다. 늦게 온 중복 challenge로 만든 response도 맞는다.
+        assert_eq!(request(&client, 1).await, request(&client, 1).await);
 
         let _ = shutdown_tx.send(());
         handle.await.unwrap().unwrap();
@@ -642,7 +765,7 @@ mod tests {
         handshake(&client, 5).await;
         expect_connected(&mut events_rx).await;
 
-        // accept가 유실된 상황: 같은 conn_id의 response에는 accept만 다시 보내고 새 연결로 보지 않는다.
+        // accept가 유실된 상황: 같은 token의 response에는 accept만 다시 보내고 새 연결로 보지 않는다.
         handshake(&client, 5).await;
         assert_no_event(&mut events_rx).await;
 
@@ -651,7 +774,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn serve_resets_peer_on_new_conn_id() {
+    async fn serve_resets_peer_on_new_token() {
         let (server_addr, mut events_rx, shutdown_tx, handle) =
             spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
 
@@ -701,20 +824,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn serve_disconnects_on_disconnect_packet_with_same_conn_id() {
+    async fn serve_disconnects_on_disconnect_packet_with_same_token() {
         let (server_addr, mut events_rx, shutdown_tx, handle) =
             spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
 
         let client = client_socket(server_addr).await;
         let client_addr = client.local_addr().unwrap();
-        handshake(&client, 3).await;
+        let token = handshake(&client, 3).await;
         expect_connected(&mut events_rx).await;
 
         // 이전 연결에서 늦게 온 disconnect는 무시한다.
-        client.send(&Control::Disconnect.encode(99)).await.unwrap();
+        client
+            .send(&Control::Disconnect { token: token ^ 1 }.encode())
+            .await
+            .unwrap();
         assert_no_event(&mut events_rx).await;
 
-        client.send(&Control::Disconnect.encode(3)).await.unwrap();
+        client
+            .send(&Control::Disconnect { token }.encode())
+            .await
+            .unwrap();
         assert!(matches!(
             recv_event(&mut events_rx).await.unwrap(),
             Event::Disconnected { peer, reason: DisconnectReason::Remote } if peer == PeerId::Udp(client_addr)
@@ -921,29 +1050,46 @@ mod tests {
         let wait = Duration::from_secs(1);
 
         // 첫 request에는 답하지 않는다. 같은 request가 다시 와야 challenge로 답한다.
-        let Some(Packet::Control(Control::Request, conn_id)) =
+        let Some(Packet::Control(request @ Control::Request { client_salt })) =
             recv_packet(&server, wait, |_| true).await
         else {
             panic!("expected request");
         };
-        let request = Packet::Control(Control::Request, conn_id);
-        recv_packet(&server, wait, |p| *p == request)
+        recv_packet(&server, wait, |p| *p == Packet::Control(request))
             .await
             .expect("request not resent");
+        let server_salt = 0x5a5a;
         server
-            .send(&Control::Challenge.encode(conn_id))
+            .send(
+                &Control::Challenge {
+                    client_salt,
+                    server_salt,
+                }
+                .encode(),
+            )
             .await
             .unwrap();
 
         // 첫 response에도 답하지 않는다. challenge 전에 보낸 request가 섞여 올 수 있어 response만 고른다.
-        let response = Packet::Control(Control::Response, conn_id);
+        let response = Packet::Control(Control::Response {
+            client_salt,
+            server_salt,
+        });
         recv_packet(&server, wait, |p| *p == response)
             .await
             .expect("no response after challenge");
         recv_packet(&server, wait, |p| *p == response)
             .await
             .expect("response not resent");
-        server.send(&Control::Accept.encode(conn_id)).await.unwrap();
+        server
+            .send(
+                &Control::Accept {
+                    token: client_salt ^ server_salt,
+                }
+                .encode(),
+            )
+            .await
+            .unwrap();
 
         expect_connected(&mut events_rx).await;
 

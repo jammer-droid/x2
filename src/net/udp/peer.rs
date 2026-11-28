@@ -19,7 +19,7 @@ const MAX_RETRIES: u32 = 20;
 
 pub struct Peer {
     addr: SocketAddr,
-    pub conn_id: u32,
+    pub token: u64,
     last_seen: Instant,
     recv_ack: RecvAckState,
     send_ack: SendAckState,
@@ -27,10 +27,10 @@ pub struct Peer {
 }
 
 impl Peer {
-    pub fn new(addr: SocketAddr, conn_id: u32, now: Instant) -> Self {
+    pub fn new(addr: SocketAddr, token: u64, now: Instant) -> Self {
         Self {
             addr,
-            conn_id,
+            token,
             last_seen: now,
             recv_ack: RecvAckState::new(),
             send_ack: SendAckState::new(INITIAL_RTO, MIN_RTO, MAX_RTO),
@@ -108,8 +108,8 @@ impl PeerTable {
     }
 
     /// 새 연결을 등록한다. 같은 주소에 있던 연결 상태는 버린다.
-    pub fn insert(&mut self, addr: SocketAddr, conn_id: u32, now: Instant) {
-        self.peers.insert(addr, Peer::new(addr, conn_id, now));
+    pub fn insert(&mut self, addr: SocketAddr, token: u64, now: Instant) {
+        self.peers.insert(addr, Peer::new(addr, token, now));
     }
 
     /// 연결된 주소면 last_seen을 갱신하고 peer를 돌려준다.

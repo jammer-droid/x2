@@ -7,7 +7,9 @@ use crate::net::Channel;
 /*
  * 데이터: [type=0: u8][seq: u16][ack: u16][ack_bits: u32]  // 9 bytes
  *         [channel: u8][msg_id: u16][len: u16][payload]   // 5 bytes + @, 반복
- * 제어:   [type=1 request | 2 challenge | 3 response | 4 accept | 5 disconnect: u8][conn_id: u32]  // 5 bytes
+ * 제어:   [type=1 request][client_salt: u64]                      // 9 bytes
+ *         [type=2 challenge | 3 response][client_salt: u64][server_salt: u64]  // 17 bytes
+ *         [type=4 accept | 5 disconnect][token: u64]             // 9 bytes
  */
 
 const DATA: u8 = 0;
@@ -19,7 +21,6 @@ const DISCONNECT: u8 = 5;
 
 pub const PACKET_HEADER_LEN: usize = 9;
 pub const MSG_HEADER_LEN: usize = 5; // channel: u8 + msg_id: u16 + len: u16
-const CONTROL_LEN: usize = 5;
 pub const MAX_BATCH_BYTES: usize = MAX_PACKET_SIZE - PACKET_HEADER_LEN;
 
 /*
@@ -40,27 +41,49 @@ impl PacketHeader {
     }
 }
 
-/// Client-Server 가상 연결 핸드셰이크용 패킷
+/// 연결을 맺고 끊는 패킷. token은 client_salt ^ server_salt이고 연결 하나를 가리킨다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Control {
-    Request,
-    Challenge,
-    Response,
-    Accept,
-    Disconnect,
+    Request { client_salt: u64 },
+    Challenge { client_salt: u64, server_salt: u64 },
+    Response { client_salt: u64, server_salt: u64 },
+    Accept { token: u64 },
+    Disconnect { token: u64 },
 }
 
 impl Control {
-    pub fn encode(self, conn_id: u32) -> Bytes {
-        let mut buf = BytesMut::with_capacity(CONTROL_LEN);
-        buf.put_u8(match self {
-            Control::Request => REQUEST,
-            Control::Challenge => CHALLENGE,
-            Control::Response => RESPONSE,
-            Control::Accept => ACCEPT,
-            Control::Disconnect => DISCONNECT,
-        });
-        buf.put_u32(conn_id);
+    pub fn encode(self) -> Bytes {
+        let mut buf = BytesMut::with_capacity(1 + 16); // type + 가장 긴 본문(salt 둘)
+        match self {
+            Control::Request { client_salt } => {
+                buf.put_u8(REQUEST);
+                buf.put_u64(client_salt);
+            }
+            Control::Challenge {
+                client_salt,
+                server_salt,
+            } => {
+                buf.put_u8(CHALLENGE);
+                buf.put_u64(client_salt);
+                buf.put_u64(server_salt);
+            }
+            Control::Response {
+                client_salt,
+                server_salt,
+            } => {
+                buf.put_u8(RESPONSE);
+                buf.put_u64(client_salt);
+                buf.put_u64(server_salt);
+            }
+            Control::Accept { token } => {
+                buf.put_u8(ACCEPT);
+                buf.put_u64(token);
+            }
+            Control::Disconnect { token } => {
+                buf.put_u8(DISCONNECT);
+                buf.put_u64(token);
+            }
+        }
         buf.freeze()
     }
 }
@@ -68,7 +91,7 @@ impl Control {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Packet {
     Data(PacketHeader, Vec<Msg>),
-    Control(Control, u32),
+    Control(Control),
 }
 
 impl Packet {
@@ -88,18 +111,51 @@ impl Packet {
                 };
                 return Ok(Packet::Data(header, Msg::decode_message(buf)?));
             }
-            REQUEST => Control::Request,
-            CHALLENGE => Control::Challenge,
-            RESPONSE => Control::Response,
-            ACCEPT => Control::Accept,
-            DISCONNECT => Control::Disconnect,
+            // 필드는 적힌 순서대로 읽힌다.
+            REQUEST => {
+                control_len(buf, 8)?;
+                Control::Request {
+                    client_salt: buf.get_u64(),
+                }
+            }
+            CHALLENGE => {
+                control_len(buf, 16)?;
+                Control::Challenge {
+                    client_salt: buf.get_u64(),
+                    server_salt: buf.get_u64(),
+                }
+            }
+            RESPONSE => {
+                control_len(buf, 16)?;
+                Control::Response {
+                    client_salt: buf.get_u64(),
+                    server_salt: buf.get_u64(),
+                }
+            }
+            ACCEPT => {
+                control_len(buf, 8)?;
+                Control::Accept {
+                    token: buf.get_u64(),
+                }
+            }
+            DISCONNECT => {
+                control_len(buf, 8)?;
+                Control::Disconnect {
+                    token: buf.get_u64(),
+                }
+            }
             _ => return Err(Error::Malformed("unknown packet type")),
         };
-        if buf.len() != CONTROL_LEN - 1 {
-            return Err(Error::Malformed("bad control packet length"));
-        }
-        Ok(Packet::Control(control, buf.get_u32()))
+        Ok(Packet::Control(control))
     }
+}
+
+/// 제어 패킷은 type 뒤의 본문 길이가 종류마다 정해져 있다. get_u64는 모자라면 panic하므로 먼저 본다.
+fn control_len(body: &[u8], len: usize) -> Result<()> {
+    if body.len() != len {
+        return Err(Error::Malformed("bad control packet length"));
+    }
+    Ok(())
 }
 
 fn encode_channel(channel: Channel) -> u8 {
@@ -220,33 +276,50 @@ mod tests {
     }
 
     #[test]
-    fn control_packet_round_trip() {
-        for control in [
-            Control::Request,
-            Control::Challenge,
-            Control::Response,
-            Control::Accept,
-            Control::Disconnect,
+    fn control_packet_round_trip_and_rejects_bad_length() {
+        // salt 둘을 다른 값으로 두어 순서가 뒤바뀌면 드러나게 한다.
+        for (control, len) in [
+            (
+                Control::Request {
+                    client_salt: 0x0101,
+                },
+                9,
+            ),
+            (
+                Control::Challenge {
+                    client_salt: 0x0101,
+                    server_salt: 0x0202,
+                },
+                17,
+            ),
+            (
+                Control::Response {
+                    client_salt: 0x0101,
+                    server_salt: 0x0202,
+                },
+                17,
+            ),
+            (Control::Accept { token: 0x0303 }, 9),
+            (Control::Disconnect { token: 0x0303 }, 9),
         ] {
-            let buf = control.encode(0xdead_beef);
-            assert_eq!(buf.len(), CONTROL_LEN);
-            assert_eq!(
-                Packet::decode(&buf).unwrap(),
-                Packet::Control(control, 0xdead_beef)
-            );
+            let buf = control.encode();
+            assert_eq!(buf.len(), len);
+            assert_eq!(Packet::decode(&buf).unwrap(), Packet::Control(control));
+
+            let short = &buf[..len - 1];
+            let mut long = buf.to_vec();
+            long.push(0);
+            for bad in [short, &long[..]] {
+                assert!(matches!(Packet::decode(bad), Err(Error::Malformed(_))));
+            }
         }
     }
 
     #[test]
-    fn packet_decode_rejects_unknown_type_and_bad_control_length() {
+    fn packet_decode_rejects_unknown_type() {
         // 텍스트 datagram은 첫 바이트가 알 수 없는 type이 된다.
         let err = Packet::decode(b"raw text").unwrap_err();
         assert!(matches!(err, Error::Malformed(_)));
-
-        for bad in [&[REQUEST, 0, 0, 0][..], &[ACCEPT, 0, 0, 0, 0, 0][..]] {
-            let err = Packet::decode(bad).unwrap_err();
-            assert!(matches!(err, Error::Malformed(_)));
-        }
     }
 
     #[test]
