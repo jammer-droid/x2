@@ -52,7 +52,12 @@ impl Peer {
 
     /// 받은 패킷을 처리하고, 앱에 올릴 payload를 순서대로 돌려준다.
     /// Ordered는 빠진 번호가 채워질 때까지 붙잡고, Unordered는 중복만 거른다.
-    pub fn receive(&mut self, header: &PacketHeader, msgs: Vec<Msg>, now: Instant) -> Vec<Bytes> {
+    pub fn receive(
+        &mut self,
+        header: &PacketHeader,
+        msgs: impl Iterator<Item = Msg>,
+        now: Instant,
+    ) -> Vec<Bytes> {
         self.recv_ack.on_recv(header.seq);
 
         // ack된 패킷에 실렸던 메시지를 그 채널에 알린다.

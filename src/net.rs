@@ -7,7 +7,7 @@ use crate::error::{Error, Result};
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
-/// UDP 패킷 1200 - crc32 4 - 패킷 헤더 17 - 메시지 헤더 5
+/// UDP 패킷 1200 - crc32 4 - 패킷 헤더 17 - 메시지 헤더 3 - msg_id 2
 pub const MAX_MESSAGE_LEN: usize = 1174;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

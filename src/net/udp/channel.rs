@@ -190,22 +190,20 @@ impl Reliable {
 /// Unreliable Channel: fire-and-forget
 #[derive(Default)]
 pub struct Unreliable {
-    next_id: u16,
-    queue: VecDeque<(u16, Bytes)>,
+    queue: VecDeque<Bytes>,
 }
 
 impl Unreliable {
     fn enqueue(&mut self, payload: Bytes) {
-        let msg_id = self.next_id;
-        self.next_id = msg_id.wrapping_add(1);
-        self.queue.push_back((msg_id, payload));
+        self.queue.push_back(payload);
     }
 
-    /// 쌓인 메시지를 넣은 순서대로 모두 내놓는다.
+    /// 큐에 있는 메시지를 모두 drain 하여 Msg로 반환한다.
+    /// Unreliable에서는 msg_id를 관리하지 않기 때문에 0을 사용한다.
     fn take_sendable(&mut self, out: &mut Vec<Msg>) {
-        out.extend(self.queue.drain(..).map(|(msg_id, payload)| Msg {
+        out.extend(self.queue.drain(..).map(|payload| Msg {
             channel: Channel::Unreliable,
-            msg_id,
+            msg_id: 0,
             payload,
         }));
     }

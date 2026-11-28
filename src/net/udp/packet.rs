@@ -6,13 +6,15 @@ use crate::net::Channel;
 
 /*
  * 모든 datagram: [crc32: u32][type: u8][본문]
- *   crc32는 PROTOCOL_ID(싣지 않는다)와 type부터 끝까지로 계산한다.
+ *   crc32는 PROTOCOL_ID, type, 본문을 모두 이용해 만든다.
  *
- * 데이터: [type=0: u8][token: u64][seq: u16][ack: u16][ack_bits: u32]  // 17 bytes
- *         [channel: u8][msg_id: u16][len: u16][payload]   // 5 bytes + @, 반복
- * 제어:   [type=1 request][client_salt: u64]                      // 9 bytes
- *         [type=2 challenge | 3 response][client_salt: u64][server_salt: u64]  // 17 bytes
- *         [type=4 accept | 5 disconnect][token: u64]             // 9 bytes
+ * data      [type=0: u8][token: u64][seq: u16][ack: u16][ack_bits: u32]  // 17 bytes
+ *           [channel: u8][len: u16][채널 바이트]   // 3 bytes + len, 반복. len은 채널 바이트 전체를 센다
+ *             Ordered, Unordered: [msg_id: u16][payload]
+ *             Unreliable:         [payload]
+ * control   [type=1 request][client_salt: u64]                      // 9 bytes
+ *           [type=2 challenge | 3 response][client_salt: u64][server_salt: u64]  // 17 bytes
+ *           [type=4 accept | 5 disconnect][token: u64]             // 9 bytes
  */
 
 /// 이 프로토콜(과 버전)의 이름표. 패킷에 싣지 않고 crc32 계산에만 넣는다.
@@ -28,8 +30,11 @@ const ACCEPT: u8 = 4;
 const DISCONNECT: u8 = 5;
 
 pub const PACKET_HEADER_LEN: usize = 17; // crc32 뒤의 데이터 헤더
-pub const MSG_HEADER_LEN: usize = 5; // channel: u8 + msg_id: u16 + len: u16
+pub const MSG_HEADER_LEN: usize = 3; // channel: u8 + len: u16. 채널 바이트는 세지 않는다
+const MSG_ID_LEN: usize = 2;
 pub const MAX_BATCH_BYTES: usize = MAX_PACKET_SIZE - CRC_LEN - PACKET_HEADER_LEN;
+/// 패킷 하나에 들어가는 메시지 수의 상한. 빈 Unreliable 메시지(헤더 3B)만 채웠을 때다.
+pub const MAX_MSGS_PER_PACKET: usize = MAX_BATCH_BYTES / MSG_HEADER_LEN;
 
 /*
  * 미수신 상태 규약
@@ -106,13 +111,15 @@ impl Control {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Packet {
-    Data(PacketHeader, Vec<Msg>),
+    Data(PacketHeader), // 메시지는 decode에 넘긴 msgs에 채워진다
     Control(Control),
 }
 
 impl Packet {
+    /// msgs를 비우고, 데이터 패킷이면 그 메시지를 채운다. 받는 쪽은 패킷마다 같은 Vec을 다시 쓴다.
     /// 메시지 payload는 datagram을 복사하지 않고 그 안을 가리킨다.
-    pub fn decode(mut buf: Bytes) -> Result<Packet> {
+    pub fn decode(mut buf: Bytes, msgs: &mut Vec<Msg>) -> Result<Packet> {
+        msgs.clear();
         check_crc(&buf)?;
         buf.advance(CRC_LEN);
         if buf.is_empty() {
@@ -129,7 +136,8 @@ impl Packet {
                     ack: buf.get_u16(),
                     ack_bits: buf.get_u32(),
                 };
-                return Ok(Packet::Data(header, Msg::decode_message(buf)?));
+                Msg::decode_message(buf, msgs)?;
+                return Ok(Packet::Data(header));
             }
             // 필드는 적힌 순서대로 읽힌다.
             REQUEST => {
@@ -220,8 +228,15 @@ fn decode_channel(byte: u8) -> Result<Channel> {
     }
 }
 
-// [channel: u8][msg_id: u16][len: u16][payload]
-// msg_id는 채널마다 따로 센다. Unreliable의 msg_id는 받는 쪽이 보지 않는다.
+/// msg_id를 싣는 채널인지. encode와 decode가 같이 본다.
+fn has_msg_id(channel: Channel) -> bool {
+    match channel {
+        Channel::Ordered | Channel::Unordered => true,
+        Channel::Unreliable => false,
+    }
+}
+
+// msg_id는 채널마다 따로 센다. msg_id를 싣지 않는 채널(Unreliable)은 decode에서 0이 된다.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Msg {
     pub channel: Channel,
@@ -230,13 +245,18 @@ pub struct Msg {
 }
 
 impl Msg {
-    pub fn encode_packet(header: &PacketHeader, msgs: &[Msg], dst: &mut BytesMut) -> Result<()> {
-        let mut total_len: usize = CRC_LEN + PACKET_HEADER_LEN;
+    /// 패킷 안에서 차지하는 바이트
+    pub fn wire_len(&self) -> usize {
+        let msg_id_len = if has_msg_id(self.channel) {
+            MSG_ID_LEN
+        } else {
+            0
+        };
+        MSG_HEADER_LEN + msg_id_len + self.payload.len()
+    }
 
-        total_len += msgs
-            .iter()
-            .map(|msg| MSG_HEADER_LEN + msg.payload.len())
-            .sum::<usize>();
+    pub fn encode_packet(header: &PacketHeader, msgs: &[Msg], dst: &mut BytesMut) -> Result<()> {
+        let total_len = CRC_LEN + PACKET_HEADER_LEN + msgs.iter().map(Msg::wire_len).sum::<usize>();
 
         if total_len > MAX_PACKET_SIZE {
             return Err(Error::TooLarge);
@@ -256,8 +276,10 @@ impl Msg {
         // assemble msgs
         for msg in msgs {
             dst.put_u8(encode_channel(msg.channel));
-            dst.put_u16(msg.msg_id);
-            dst.put_u16(msg.payload.len() as u16);
+            dst.put_u16((msg.wire_len() - MSG_HEADER_LEN) as u16);
+            if has_msg_id(msg.channel) {
+                dst.put_u16(msg.msg_id);
+            }
             dst.extend_from_slice(&msg.payload);
         }
 
@@ -265,24 +287,29 @@ impl Msg {
         Ok(())
     }
 
-    /// buf: 패킷 헤더를 제외한 나머지 메시지 전용 바이트
-    pub fn decode_message(mut buf: Bytes) -> Result<Vec<Msg>> {
-        let mut msgs: Vec<Msg> = Vec::new();
-
+    /// buf: 패킷 헤더를 제외한 나머지 메시지 전용 바이트. 읽은 메시지를 msgs 뒤에 붙인다.
+    pub fn decode_message(mut buf: Bytes, msgs: &mut Vec<Msg>) -> Result<()> {
         while !buf.is_empty() {
             // 미완성 헤더
             if buf.len() < MSG_HEADER_LEN {
                 return Err(Error::Malformed("incomplete header"));
             }
             let channel = decode_channel(buf.get_u8())?;
-            let msg_id = buf.get_u16();
             let msg_len = buf.get_u16() as usize;
 
             if buf.len() < msg_len {
                 return Err(Error::Malformed("incomplete payload"));
             }
 
-            let payload = buf.split_to(msg_len);
+            let mut payload = buf.split_to(msg_len);
+            let msg_id = if has_msg_id(channel) {
+                if payload.len() < MSG_ID_LEN {
+                    return Err(Error::Malformed("missing msg_id"));
+                }
+                payload.get_u16()
+            } else {
+                0
+            };
             msgs.push(Msg {
                 channel,
                 msg_id,
@@ -290,7 +317,7 @@ impl Msg {
             });
         }
 
-        Ok(msgs)
+        Ok(())
     }
 }
 
@@ -309,14 +336,21 @@ mod tests {
     }
 
     fn decode(pkt: &[u8]) -> Result<Packet> {
-        Packet::decode(Bytes::copy_from_slice(pkt))
+        Packet::decode(Bytes::copy_from_slice(pkt), &mut Vec::new())
     }
 
     fn decode_packet(pkt: &[u8]) -> (PacketHeader, Vec<Msg>) {
-        match decode(pkt).unwrap() {
-            Packet::Data(header, msgs) => (header, msgs),
+        let mut msgs = Vec::new();
+        match Packet::decode(Bytes::copy_from_slice(pkt), &mut msgs).unwrap() {
+            Packet::Data(header) => (header, msgs),
             other => panic!("expected data packet, got {other:?}"),
         }
+    }
+
+    fn decode_msgs(buf: Bytes) -> Result<Vec<Msg>> {
+        let mut msgs = Vec::new();
+        Msg::decode_message(buf, &mut msgs)?;
+        Ok(msgs)
     }
 
     /// 본문 앞에 맞는 crc32를 붙인다. 형식 검사를 보는 테스트는 crc32가 맞아야 그 검사까지 간다.
@@ -447,12 +481,12 @@ mod tests {
             // type=0, PacketHeader: token=0x1112131415161718, seq=0x0102, ack=0x0304, ack_bits=0x05060708
             0x00, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18,
             0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
-            // msg 1: Ordered, id=0x0001, len=5, "hello"
-            0x00, 0x00, 0x01, 0x00, 0x05, b'h', b'e', b'l', b'l', b'o',
-            // msg 2: Unordered, id=0x0002, len=0, ""
-            0x01, 0x00, 0x02, 0x00, 0x00,
-            // msg 3: Unreliable, id=0, len=6, "world!"
-            0x02, 0x00, 0x00, 0x00, 0x06, b'w', b'o', b'r', b'l', b'd', b'!',
+            // msg 1: Ordered, len=7, id=0x0001, "hello"
+            0x00, 0x00, 0x07, 0x00, 0x01, b'h', b'e', b'l', b'l', b'o',
+            // msg 2: Unordered, len=2, id=0x0002, ""
+            0x01, 0x00, 0x02, 0x00, 0x02,
+            // msg 3: Unreliable, len=6, "world!" (msg_id를 싣지 않는다)
+            0x02, 0x00, 0x06, b'w', b'o', b'r', b'l', b'd', b'!',
         ];
         assert_eq!(&buf[CRC_LEN..], expected_wire); // crc32 뒤의 바이트
 
@@ -484,7 +518,7 @@ mod tests {
         assert!(matches!(err, Error::TooLarge));
         assert!(untouched.is_empty());
 
-        // 다중 메시지 합산이 정확히 MAX_PACKET_SIZE(4 + 17 + (5 + 584) + (5 + 585) = 1200)이면 성공
+        // 다중 메시지 합산이 정확히 MAX_PACKET_SIZE(4 + 17 + (3 + 2 + 584) + (3 + 2 + 585) = 1200)이면 성공
         let exact_batch = vec![
             msg(Ordered, 1, Bytes::from(vec![0x11; 584])),
             msg(Ordered, 2, Bytes::from(vec![0x22; 585])),
@@ -509,43 +543,56 @@ mod tests {
         // 남은 바이트가 1..MSG_HEADER_LEN인 경우
         for len in 1..MSG_HEADER_LEN {
             let buf = vec![0u8; len];
-            let err = Msg::decode_message(Bytes::from(buf)).unwrap_err();
-            assert!(matches!(err, Error::Malformed(_)));
+            let err = decode_msgs(Bytes::from(buf)).unwrap_err();
+            assert!(matches!(err, Error::Malformed("incomplete header")));
         }
 
         // 정상 메시지 뒤에 잘린 헤더가 붙은 경우
         let trailing_truncated: &[u8] = &[
-            0x00, 0x00, 0x01, 0x00, 0x02, b'o', b'k', // 정상 메시지 1개
-            0x00, 0x00, 0x02, // 3바이트만 남은 잘린 헤더
+            0x00, 0x00, 0x04, 0x00, 0x01, b'o', b'k', // 정상 메시지 1개
+            0x00, 0x00, // 2바이트만 남은 잘린 헤더
         ];
-        let err = Msg::decode_message(Bytes::copy_from_slice(trailing_truncated)).unwrap_err();
-        assert!(matches!(err, Error::Malformed(_)));
+        let err = decode_msgs(Bytes::copy_from_slice(trailing_truncated)).unwrap_err();
+        assert!(matches!(err, Error::Malformed("incomplete header")));
     }
 
     #[test]
     fn decode_message_rejects_truncated_payload() {
-        // len = 5인데 payload가 0바이트 또는 3바이트만 남은 경우
-        let missing_all: &[u8] = &[0x00, 0x00, 0x01, 0x00, 0x05];
-        let err = Msg::decode_message(Bytes::copy_from_slice(missing_all)).unwrap_err();
-        assert!(matches!(err, Error::Malformed(_)));
+        // len = 7(msg_id 2 + payload 5)인데 채널 바이트가 0바이트 또는 5바이트만 남은 경우
+        let missing_all: &[u8] = &[0x00, 0x00, 0x07];
+        let err = decode_msgs(Bytes::copy_from_slice(missing_all)).unwrap_err();
+        assert!(matches!(err, Error::Malformed("incomplete payload")));
 
-        let partial_payload: &[u8] = &[0x00, 0x00, 0x01, 0x00, 0x05, b'h', b'e', b'l'];
-        let err = Msg::decode_message(Bytes::copy_from_slice(partial_payload)).unwrap_err();
-        assert!(matches!(err, Error::Malformed(_)));
+        let partial_payload: &[u8] = &[0x00, 0x00, 0x07, 0x00, 0x01, b'h', b'e', b'l'];
+        let err = decode_msgs(Bytes::copy_from_slice(partial_payload)).unwrap_err();
+        assert!(matches!(err, Error::Malformed("incomplete payload")));
 
         // 첫 메시지는 정상이지만 두 번째 메시지의 payload가 잘린 경우
         let second_truncated: &[u8] = &[
-            0x00, 0x00, 0x01, 0x00, 0x02, b'h', b'i', // 정상 메시지
-            0x00, 0x00, 0x02, 0x00, 0x04, b'a', b'b', // 2바이트 부족
+            0x00, 0x00, 0x04, 0x00, 0x01, b'h', b'i', // 정상 메시지
+            0x00, 0x00, 0x06, 0x00, 0x02, b'a', b'b', // 2바이트 부족
         ];
-        let err = Msg::decode_message(Bytes::copy_from_slice(second_truncated)).unwrap_err();
-        assert!(matches!(err, Error::Malformed(_)));
+        let err = decode_msgs(Bytes::copy_from_slice(second_truncated)).unwrap_err();
+        assert!(matches!(err, Error::Malformed("incomplete payload")));
+    }
+
+    #[test]
+    fn decode_message_rejects_msg_id_shorter_than_two_bytes() {
+        // msg_id를 싣는 채널인데 len이 2보다 작다. 검사가 없으면 get_u16이 panic한다.
+        for short in [&[0x00, 0x00, 0x00][..], &[0x01, 0x00, 0x01, 0xff]] {
+            let err = decode_msgs(Bytes::copy_from_slice(short)).unwrap_err();
+            assert!(matches!(err, Error::Malformed("missing msg_id")));
+        }
+
+        // msg_id를 싣지 않는 Unreliable은 len 0이 빈 메시지다.
+        let empty_unreliable = decode_msgs(Bytes::from_static(&[0x02, 0x00, 0x00])).unwrap();
+        assert_eq!(empty_unreliable, vec![msg(Unreliable, 0, Bytes::new())]);
     }
 
     #[test]
     fn decode_message_rejects_unknown_channel() {
-        let unknown: &[u8] = &[0x03, 0x00, 0x01, 0x00, 0x00];
-        let err = Msg::decode_message(Bytes::copy_from_slice(unknown)).unwrap_err();
+        let unknown: &[u8] = &[0x03, 0x00, 0x00];
+        let err = decode_msgs(Bytes::copy_from_slice(unknown)).unwrap_err();
         assert!(matches!(err, Error::Malformed(_)));
     }
 }

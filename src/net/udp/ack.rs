@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use bytes::{Bytes, BytesMut};
 
-use super::packet::{MAX_BATCH_BYTES, MSG_HEADER_LEN, Msg, PacketHeader};
+use super::packet::{MAX_BATCH_BYTES, Msg, PacketHeader};
 use crate::net::Channel;
 use crate::util::seq_gt;
 
@@ -201,7 +201,7 @@ impl SendAckState {
         let mut batch_bytes: usize = 0;
 
         for (i, msg) in msgs.iter().enumerate() {
-            let entry_len = MSG_HEADER_LEN + msg.payload.len();
+            let entry_len = msg.wire_len();
             if i > start && batch_bytes + entry_len > MAX_BATCH_BYTES {
                 packets.push(self.flush_batch(&msgs[start..i], now, token, ack, ack_bits, buf));
                 start = i;
@@ -267,8 +267,9 @@ mod tests {
     }
 
     fn decode_packet(pkt: &[u8]) -> (PacketHeader, Vec<Msg>) {
-        match Packet::decode(Bytes::copy_from_slice(pkt)).unwrap() {
-            Packet::Data(header, msgs) => (header, msgs),
+        let mut msgs = Vec::new();
+        match Packet::decode(Bytes::copy_from_slice(pkt), &mut msgs).unwrap() {
+            Packet::Data(header) => (header, msgs),
             other => panic!("expected data packet, got {other:?}"),
         }
     }

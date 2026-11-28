@@ -11,7 +11,7 @@ mod peer;
 use crate::error::{Error, Result};
 use crate::net::{Channel, DisconnectReason, Event, PeerId, PeerSender};
 use bytes::{Bytes, BytesMut};
-use packet::{Control, Packet};
+use packet::{Control, MAX_MSGS_PER_PACKET, Packet};
 use peer::{Peer, PeerTable};
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
@@ -61,6 +61,7 @@ pub async fn serve<F: Future>(
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Channel, Bytes)>();
     let mut recv_buf = BytesMut::with_capacity(CHUNK);
     let mut send_buf = BytesMut::with_capacity(CHUNK);
+    let mut msgs = Vec::with_capacity(MAX_MSGS_PER_PACKET); // 받은 패킷의 메시지. 패킷마다 비워서 다시 쓴다
     let mut interval = tokio::time::interval(tick_interval);
     let mut failed: Vec<(SocketAddr, DisconnectReason)> = Vec::new();
 
@@ -71,7 +72,7 @@ pub async fn serve<F: Future>(
         tokio::select! {
             res = socket.recv_buf_from(&mut recv_buf) => {
                 let (len, addr) = res?;
-                let packet = match Packet::decode(recv_buf.split_to(len).freeze()) {
+                let packet = match Packet::decode(recv_buf.split_to(len).freeze(), &mut msgs) {
                     Ok(packet) => packet,
                     Err(e) => {
                         warn!(peer = %addr, error = %e, "malformed packet");
@@ -123,14 +124,14 @@ pub async fn serve<F: Future>(
                     }
                     // 서버가 보내는 패킷이 서버에 왔다.
                     Packet::Control(Control::Challenge { .. } | Control::Accept { .. }) => {}
-                    Packet::Data(header, msgs) => {
+                    Packet::Data(header) => {
                         // 같은 주소의 이전 연결이 보낸 패킷은 버린다. last_seen도 갱신하지 않는다.
                         let Some(peer) = table.touch(addr, header.token, now) else {
                             continue;
                         };
                         // 메시지가 든 패킷은 바로 ack한다. ack만 든 패킷에도 ack하면 양쪽이 끝없이 주고받는다.
                         let need_ack = !msgs.is_empty();
-                        let payloads = peer.receive(&header, msgs, now);
+                        let payloads = peer.receive(&header, msgs.drain(..), now);
                         match peer.poll(now, need_ack, &mut send_buf) {
                             Ok(packets) => send_packets(&socket, addr, packets).await,
                             Err(reason) => failed.push((addr, reason)),
@@ -213,6 +214,7 @@ pub async fn connect<F: Future>(
     let mut interval = tokio::time::interval(tick_interval);
     let mut recv_buf = BytesMut::with_capacity(CHUNK);
     let mut send_buf = BytesMut::with_capacity(CHUNK);
+    let mut msgs = Vec::with_capacity(MAX_MSGS_PER_PACKET); // 받은 패킷의 메시지. 패킷마다 비워서 다시 쓴다
 
     // request loop (Client to Server)
     let token = loop {
@@ -231,7 +233,7 @@ pub async fn connect<F: Future>(
                 if addr != server {
                     continue;
                 }
-                let Ok(Packet::Control(control)) = Packet::decode(datagram) else {
+                let Ok(Packet::Control(control)) = Packet::decode(datagram, &mut msgs) else {
                     continue;
                 };
                 match (sending, control) {
@@ -272,7 +274,7 @@ pub async fn connect<F: Future>(
                 if addr != server {
                     continue;
                 }
-                let packet = match Packet::decode(datagram) {
+                let packet = match Packet::decode(datagram, &mut msgs) {
                     Ok(packet) => packet,
                     Err(e) => {
                         warn!(peer = %addr, error = %e, "malformed packet");
@@ -285,12 +287,12 @@ pub async fn connect<F: Future>(
                     // 핸드셰이크 뒤 늦게 온 challenge와 accept, 다른 연결의 disconnect
                     Packet::Control(..) => {}
                     // 서버가 끊고 새로 시작했으면 그 패킷은 이 연결의 것이 아니다.
-                    Packet::Data(header, _) if header.token != token => {}
-                    Packet::Data(header, msgs) => {
+                    Packet::Data(header) if header.token != token => {}
+                    Packet::Data(header) => {
                         peer.touch(now);
                         // 메시지가 든 패킷은 바로 ack한다. ack만 든 패킷에도 ack하면 양쪽이 끝없이 주고받는다.
                         let need_ack = !msgs.is_empty();
-                        let payloads = peer.receive(&header, msgs, now);
+                        let payloads = peer.receive(&header, msgs.drain(..), now);
                         let failed = match peer.poll(now, need_ack, &mut send_buf) {
                             Ok(packets) => {
                                 send_packets(&socket, server, packets).await;
@@ -409,19 +411,20 @@ mod tests {
         )
     }
 
-    /// wait 안에 keep이 고른 패킷이 오면 돌려준다. 고르지 않은 패킷은 건너뛴다.
+    /// wait 안에 keep이 고른 패킷이 오면 그 패킷과 메시지를 돌려준다. 고르지 않은 패킷은 건너뛴다.
     async fn recv_packet(
         sock: &UdpSocket,
         wait: Duration,
-        keep: impl Fn(&Packet) -> bool,
-    ) -> Option<Packet> {
+        keep: impl Fn(&Packet, &[Msg]) -> bool,
+    ) -> Option<(Packet, Vec<Msg>)> {
         let mut buf = [0u8; MAX_PACKET_SIZE];
+        let mut msgs = Vec::new();
         tokio::time::timeout(wait, async {
             loop {
                 let n = sock.recv(&mut buf).await.unwrap();
-                let packet = Packet::decode(Bytes::copy_from_slice(&buf[..n])).unwrap();
-                if keep(&packet) {
-                    return packet;
+                let packet = Packet::decode(Bytes::copy_from_slice(&buf[..n]), &mut msgs).unwrap();
+                if keep(&packet, &msgs) {
+                    return (packet, msgs);
                 }
             }
         })
@@ -431,13 +434,11 @@ mod tests {
 
     /// 메시지가 든 데이터 패킷만 돌려준다. ack만 든 패킷(즉시 ack, heartbeat)은 건너뛴다.
     async fn recv_msgs(sock: &UdpSocket, wait: Duration) -> Option<(PacketHeader, Vec<Msg>)> {
-        let packet = recv_packet(
-            sock,
-            wait,
-            |p| matches!(p, Packet::Data(_, msgs) if !msgs.is_empty()),
-        );
+        let packet = recv_packet(sock, wait, |p, msgs| {
+            matches!(p, Packet::Data(_)) && !msgs.is_empty()
+        });
         match packet.await? {
-            Packet::Data(header, msgs) => Some((header, msgs)),
+            (Packet::Data(header), msgs) => Some((header, msgs)),
             _ => unreachable!(),
         }
     }
@@ -457,10 +458,10 @@ mod tests {
         let challenge = recv_packet(
             client,
             Duration::from_secs(1),
-            |p| matches!(p, Packet::Control(Control::Challenge { client_salt: c, .. }) if *c == client_salt),
+            |p, _| matches!(p, Packet::Control(Control::Challenge { client_salt: c, .. }) if *c == client_salt),
         );
         match challenge.await.expect("timed out waiting for challenge") {
-            Packet::Control(Control::Challenge { server_salt, .. }) => server_salt,
+            (Packet::Control(Control::Challenge { server_salt, .. }), _) => server_salt,
             _ => unreachable!(),
         }
     }
@@ -480,7 +481,7 @@ mod tests {
             .unwrap();
         let token = client_salt ^ server_salt;
         let accept = Packet::Control(Control::Accept { token });
-        recv_packet(client, Duration::from_secs(1), |p| *p == accept)
+        recv_packet(client, Duration::from_secs(1), |p, _| *p == accept)
             .await
             .expect("timed out waiting for accept");
         token
@@ -512,9 +513,10 @@ mod tests {
 
         // 메시지가 든 패킷은 바로 ack한다. 다음 heartbeat는 5s 뒤라 1s 안에 오는 ack는 즉시 ack다.
         // serve가 시작할 때 interval의 첫 tick이 heartbeat(ack = u16::MAX)를 먼저 보낼 수 있어 건너뛴다.
-        let acks_hello = |p: &Packet| matches!(p, Packet::Data(header, _) if header.ack == 0);
+        let acks_hello =
+            |p: &Packet, _: &[Msg]| matches!(p, Packet::Data(header) if header.ack == 0);
         let ack = recv_packet(&client, Duration::from_secs(1), acks_hello).await;
-        assert!(matches!(ack, Some(Packet::Data(_, msgs)) if msgs.is_empty()));
+        assert!(matches!(ack, Some((Packet::Data(_), msgs)) if msgs.is_empty()));
 
         client.send(&data(token, 1, b"world")).await.unwrap();
         assert!(matches!(
@@ -545,7 +547,7 @@ mod tests {
         handle.await.unwrap().unwrap();
         let disconnect = Packet::Control(Control::Disconnect { token });
         assert!(
-            recv_packet(&client, Duration::from_secs(1), |p| *p == disconnect)
+            recv_packet(&client, Duration::from_secs(1), |p, _| *p == disconnect)
                 .await
                 .is_some()
         );
@@ -1173,12 +1175,12 @@ mod tests {
         let wait = Duration::from_secs(1);
 
         // 첫 request에는 답하지 않는다. 같은 request가 다시 와야 challenge로 답한다.
-        let Some(Packet::Control(request @ Control::Request { client_salt })) =
-            recv_packet(&server, wait, |_| true).await
+        let Some((Packet::Control(request @ Control::Request { client_salt }), _)) =
+            recv_packet(&server, wait, |_, _| true).await
         else {
             panic!("expected request");
         };
-        recv_packet(&server, wait, |p| *p == Packet::Control(request))
+        recv_packet(&server, wait, |p, _| *p == Packet::Control(request))
             .await
             .expect("request not resent");
         let server_salt = 0x5a5a;
@@ -1198,10 +1200,10 @@ mod tests {
             client_salt,
             server_salt,
         });
-        recv_packet(&server, wait, |p| *p == response)
+        recv_packet(&server, wait, |p, _| *p == response)
             .await
             .expect("no response after challenge");
-        recv_packet(&server, wait, |p| *p == response)
+        recv_packet(&server, wait, |p, _| *p == response)
             .await
             .expect("response not resent");
         server

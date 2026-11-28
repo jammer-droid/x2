@@ -128,8 +128,7 @@ CH2 `ChannelState`를 `Reliable`로
 
 ## 이 뒤
 
-- 대용량 채널(분할·재조립): 계획을 닫으며 [백로그](../backlog.md)에 시작할 수 있다고 적었다. 처음으로 모양이 다른 variant가 들어온다. 채널 등록 지점(`Channel` variant, `new_all`, `encode_channel`, `decode_channel`)을 그때 직접 고쳐 보고, 부담이 보이면 `Channel::ALL`과 `#[repr(u8)]`로 모은다.
-- 채널별 메시지 헤더: `msg_id`를 공통 메시지 헤더에서 채널 쪽으로 옮긴다. 대용량 채널 뒤에 한다.
+- 대용량 채널(분할·재조립)과 채널별 메시지 헤더: [대용량 채널 계획](large.md)에서 헤더를 먼저 옮기고 이어서 한다. 처음으로 모양이 다른 variant가 들어온다. 채널 등록 지점(`Channel` variant, `new_all`, `encode_channel`, `decode_channel`)을 그때 직접 고쳐 보고, 부담이 보이면 `Channel::ALL`과 `#[repr(u8)]`로 모은다.
 - 연결 뒤의 제어(disconnect, ping)를 채널로 옮길지는 따로 본다. 연결 수립은 채널에 올리지 않는다. 채널은 `Peer` 안에 있고 `Peer`는 연결된 뒤에 생긴다. 방향 메모(ENet 방식)는 `03e2557`의 net 계획 N4에 있다.
 
 ## 진행 기록
