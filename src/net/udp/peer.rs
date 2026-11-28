@@ -21,9 +21,7 @@ pub struct Peer {
     addr: SocketAddr,
     pub token: u64,
     last_seen: Instant,
-    recv_ack: RecvAckState,
-    send_ack: SendAckState,
-    channels: [Chan; channel::COUNT],
+    data: DataLink,
 }
 
 impl Peer {
@@ -32,9 +30,7 @@ impl Peer {
             addr,
             token,
             last_seen: now,
-            recv_ack: RecvAckState::new(),
-            send_ack: SendAckState::new(INITIAL_RTO, MIN_RTO, MAX_RTO),
-            channels: channel::new_all(),
+            data: DataLink::new(),
         }
     }
 
@@ -47,12 +43,55 @@ impl Peer {
     }
 
     pub fn send(&mut self, channel: Channel, payload: Bytes) {
+        self.data.enqueue(channel, payload);
+    }
+
+    pub fn receive(
+        &mut self,
+        header: &PacketHeader,
+        msgs: impl Iterator<Item = Msg>,
+        now: Instant,
+        out: &mut Vec<Bytes>,
+    ) {
+        self.data.receive(header, msgs, now, out);
+    }
+
+    pub fn poll(
+        &mut self,
+        now: Instant,
+        need_ack: bool,
+        buf: &mut BytesMut,
+        msgs: &mut Vec<Msg>,
+        out: &mut Vec<Bytes>,
+    ) -> Result<(), DisconnectReason> {
+        let _span = debug_span!("udp", peer = %self.addr).entered();
+        self.data.poll(now, self.token, need_ack, buf, msgs, out)
+    }
+}
+
+/// Data 패킷 파이프라인: seq/ack와 메시지 채널.
+struct DataLink {
+    recv_ack: RecvAckState,
+    send_ack: SendAckState,
+    channels: [Chan; channel::COUNT],
+}
+
+impl DataLink {
+    fn new() -> Self {
+        Self {
+            recv_ack: RecvAckState::new(),
+            send_ack: SendAckState::new(INITIAL_RTO, MIN_RTO, MAX_RTO),
+            channels: channel::new_all(),
+        }
+    }
+
+    fn enqueue(&mut self, channel: Channel, payload: Bytes) {
         self.channels[channel as usize].enqueue(payload);
     }
 
     /// 받은 패킷을 처리하고, 앱에 올릴 payload를 out에 순서대로 넣는다.
     /// Ordered는 빠진 번호가 채워질 때까지 붙잡고, Unordered는 중복만 거른다.
-    pub fn receive(
+    fn receive(
         &mut self,
         header: &PacketHeader,
         msgs: impl Iterator<Item = Msg>,
@@ -76,15 +115,15 @@ impl Peer {
     /// 새 메시지와 RTO가 지난 메시지를 buf에 패킷으로 쓰고 out에 넣는다.
     /// 보낼 메시지가 없고 need_ack이면 ack만 담은 패킷을 하나 만든다.
     /// msgs는 채널이 내놓은 메시지를 담는 작업 공간이다. 호출하는 쪽이 peer들 사이에서 같이 쓴다.
-    pub fn poll(
+    fn poll(
         &mut self,
         now: Instant,
+        token: u64,
         need_ack: bool,
         buf: &mut BytesMut,
         msgs: &mut Vec<Msg>,
         out: &mut Vec<Bytes>,
     ) -> Result<(), DisconnectReason> {
-        let _span = debug_span!("udp", peer = %self.addr).entered();
         let (ack, ack_bits) = self.recv_ack.to_header_ack();
 
         // 각 채널의 pending 목록에서 전송할 메시지를 가져오고,
@@ -95,9 +134,10 @@ impl Peer {
             channel.take_sendable(now, rto, MAX_RETRIES, msgs)?;
         }
         // 메시지를 패킷으로 묶는다.
+        // out에 다른 Link의 패킷이 먼저 들어 있을 수 있어, 이번에 넣은 Data 패킷 수만 센다.
         let before = out.len();
         self.send_ack
-            .send(msgs, now, self.token, ack, ack_bits, buf, out);
+            .send(msgs, now, token, ack, ack_bits, buf, out);
 
         let channels = &self.channels;
         // 이미 ack를 받은 메시지는 forget
@@ -105,7 +145,7 @@ impl Peer {
             .forget(|(channel, msg_id)| channels[channel as usize].is_pending(msg_id));
 
         if out.len() == before && need_ack {
-            out.push(self.send_ack.build_ack_only(self.token, ack, ack_bits, buf));
+            out.push(self.send_ack.build_ack_only(token, ack, ack_bits, buf));
         }
         Ok(())
     }
