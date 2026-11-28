@@ -10,7 +10,7 @@ mod peer;
 
 use crate::error::{Error, Result};
 use crate::net::{Channel, DisconnectReason, Event, PeerId, PeerSender};
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use packet::{Control, Packet};
 use peer::{Peer, PeerTable};
 use tokio::net::UdpSocket;
@@ -18,6 +18,9 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 pub const MAX_PACKET_SIZE: usize = 1200;
+/// 송수신 버퍼 덩어리. datagram과 패킷을 앞에서부터 길이만큼 잘라 쓰고,
+/// 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
+const CHUNK: usize = 64 * 1024;
 
 async fn send_packets(
     socket: &UdpSocket,
@@ -56,16 +59,19 @@ pub async fn serve<F: Future>(
     let secret = RandomState::new(); // server secret key
     let mut table = PeerTable::new(timeout);
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Channel, Bytes)>();
-    let mut buf = [0u8; MAX_PACKET_SIZE];
+    let mut recv_buf = BytesMut::with_capacity(CHUNK);
+    let mut send_buf = BytesMut::with_capacity(CHUNK);
     let mut interval = tokio::time::interval(tick_interval);
     let mut failed: Vec<(SocketAddr, DisconnectReason)> = Vec::new();
 
     // events가 닫혔으면 앱이 끝난 것이므로 같이 끝낸다.
     loop {
+        // recv_buf_from은 남은 공간에만 쓴다.
+        recv_buf.reserve(MAX_PACKET_SIZE);
         tokio::select! {
-            res = socket.recv_from(&mut buf) => {
+            res = socket.recv_buf_from(&mut recv_buf) => {
                 let (len, addr) = res?;
-                let packet = match Packet::decode(&buf[..len]) {
+                let packet = match Packet::decode(recv_buf.split_to(len).freeze()) {
                     Ok(packet) => packet,
                     Err(e) => {
                         warn!(peer = %addr, error = %e, "malformed packet");
@@ -125,7 +131,7 @@ pub async fn serve<F: Future>(
                         // 메시지가 든 패킷은 바로 ack한다. ack만 든 패킷에도 ack하면 양쪽이 끝없이 주고받는다.
                         let need_ack = !msgs.is_empty();
                         let payloads = peer.receive(&header, msgs, now);
-                        match peer.poll(now, need_ack) {
+                        match peer.poll(now, need_ack, &mut send_buf) {
                             Ok(packets) => send_packets(&socket, addr, packets).await,
                             Err(reason) => failed.push((addr, reason)),
                         }
@@ -143,7 +149,7 @@ pub async fn serve<F: Future>(
                     continue;
                 };
                 peer.send(channel, payload);
-                match peer.poll(Instant::now(), false) {
+                match peer.poll(Instant::now(), false, &mut send_buf) {
                     Ok(packets) => send_packets(&socket, addr, packets).await,
                     Err(reason) => failed.push((addr, reason)),
                 }
@@ -156,7 +162,7 @@ pub async fn serve<F: Future>(
                     }
                 }
                 for (addr, peer) in &mut table.peers {
-                    match peer.poll(now, true) {
+                    match peer.poll(now, true, &mut send_buf) {
                         Ok(packets) => send_packets(&socket, *addr, packets).await,
                         Err(reason) => failed.push((*addr, reason)),
                     }
@@ -205,10 +211,12 @@ pub async fn connect<F: Future>(
     let mut sending = Control::Request { client_salt };
     let deadline = Instant::now() + timeout;
     let mut interval = tokio::time::interval(tick_interval);
-    let mut buf = [0u8; MAX_PACKET_SIZE];
+    let mut recv_buf = BytesMut::with_capacity(CHUNK);
+    let mut send_buf = BytesMut::with_capacity(CHUNK);
 
     // request loop (Client to Server)
     let token = loop {
+        recv_buf.reserve(MAX_PACKET_SIZE);
         tokio::select! {
             // 매 틱마다 서버에게 Request 패킷을 보낸다.
             _ = interval.tick() => {
@@ -217,12 +225,13 @@ pub async fn connect<F: Future>(
                 }
                 socket.send_to(&sending.encode(), server).await?;
             }
-            res = socket.recv_from(&mut buf) => {
+            res = socket.recv_buf_from(&mut recv_buf) => {
                 let (len, addr) = res?;
+                let datagram = recv_buf.split_to(len).freeze();
                 if addr != server {
                     continue;
                 }
-                let Ok(Packet::Control(control)) = Packet::decode(&buf[..len]) else {
+                let Ok(Packet::Control(control)) = Packet::decode(datagram) else {
                     continue;
                 };
                 match (sending, control) {
@@ -255,13 +264,15 @@ pub async fn connect<F: Future>(
     }
 
     let reason = loop {
+        recv_buf.reserve(MAX_PACKET_SIZE);
         tokio::select! {
-            res = socket.recv_from(&mut buf) => {
+            res = socket.recv_buf_from(&mut recv_buf) => {
                 let (len, addr) = res?;
+                let datagram = recv_buf.split_to(len).freeze();
                 if addr != server {
                     continue;
                 }
-                let packet = match Packet::decode(&buf[..len]) {
+                let packet = match Packet::decode(datagram) {
                     Ok(packet) => packet,
                     Err(e) => {
                         warn!(peer = %addr, error = %e, "malformed packet");
@@ -280,7 +291,7 @@ pub async fn connect<F: Future>(
                         // 메시지가 든 패킷은 바로 ack한다. ack만 든 패킷에도 ack하면 양쪽이 끝없이 주고받는다.
                         let need_ack = !msgs.is_empty();
                         let payloads = peer.receive(&header, msgs, now);
-                        let failed = match peer.poll(now, need_ack) {
+                        let failed = match peer.poll(now, need_ack, &mut send_buf) {
                             Ok(packets) => {
                                 send_packets(&socket, server, packets).await;
                                 None
@@ -300,7 +311,7 @@ pub async fn connect<F: Future>(
             }
             Some((_, _, channel, payload)) = out_rx.recv() => {
                 peer.send(channel, payload);
-                match peer.poll(Instant::now(), false) {
+                match peer.poll(Instant::now(), false, &mut send_buf) {
                     Ok(packets) => send_packets(&socket, server, packets).await,
                     Err(reason) => break reason,
                 }
@@ -310,7 +321,7 @@ pub async fn connect<F: Future>(
                 if peer.is_expired(now, timeout) {
                     break DisconnectReason::Timeout;
                 }
-                match peer.poll(now, true) {
+                match peer.poll(now, true, &mut send_buf) {
                     Ok(packets) => send_packets(&socket, server, packets).await,
                     Err(reason) => break reason,
                 }
@@ -408,7 +419,7 @@ mod tests {
         tokio::time::timeout(wait, async {
             loop {
                 let n = sock.recv(&mut buf).await.unwrap();
-                let packet = Packet::decode(&buf[..n]).unwrap();
+                let packet = Packet::decode(Bytes::copy_from_slice(&buf[..n])).unwrap();
                 if keep(&packet) {
                     return packet;
                 }

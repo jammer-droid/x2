@@ -111,8 +111,10 @@ pub enum Packet {
 }
 
 impl Packet {
-    pub fn decode(datagram: &[u8]) -> Result<Packet> {
-        let mut buf = check_crc(datagram)?;
+    /// 메시지 payload는 datagram을 복사하지 않고 그 안을 가리킨다.
+    pub fn decode(mut buf: Bytes) -> Result<Packet> {
+        check_crc(&buf)?;
+        buf.advance(CRC_LEN);
         if buf.is_empty() {
             return Err(Error::Malformed("empty packet"));
         }
@@ -131,33 +133,33 @@ impl Packet {
             }
             // 필드는 적힌 순서대로 읽힌다.
             REQUEST => {
-                control_len(buf, 8)?;
+                control_len(&buf, 8)?;
                 Control::Request {
                     client_salt: buf.get_u64(),
                 }
             }
             CHALLENGE => {
-                control_len(buf, 16)?;
+                control_len(&buf, 16)?;
                 Control::Challenge {
                     client_salt: buf.get_u64(),
                     server_salt: buf.get_u64(),
                 }
             }
             RESPONSE => {
-                control_len(buf, 16)?;
+                control_len(&buf, 16)?;
                 Control::Response {
                     client_salt: buf.get_u64(),
                     server_salt: buf.get_u64(),
                 }
             }
             ACCEPT => {
-                control_len(buf, 8)?;
+                control_len(&buf, 8)?;
                 Control::Accept {
                     token: buf.get_u64(),
                 }
             }
             DISCONNECT => {
-                control_len(buf, 8)?;
+                control_len(&buf, 8)?;
                 Control::Disconnect {
                     token: buf.get_u64(),
                 }
@@ -181,8 +183,8 @@ fn write_crc(packet: &mut [u8]) {
     packet[..CRC_LEN].copy_from_slice(&crc.to_be_bytes());
 }
 
-/// crc32가 맞으면 그 뒤의 본문을 돌려준다. 우리 패킷인지 다른 무엇보다 먼저 본다.
-fn check_crc(datagram: &[u8]) -> Result<&[u8]> {
+/// crc32가 맞는지 본다. 우리 패킷인지 다른 무엇보다 먼저 본다.
+fn check_crc(datagram: &[u8]) -> Result<()> {
     if datagram.len() < CRC_LEN {
         return Err(Error::Malformed("packet too short"));
     }
@@ -190,7 +192,7 @@ fn check_crc(datagram: &[u8]) -> Result<&[u8]> {
     if head.get_u32() != crc(body) {
         return Err(Error::Malformed("bad crc"));
     }
-    Ok(body)
+    Ok(())
 }
 
 /// 제어 패킷은 type 뒤의 본문 길이가 종류마다 정해져 있다. get_u64는 모자라면 panic하므로 먼저 본다.
@@ -264,7 +266,7 @@ impl Msg {
     }
 
     /// buf: 패킷 헤더를 제외한 나머지 메시지 전용 바이트
-    pub fn decode_message(mut buf: &[u8]) -> Result<Vec<Msg>> {
+    pub fn decode_message(mut buf: Bytes) -> Result<Vec<Msg>> {
         let mut msgs: Vec<Msg> = Vec::new();
 
         while !buf.is_empty() {
@@ -280,8 +282,7 @@ impl Msg {
                 return Err(Error::Malformed("incomplete payload"));
             }
 
-            let payload = Bytes::copy_from_slice(&buf[..msg_len]);
-            buf.advance(msg_len);
+            let payload = buf.split_to(msg_len);
             msgs.push(Msg {
                 channel,
                 msg_id,
@@ -307,8 +308,12 @@ mod tests {
         }
     }
 
+    fn decode(pkt: &[u8]) -> Result<Packet> {
+        Packet::decode(Bytes::copy_from_slice(pkt))
+    }
+
     fn decode_packet(pkt: &[u8]) -> (PacketHeader, Vec<Msg>) {
-        match Packet::decode(pkt).unwrap() {
+        match decode(pkt).unwrap() {
             Packet::Data(header, msgs) => (header, msgs),
             other => panic!("expected data packet, got {other:?}"),
         }
@@ -330,7 +335,7 @@ mod tests {
             with_crc(&[DATA]),
             with_crc(&[0u8; PACKET_HEADER_LEN - 1]),
         ] {
-            let err = Packet::decode(&short).unwrap_err();
+            let err = decode(&short).unwrap_err();
             assert!(matches!(err, Error::Malformed(_)));
         }
     }
@@ -364,13 +369,13 @@ mod tests {
         ] {
             let buf = control.encode();
             assert_eq!(buf.len(), CRC_LEN + len);
-            assert_eq!(Packet::decode(&buf).unwrap(), Packet::Control(control));
+            assert_eq!(decode(&buf).unwrap(), Packet::Control(control));
 
             let body = &buf[CRC_LEN..];
             let short = with_crc(&body[..len - 1]);
             let long = with_crc(&[body, &[0]].concat());
             for bad in [short, long] {
-                assert!(matches!(Packet::decode(&bad), Err(Error::Malformed(_))));
+                assert!(matches!(decode(&bad), Err(Error::Malformed(_))));
             }
         }
     }
@@ -378,7 +383,7 @@ mod tests {
     #[test]
     fn packet_decode_rejects_unknown_type() {
         // crc32가 맞아도 type을 모르면 버린다.
-        let err = Packet::decode(&with_crc(b"raw text")).unwrap_err();
+        let err = decode(&with_crc(b"raw text")).unwrap_err();
         assert!(matches!(err, Error::Malformed(_)));
     }
 
@@ -391,7 +396,7 @@ mod tests {
         // 전송 중 payload의 비트 하나가 바뀌었다.
         let last = buf.len() - 1;
         buf[last] ^= 0b1;
-        assert!(matches!(Packet::decode(&buf), Err(Error::Malformed(_))));
+        assert!(matches!(decode(&buf), Err(Error::Malformed(_))));
     }
 
     #[test]
@@ -407,10 +412,10 @@ mod tests {
             hasher.update(body);
             [&hasher.finalize().to_be_bytes()[..], body].concat()
         };
-        assert!(Packet::decode(&sent_by(PROTOCOL_ID)).is_ok());
+        assert!(decode(&sent_by(PROTOCOL_ID)).is_ok());
         // 형식은 같지만 protocol_id가 다른 쪽(다른 프로그램, 이전 버전)이 보낸 패킷
         assert!(matches!(
-            Packet::decode(&sent_by(PROTOCOL_ID + 1)),
+            decode(&sent_by(PROTOCOL_ID + 1)),
             Err(Error::Malformed(_))
         ));
     }
@@ -504,7 +509,7 @@ mod tests {
         // 남은 바이트가 1..MSG_HEADER_LEN인 경우
         for len in 1..MSG_HEADER_LEN {
             let buf = vec![0u8; len];
-            let err = Msg::decode_message(&buf).unwrap_err();
+            let err = Msg::decode_message(Bytes::from(buf)).unwrap_err();
             assert!(matches!(err, Error::Malformed(_)));
         }
 
@@ -513,7 +518,7 @@ mod tests {
             0x00, 0x00, 0x01, 0x00, 0x02, b'o', b'k', // 정상 메시지 1개
             0x00, 0x00, 0x02, // 3바이트만 남은 잘린 헤더
         ];
-        let err = Msg::decode_message(trailing_truncated).unwrap_err();
+        let err = Msg::decode_message(Bytes::copy_from_slice(trailing_truncated)).unwrap_err();
         assert!(matches!(err, Error::Malformed(_)));
     }
 
@@ -521,11 +526,11 @@ mod tests {
     fn decode_message_rejects_truncated_payload() {
         // len = 5인데 payload가 0바이트 또는 3바이트만 남은 경우
         let missing_all: &[u8] = &[0x00, 0x00, 0x01, 0x00, 0x05];
-        let err = Msg::decode_message(missing_all).unwrap_err();
+        let err = Msg::decode_message(Bytes::copy_from_slice(missing_all)).unwrap_err();
         assert!(matches!(err, Error::Malformed(_)));
 
         let partial_payload: &[u8] = &[0x00, 0x00, 0x01, 0x00, 0x05, b'h', b'e', b'l'];
-        let err = Msg::decode_message(partial_payload).unwrap_err();
+        let err = Msg::decode_message(Bytes::copy_from_slice(partial_payload)).unwrap_err();
         assert!(matches!(err, Error::Malformed(_)));
 
         // 첫 메시지는 정상이지만 두 번째 메시지의 payload가 잘린 경우
@@ -533,14 +538,14 @@ mod tests {
             0x00, 0x00, 0x01, 0x00, 0x02, b'h', b'i', // 정상 메시지
             0x00, 0x00, 0x02, 0x00, 0x04, b'a', b'b', // 2바이트 부족
         ];
-        let err = Msg::decode_message(second_truncated).unwrap_err();
+        let err = Msg::decode_message(Bytes::copy_from_slice(second_truncated)).unwrap_err();
         assert!(matches!(err, Error::Malformed(_)));
     }
 
     #[test]
     fn decode_message_rejects_unknown_channel() {
         let unknown: &[u8] = &[0x03, 0x00, 0x01, 0x00, 0x00];
-        let err = Msg::decode_message(unknown).unwrap_err();
+        let err = Msg::decode_message(Bytes::copy_from_slice(unknown)).unwrap_err();
         assert!(matches!(err, Error::Malformed(_)));
     }
 }

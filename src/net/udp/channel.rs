@@ -12,8 +12,66 @@ use crate::util::seq_gt;
 pub const COUNT: usize = 3;
 
 /// 채널을 Channel 선언 순서대로 하나씩 만든다. Peer는 `channel as usize`로 찾는다.
-pub fn new_all() -> [ChannelState; COUNT] {
-    [Channel::Ordered, Channel::Unordered, Channel::Unreliable].map(ChannelState::new)
+pub fn new_all() -> [Chan; COUNT] {
+    [
+        Chan::Reliable(ChannelState::new(Channel::Ordered)),
+        Chan::Reliable(ChannelState::new(Channel::Unordered)),
+        Chan::Unreliable(Unreliable::default()),
+    ]
+}
+
+/// Channel 종류
+pub enum Chan {
+    Reliable(ChannelState),
+    Unreliable(Unreliable),
+}
+
+impl Chan {
+    pub fn enqueue(&mut self, payload: Bytes) {
+        match self {
+            Chan::Reliable(c) => c.enqueue(payload),
+            Chan::Unreliable(c) => c.enqueue(payload),
+        }
+    }
+
+    pub fn take_sendable(
+        &mut self,
+        now: Instant,
+        rto: Duration,
+        max_retries: u32,
+        out: &mut Vec<Msg>,
+    ) -> Result<(), DisconnectReason> {
+        match self {
+            Chan::Reliable(c) => c.take_sendable(now, rto, max_retries, out),
+            Chan::Unreliable(c) => {
+                c.take_sendable(out);
+                Ok(())
+            }
+        }
+    }
+
+    pub fn on_ack(&mut self, msg_id: u16) {
+        match self {
+            Chan::Reliable(c) => c.on_ack(msg_id),
+            Chan::Unreliable(_) => { /* Unreliable은 메시지 수신 여부를 관리하지 않는다. */
+            }
+        }
+    }
+
+    pub fn is_pending(&self, msg_id: u16) -> bool {
+        match self {
+            Chan::Reliable(c) => c.is_pending(msg_id),
+            Chan::Unreliable(_) => false,
+        }
+    }
+
+    /// 앱에 올릴 payload를 out에 넣는다.
+    pub fn receive(&mut self, msg_id: u16, payload: Bytes, out: &mut Vec<Bytes>) {
+        match self {
+            Chan::Reliable(c) => c.receive(msg_id, payload, out),
+            Chan::Unreliable(_) => out.push(payload),
+        }
+    }
 }
 
 struct PendingMsg {
@@ -22,6 +80,7 @@ struct PendingMsg {
     retries: u32,
 }
 
+// Reliable Channel
 pub struct ChannelState {
     /// 채널 식별자
     channel: Channel,
@@ -136,12 +195,36 @@ impl ChannelState {
         self.pending.contains_key(&msg_id)
     }
 
-    /// 사용자에게 전달할 payload를 반환한다.
-    pub fn receive(&mut self, msg_id: u16, payload: Bytes) -> Vec<Bytes> {
+    /// 사용자에게 전달할 payload를 out에 넣는다.
+    pub fn receive(&mut self, msg_id: u16, payload: Bytes, out: &mut Vec<Bytes>) {
         match &mut self.recv {
-            Some(window) => window.receive(msg_id, payload),
-            None => vec![payload],
+            Some(window) => window.receive(msg_id, payload, out),
+            None => out.push(payload),
         }
+    }
+}
+
+/// Unreliable Channel: fire-and-forget
+#[derive(Default)]
+pub struct Unreliable {
+    next_id: u16,
+    queue: VecDeque<(u16, Bytes)>,
+}
+
+impl Unreliable {
+    fn enqueue(&mut self, payload: Bytes) {
+        let msg_id = self.next_id;
+        self.next_id = msg_id.wrapping_add(1);
+        self.queue.push_back((msg_id, payload));
+    }
+
+    /// 쌓인 메시지를 넣은 순서대로 모두 내놓는다.
+    fn take_sendable(&mut self, out: &mut Vec<Msg>) {
+        out.extend(self.queue.drain(..).map(|(msg_id, payload)| Msg {
+            channel: Channel::Unreliable,
+            msg_id,
+            payload,
+        }));
     }
 }
 
@@ -154,9 +237,9 @@ struct RecvWindow {
 }
 
 impl RecvWindow {
-    fn receive(&mut self, msg_id: u16, payload: Bytes) -> Vec<Bytes> {
+    fn receive(&mut self, msg_id: u16, payload: Bytes, out: &mut Vec<Bytes>) {
         if msg_id == self.next {
-            let mut out = vec![payload];
+            out.push(payload);
             self.next = self.next.wrapping_add(1);
             while let Some(held) = self.ahead.remove(&self.next) {
                 if self.hold {
@@ -164,20 +247,16 @@ impl RecvWindow {
                 }
                 self.next = self.next.wrapping_add(1);
             }
-            out
         } else if seq_gt(msg_id, self.next) && !self.ahead.contains_key(&msg_id) {
             if self.hold {
                 self.ahead.insert(msg_id, payload);
-                vec![]
             } else {
                 // 이미 올렸으므로 payload는 두지 않는다.
                 self.ahead.insert(msg_id, Bytes::new());
-                vec![payload]
+                out.push(payload);
             }
-        } else {
-            // next보다 앞이거나 ahead에 이미 있다. 둘 다 중복이다.
-            vec![]
         }
+        // 그 밖은 next보다 앞이거나 ahead에 이미 있다. 둘 다 중복이다.
     }
 }
 
@@ -300,25 +379,30 @@ mod tests {
 
     #[test]
     fn send_unreliable_once_without_resend() {
-        let mut channel = ChannelState::new(Unreliable);
-        let t0 = Instant::now();
+        // Unreliable은 Channel variant로 import되어 있어 구조체는 super::로 부른다.
+        let mut channel = super::Unreliable::default();
 
         channel.enqueue(Bytes::from_static(b"x"));
-        assert_eq!(
-            sendable(&mut channel, t0, 3).unwrap(),
-            vec![msg(Unreliable, 0, b"x")]
-        );
-        assert!(channel.pending.is_empty());
+        let mut out = Vec::new();
+        channel.take_sendable(&mut out);
+        assert_eq!(out, vec![msg(Unreliable, 0, b"x")]);
 
-        // ACK가 오지 않아도 RTO 뒤에 다시 내놓지 않는다.
-        let later = sendable(&mut channel, t0 + Duration::from_secs(1), 3).unwrap();
+        // ack가 오지 않아도 다시 내놓지 않는다.
+        let mut later = Vec::new();
+        channel.take_sendable(&mut later);
         assert!(later.is_empty());
-        assert!(channel.order.is_empty());
+    }
+
+    /// RecvWindow가 이번에 앱에 올린 payload
+    fn recv(window: &mut RecvWindow, msg_id: u16, payload: Bytes) -> Vec<Bytes> {
+        let mut out = Vec::new();
+        window.receive(msg_id, payload, &mut out);
+        out
     }
 
     /// Unordered 창이 msg_id를 앱에 올렸는지
     fn accept(window: &mut RecvWindow, msg_id: u16) -> bool {
-        !window.receive(msg_id, Bytes::new()).is_empty()
+        !recv(window, msg_id, Bytes::new()).is_empty()
     }
 
     #[test]
@@ -439,7 +523,7 @@ mod tests {
         };
 
         for i in 0..4 {
-            let out = buf.receive(i, Bytes::from(format!("msg-{i}")));
+            let out = recv(&mut buf, i, Bytes::from(format!("msg-{i}")));
             assert_eq!(out, vec![Bytes::from(format!("msg-{i}"))]);
         }
 
@@ -456,20 +540,20 @@ mod tests {
 
         // 1, 2, 4 먼저 도착 -> 모두 대기 버퍼에 보관, 방출 없음
         for id in [1u16, 2, 4] {
-            let out = buf.receive(id, Bytes::from(format!("msg-{id}")));
+            let out = recv(&mut buf, id, Bytes::from(format!("msg-{id}")));
             assert!(out.is_empty());
         }
         assert_eq!(buf.next, 0);
         assert_eq!(buf.ahead.len(), 3);
 
         // 0 도착 -> 0, 1, 2만 순서대로 연쇄 방출, 4는 3을 기다리며 유지
-        let out = buf.receive(0, Bytes::from_static(b"msg-0"));
+        let out = recv(&mut buf, 0, Bytes::from_static(b"msg-0"));
         assert_eq!(out, payloads(&["msg-0", "msg-1", "msg-2"]));
         assert_eq!(buf.next, 3);
         assert_eq!(buf.ahead.len(), 1);
 
         // 3 도착 -> 3, 4 연쇄 방출 후 버퍼 비워짐
-        let out = buf.receive(3, Bytes::from_static(b"msg-3"));
+        let out = recv(&mut buf, 3, Bytes::from_static(b"msg-3"));
         assert_eq!(out, payloads(&["msg-3", "msg-4"]));
         assert_eq!(buf.next, 5);
         assert!(buf.ahead.is_empty());
@@ -482,24 +566,24 @@ mod tests {
             ..Default::default()
         };
 
-        assert_eq!(buf.receive(0, Bytes::from_static(b"m0")).len(), 1);
-        assert_eq!(buf.receive(1, Bytes::from_static(b"m1")).len(), 1);
+        assert_eq!(recv(&mut buf, 0, Bytes::from_static(b"m0")).len(), 1);
+        assert_eq!(recv(&mut buf, 1, Bytes::from_static(b"m1")).len(), 1);
         assert_eq!(buf.next, 2);
 
         // 이미 전달된 과거 번호 중복 무시
-        assert!(buf.receive(0, Bytes::from_static(b"dup-0")).is_empty());
-        assert!(buf.receive(1, Bytes::from_static(b"dup-1")).is_empty());
+        assert!(recv(&mut buf, 0, Bytes::from_static(b"dup-0")).is_empty());
+        assert!(recv(&mut buf, 1, Bytes::from_static(b"dup-1")).is_empty());
         assert_eq!(buf.next, 2);
         assert!(buf.ahead.is_empty());
 
         // 버퍼에 대기 중인 미래 번호 중복 무시 및 기존 payload 유지
-        assert!(buf.receive(4, Bytes::from_static(b"orig-4")).is_empty());
-        assert!(buf.receive(4, Bytes::from_static(b"dup-4")).is_empty());
+        assert!(recv(&mut buf, 4, Bytes::from_static(b"orig-4")).is_empty());
+        assert!(recv(&mut buf, 4, Bytes::from_static(b"dup-4")).is_empty());
         assert_eq!(buf.ahead.len(), 1);
 
         // 2, 3 채워서 4까지 방출 시 orig-4가 그대로 나와야 한다
-        assert_eq!(buf.receive(2, Bytes::from_static(b"m2")).len(), 1);
-        let out = buf.receive(3, Bytes::from_static(b"m3"));
+        assert_eq!(recv(&mut buf, 2, Bytes::from_static(b"m2")).len(), 1);
+        let out = recv(&mut buf, 3, Bytes::from_static(b"m3"));
         assert_eq!(out, payloads(&["m3", "orig-4"]));
         assert_eq!(buf.next, 5);
         assert!(buf.ahead.is_empty());
@@ -514,33 +598,37 @@ mod tests {
         buf.next = 65534;
 
         // 65535 -> 0 wrap-around 너머 미래 번호 선도착 버퍼링
-        assert!(buf.receive(0, Bytes::from_static(b"m0")).is_empty());
-        assert!(buf.receive(1, Bytes::from_static(b"m1")).is_empty());
+        assert!(recv(&mut buf, 0, Bytes::from_static(b"m0")).is_empty());
+        assert!(recv(&mut buf, 1, Bytes::from_static(b"m1")).is_empty());
         assert_eq!(buf.next, 65534);
         assert_eq!(buf.ahead.len(), 2);
 
         // 65534 도착 -> 65534만 방출
-        let out = buf.receive(65534, Bytes::from_static(b"m65534"));
+        let out = recv(&mut buf, 65534, Bytes::from_static(b"m65534"));
         assert_eq!(out, payloads(&["m65534"]));
         assert_eq!(buf.next, 65535);
         assert_eq!(buf.ahead.len(), 2);
 
         // 65535 도착 -> 65535, 0, 1 연쇄 방출
-        let out = buf.receive(65535, Bytes::from_static(b"m65535"));
+        let out = recv(&mut buf, 65535, Bytes::from_static(b"m65535"));
         assert_eq!(out, payloads(&["m65535", "m0", "m1"]));
         assert_eq!(buf.next, 2);
         assert!(buf.ahead.is_empty());
 
         // wrap-around 이전 과거 번호 중복 거부
         for past in [65534u16, 65535, 0, 1] {
-            assert!(buf.receive(past, Bytes::from_static(b"past")).is_empty());
+            assert!(recv(&mut buf, past, Bytes::from_static(b"past")).is_empty());
         }
         assert!(buf.ahead.is_empty());
 
         // 차이 32768 정반대 경계 거부 및 버퍼 미삽입
         assert!(
-            buf.receive(2u16.wrapping_add(32768), Bytes::from_static(b"boundary"))
-                .is_empty()
+            recv(
+                &mut buf,
+                2u16.wrapping_add(32768),
+                Bytes::from_static(b"boundary")
+            )
+            .is_empty()
         );
         assert_eq!(buf.next, 2);
         assert!(buf.ahead.is_empty());

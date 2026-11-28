@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 
 use super::ack::{RecvAckState, SendAckState};
-use super::channel::{self, ChannelState};
+use super::channel::{self, Chan};
 use super::packet::{Msg, PacketHeader};
 use crate::error::Result;
 use crate::net::{Channel, DisconnectReason};
@@ -23,7 +23,7 @@ pub struct Peer {
     last_seen: Instant,
     recv_ack: RecvAckState,
     send_ack: SendAckState,
-    channels: [ChannelState; channel::COUNT],
+    channels: [Chan; channel::COUNT],
 }
 
 impl Peer {
@@ -62,14 +62,19 @@ impl Peer {
 
         let mut payloads = Vec::new();
         for msg in msgs {
-            payloads.extend(self.channels[msg.channel as usize].receive(msg.msg_id, msg.payload));
+            self.channels[msg.channel as usize].receive(msg.msg_id, msg.payload, &mut payloads);
         }
         payloads
     }
 
-    /// 새 메시지와 RTO가 지난 메시지를 패킷으로 만든다.
+    /// 새 메시지와 RTO가 지난 메시지를 buf에 패킷으로 쓴다.
     /// 보낼 메시지가 없고 need_ack이면 ack만 담은 패킷을 하나 만든다.
-    pub fn poll(&mut self, now: Instant, need_ack: bool) -> Result<Vec<Bytes>, DisconnectReason> {
+    pub fn poll(
+        &mut self,
+        now: Instant,
+        need_ack: bool,
+        buf: &mut BytesMut,
+    ) -> Result<Vec<Bytes>, DisconnectReason> {
         let _span = debug_span!("udp", peer = %self.addr).entered();
         let (ack, ack_bits) = self.recv_ack.to_header_ack();
 
@@ -80,7 +85,9 @@ impl Peer {
             channel.take_sendable(now, rto, MAX_RETRIES, &mut msgs)?;
         }
         // 메시지를 하나의 패킷으로 묶는다.
-        let mut packets = self.send_ack.send(msgs, now, self.token, ack, ack_bits);
+        let mut packets = self
+            .send_ack
+            .send(msgs, now, self.token, ack, ack_bits, buf);
 
         let channels = &self.channels;
         // 이미 ack를 받은 메시지는 forget
@@ -88,7 +95,7 @@ impl Peer {
             .forget(|(channel, msg_id)| channels[channel as usize].is_pending(msg_id));
 
         if packets.is_empty() && need_ack {
-            packets.push(self.send_ack.build_ack_only(self.token, ack, ack_bits));
+            packets.push(self.send_ack.build_ack_only(self.token, ack, ack_bits, buf));
         }
         Ok(packets)
     }

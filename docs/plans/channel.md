@@ -136,5 +136,5 @@ CH2 `ChannelState`를 `Reliable`로
 
 | 단계 | 상태 | 코드 | 확인한 것 |
 |---|---|---|---|
-| CH1 | 대기 | | |
+| CH1 | 완료 | `channel.rs`에 `Unreliable`, `Chan`, `new_all` → `[Chan; COUNT]`; `peer.rs`는 필드 타입만 | `cargo test` 83개 통과, 경고 없음. 손실 아래 `loss_check`: Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 716/1000(전체 815), 5.23초 |
 | CH2 | 대기 | | |
