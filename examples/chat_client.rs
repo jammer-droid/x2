@@ -1,8 +1,8 @@
+use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
 use bytes::Bytes;
-use tokio::io::{self, AsyncBufReadExt, BufReader};
 use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, oneshot};
 use tracing::{info, warn};
@@ -39,12 +39,22 @@ async fn main() -> Result<()> {
         TICK,
     ));
 
-    let mut lines = BufReader::new(io::stdin()).lines();
+    // stdin은 tokio 런타임 밖의 스레드에서 읽는다. tokio::io::stdin의 read는 취소할 수 없어
+    // 런타임 종료가 다음 입력까지 기다린다. 이 스레드는 join하지 않고 프로세스와 함께 끝낸다.
+    let (line_tx, mut lines) = mpsc::channel::<io::Result<String>>(1);
+    std::thread::spawn(move || {
+        for line in io::stdin().lines() {
+            let failed = line.is_err();
+            if line_tx.blocking_send(line).is_err() || failed {
+                break;
+            }
+        }
+    });
     let ctrl_c = tokio::signal::ctrl_c();
     tokio::pin!(ctrl_c);
     let mut tx = None;
 
-    // 연결된 뒤에만 stdin을 읽는다. stdin이 닫히거나 Ctrl-C면 disconnect를 보내고 끝낸다.
+    // 연결된 뒤에만 입력을 꺼낸다. stdin이 닫히거나 Ctrl-C면 disconnect를 보내고 끝낸다.
     // 서버가 끊거나 연결에 실패하면 events가 알려준다.
     loop {
         tokio::select! {
@@ -62,8 +72,9 @@ async fn main() -> Result<()> {
                 }
                 None => break,
             },
-            line = lines.next_line(), if tx.is_some() => {
-                let Some(line) = line? else { break };
+            line = lines.recv(), if tx.is_some() => {
+                let Some(line) = line else { break };
+                let line = line?;
                 let tx = tx.as_ref().expect("if tx.is_some()로 걸렀다");
                 if let Err(e) = tx.send(Channel::Ordered, Bytes::from(line)) {
                     warn!(error = %e, "send failed");
