@@ -80,7 +80,7 @@ impl Peer {
             channel.take_sendable(now, rto, MAX_RETRIES, &mut msgs)?;
         }
         // 메시지를 하나의 패킷으로 묶는다.
-        let mut packets = self.send_ack.send(msgs, now, ack, ack_bits);
+        let mut packets = self.send_ack.send(msgs, now, self.token, ack, ack_bits);
 
         let channels = &self.channels;
         // 이미 ack를 받은 메시지는 forget
@@ -88,7 +88,7 @@ impl Peer {
             .forget(|(channel, msg_id)| channels[channel as usize].is_pending(msg_id));
 
         if packets.is_empty() && need_ack {
-            packets.push(self.send_ack.build_ack_only(ack, ack_bits));
+            packets.push(self.send_ack.build_ack_only(self.token, ack, ack_bits));
         }
         Ok(packets)
     }
@@ -112,9 +112,12 @@ impl PeerTable {
         self.peers.insert(addr, Peer::new(addr, token, now));
     }
 
-    /// 연결된 주소면 last_seen을 갱신하고 peer를 돌려준다.
-    pub fn touch(&mut self, addr: SocketAddr, now: Instant) -> Option<&mut Peer> {
-        let peer = self.peers.get_mut(&addr)?;
+    /// 연결된 주소이고 token이 그 연결의 것이면 last_seen을 갱신하고 peer를 돌려준다.
+    pub fn touch(&mut self, addr: SocketAddr, token: u64, now: Instant) -> Option<&mut Peer> {
+        let peer = self
+            .peers
+            .get_mut(&addr)
+            .filter(|peer| peer.token == token)?;
         peer.touch(now);
         Some(peer)
     }
@@ -146,12 +149,20 @@ mod tests {
     fn test_touch_refreshes_only_connected_peers() {
         let addr1 = addr(10001);
         let addr2 = addr(10002);
-        let mut table = PeerTable::new(Duration::from_secs(5));
+        let mut table = PeerTable::new(Duration::from_millis(200));
         let t0 = Instant::now();
 
         table.insert(addr1, 1, t0);
-        assert!(table.touch(addr1, t0).is_some());
-        assert!(table.touch(addr2, t0).is_none());
+        assert!(table.touch(addr1, 1, t0).is_some());
+        assert!(table.touch(addr2, 1, t0).is_none());
+
+        // 같은 주소라도 token이 다르면(이전 연결의 패킷) last_seen을 갱신하지 않는다.
+        let t100 = t0 + Duration::from_millis(100);
+        assert!(table.touch(addr1, 2, t100).is_none());
+        assert_eq!(
+            table.remove_expired(t0 + Duration::from_millis(200)),
+            vec![addr1]
+        );
     }
 
     #[test]
@@ -184,7 +195,7 @@ mod tests {
         let t101 = t0 + Duration::from_millis(101); // t = 101
         assert!(table.remove_expired(t101).is_empty());
 
-        assert!(table.touch(addr1, t101).is_some()); // renew addr1 at t = 101
+        assert!(table.touch(addr1, 1, t101).is_some()); // renew addr1 at t = 101
 
         let t201 = t0 + Duration::from_millis(201); // t = 201
         let expired = table.remove_expired(t201);
@@ -226,7 +237,7 @@ mod tests {
         assert_eq!(expired, vec![addr1]);
         assert!(
             table
-                .touch(addr1, t0 + Duration::from_millis(400))
+                .touch(addr1, 1, t0 + Duration::from_millis(400))
                 .is_none()
         );
     }

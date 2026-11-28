@@ -5,7 +5,7 @@ use crate::error::{Error, Result};
 use crate::net::Channel;
 
 /*
- * 데이터: [type=0: u8][seq: u16][ack: u16][ack_bits: u32]  // 9 bytes
+ * 데이터: [type=0: u8][token: u64][seq: u16][ack: u16][ack_bits: u32]  // 17 bytes
  *         [channel: u8][msg_id: u16][len: u16][payload]   // 5 bytes + @, 반복
  * 제어:   [type=1 request][client_salt: u64]                      // 9 bytes
  *         [type=2 challenge | 3 response][client_salt: u64][server_salt: u64]  // 17 bytes
@@ -19,7 +19,7 @@ const RESPONSE: u8 = 3;
 const ACCEPT: u8 = 4;
 const DISCONNECT: u8 = 5;
 
-pub const PACKET_HEADER_LEN: usize = 9;
+pub const PACKET_HEADER_LEN: usize = 17;
 pub const MSG_HEADER_LEN: usize = 5; // channel: u8 + msg_id: u16 + len: u16
 pub const MAX_BATCH_BYTES: usize = MAX_PACKET_SIZE - PACKET_HEADER_LEN;
 
@@ -30,14 +30,20 @@ pub const MAX_BATCH_BYTES: usize = MAX_PACKET_SIZE - PACKET_HEADER_LEN;
  */
 #[derive(Debug, PartialEq, Eq)]
 pub struct PacketHeader {
+    pub token: u64,
     pub seq: u16,
     pub ack: u16,
     pub ack_bits: u32,
 }
 
 impl PacketHeader {
-    pub fn new(seq: u16, ack: u16, ack_bits: u32) -> Self {
-        Self { seq, ack, ack_bits }
+    pub fn new(token: u64, seq: u16, ack: u16, ack_bits: u32) -> Self {
+        Self {
+            token,
+            seq,
+            ack,
+            ack_bits,
+        }
     }
 }
 
@@ -105,6 +111,7 @@ impl Packet {
                     return Err(Error::Malformed("packet too short"));
                 }
                 let header = PacketHeader {
+                    token: buf.get_u64(),
                     seq: buf.get_u16(),
                     ack: buf.get_u16(),
                     ack_bits: buf.get_u32(),
@@ -201,6 +208,7 @@ impl Msg {
 
         // assemble packet header
         dst.put_u8(DATA);
+        dst.put_u64(header.token);
         dst.put_u16(header.seq);
         dst.put_u16(header.ack);
         dst.put_u32(header.ack_bits);
@@ -216,7 +224,7 @@ impl Msg {
         Ok(())
     }
 
-    /// buf: 9바이트 패킷 헤더를 제외한 나머지 메시지 전용 바이트
+    /// buf: 패킷 헤더를 제외한 나머지 메시지 전용 바이트
     pub fn decode_message(mut buf: &[u8]) -> Result<Vec<Msg>> {
         let mut msgs: Vec<Msg> = Vec::new();
 
@@ -324,7 +332,7 @@ mod tests {
 
     #[test]
     fn encode_and_decode_ack_only_packet() {
-        let header = PacketHeader::new(125, 125, 8);
+        let header = PacketHeader::new(7, 125, 125, 8);
         let mut buf = BytesMut::new();
 
         Msg::encode_packet(&header, &[], &mut buf).unwrap();
@@ -334,7 +342,7 @@ mod tests {
 
     #[test]
     fn encode_and_decode_batched_messages_round_trip() {
-        let header = PacketHeader::new(0x0102, 0x0304, 0x0506_0708);
+        let header = PacketHeader::new(0x1112_1314_1516_1718, 0x0102, 0x0304, 0x0506_0708);
         let msgs = vec![
             msg(Ordered, 0x0001, Bytes::from_static(b"hello")),
             msg(Unordered, 0x0002, Bytes::new()), // 빈 payload 메시지
@@ -346,8 +354,9 @@ mod tests {
 
         #[rustfmt::skip]
         let expected_wire: &[u8] = &[
-            // type=0, PacketHeader: seq=0x0102, ack=0x0304, ack_bits=0x05060708
-            0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+            // type=0, PacketHeader: token=0x1112131415161718, seq=0x0102, ack=0x0304, ack_bits=0x05060708
+            0x00, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18,
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
             // msg 1: Ordered, id=0x0001, len=5, "hello"
             0x00, 0x00, 0x01, 0x00, 0x05, b'h', b'e', b'l', b'l', b'o',
             // msg 2: Unordered, id=0x0002, len=0, ""
@@ -362,14 +371,17 @@ mod tests {
 
     #[test]
     fn encode_packet_size_boundary_and_overflow() {
-        let header = PacketHeader::new(1, 0, 0);
+        let header = PacketHeader::new(7, 1, 0, 0);
 
         // MAX_MESSAGE_LEN 메시지 하나가 패킷 한 개(1200B)를 꽉 채운다.
         let max_msg = vec![msg(Ordered, 10, Bytes::from(vec![0xaa; MAX_MESSAGE_LEN]))];
         let mut buf = BytesMut::new();
         Msg::encode_packet(&header, &max_msg, &mut buf).unwrap();
         assert_eq!(buf.len(), MAX_PACKET_SIZE);
-        assert_eq!(decode_packet(&buf), (PacketHeader::new(1, 0, 0), max_msg));
+        assert_eq!(
+            decode_packet(&buf),
+            (PacketHeader::new(7, 1, 0, 0), max_msg)
+        );
 
         // 단일 메시지 최대 크기 + 1 -> InvalidInput, dst 미변경
         let over_single = vec![msg(
@@ -382,10 +394,10 @@ mod tests {
         assert!(matches!(err, Error::TooLarge));
         assert!(untouched.is_empty());
 
-        // 다중 메시지 합산이 정확히 MAX_PACKET_SIZE(9 + (5 + 590) + (5 + 591) = 1200)이면 성공
+        // 다중 메시지 합산이 정확히 MAX_PACKET_SIZE(17 + (5 + 586) + (5 + 587) = 1200)이면 성공
         let exact_batch = vec![
-            msg(Ordered, 1, Bytes::from(vec![0x11; 590])),
-            msg(Ordered, 2, Bytes::from(vec![0x22; 591])),
+            msg(Ordered, 1, Bytes::from(vec![0x11; 586])),
+            msg(Ordered, 2, Bytes::from(vec![0x22; 587])),
         ];
         let mut exact_buf = BytesMut::new();
         Msg::encode_packet(&header, &exact_batch, &mut exact_buf).unwrap();
@@ -393,8 +405,8 @@ mod tests {
 
         // 개별 메시지는 한도 이하이지만 합산이 MAX_PACKET_SIZE를 1바이트 초과하면 실패, dst 미변경
         let over_batch = vec![
-            msg(Ordered, 1, Bytes::from(vec![0x11; 591])),
-            msg(Ordered, 2, Bytes::from(vec![0x22; 591])),
+            msg(Ordered, 1, Bytes::from(vec![0x11; 587])),
+            msg(Ordered, 2, Bytes::from(vec![0x22; 587])),
         ];
         let mut untouched_batch = BytesMut::from(&b"keep"[..]);
         let err = Msg::encode_packet(&header, &over_batch, &mut untouched_batch).unwrap_err();

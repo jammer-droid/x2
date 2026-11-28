@@ -55,7 +55,7 @@ pub async fn serve<F: Future>(
 
     let secret = RandomState::new(); // server secret key
     let mut table = PeerTable::new(timeout);
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, Channel, Bytes)>();
+    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Channel, Bytes)>();
     let mut buf = [0u8; MAX_PACKET_SIZE];
     let mut interval = tokio::time::interval(tick_interval);
     let mut failed: Vec<(SocketAddr, DisconnectReason)> = Vec::new();
@@ -98,7 +98,7 @@ pub async fn serve<F: Future>(
                                     return Ok(());
                                 }
                                 table.insert(addr, token, now);
-                                let tx = PeerSender::udp(addr, out_tx.clone());
+                                let tx = PeerSender::udp(addr, token, out_tx.clone());
                                 if events.send(Event::Connected { peer: PeerId::Udp(addr), tx }).is_err() {
                                     return Ok(());
                                 }
@@ -118,7 +118,8 @@ pub async fn serve<F: Future>(
                     // 서버가 보내는 패킷이 서버에 왔다.
                     Packet::Control(Control::Challenge { .. } | Control::Accept { .. }) => {}
                     Packet::Data(header, msgs) => {
-                        let Some(peer) = table.touch(addr, now) else {
+                        // 같은 주소의 이전 연결이 보낸 패킷은 버린다. last_seen도 갱신하지 않는다.
+                        let Some(peer) = table.touch(addr, header.token, now) else {
                             continue;
                         };
                         // 메시지가 든 패킷은 바로 ack한다. ack만 든 패킷에도 ack하면 양쪽이 끝없이 주고받는다.
@@ -136,8 +137,9 @@ pub async fn serve<F: Future>(
                     }
                 }
             }
-            Some((addr, channel, payload)) = out_rx.recv() => {
-                let Some(peer) = table.peers.get_mut(&addr) else {
+            Some((addr, token, channel, payload)) = out_rx.recv() => {
+                // 앱이 이전 연결의 tx로 보낸 메시지는 같은 주소의 새 연결로 보내지 않는다.
+                let Some(peer) = table.peers.get_mut(&addr).filter(|peer| peer.token == token) else {
                     continue;
                 };
                 peer.send(channel, payload);
@@ -239,8 +241,8 @@ pub async fn connect<F: Future>(
     };
 
     let mut peer = Peer::new(server, token, Instant::now());
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, Channel, Bytes)>();
-    let tx = PeerSender::udp(server, out_tx.clone());
+    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Channel, Bytes)>();
+    let tx = PeerSender::udp(server, token, out_tx.clone());
     // events가 닫혔으면 앱이 끝난 것이므로 같이 끝낸다.
     if events
         .send(Event::Connected {
@@ -271,6 +273,8 @@ pub async fn connect<F: Future>(
                     Packet::Control(Control::Disconnect { token: t }) if t == token => break DisconnectReason::Remote,
                     // 핸드셰이크 뒤 늦게 온 challenge와 accept, 다른 연결의 disconnect
                     Packet::Control(..) => {}
+                    // 서버가 끊고 새로 시작했으면 그 패킷은 이 연결의 것이 아니다.
+                    Packet::Data(header, _) if header.token != token => {}
                     Packet::Data(header, msgs) => {
                         peer.touch(now);
                         // 메시지가 든 패킷은 바로 ack한다. ack만 든 패킷에도 ack하면 양쪽이 끝없이 주고받는다.
@@ -294,7 +298,7 @@ pub async fn connect<F: Future>(
                     }
                 }
             }
-            Some((_, channel, payload)) = out_rx.recv() => {
+            Some((_, _, channel, payload)) = out_rx.recv() => {
                 peer.send(channel, payload);
                 match peer.poll(Instant::now(), false) {
                     Ok(packets) => send_packets(&socket, server, packets).await,
@@ -383,9 +387,9 @@ mod tests {
     }
 
     /// 테스트 클라이언트가 보내는 Unreliable 메시지 하나짜리 패킷. 서버에게 받은 패킷이 없다고 ack한다.
-    fn data(seq: u16, payload: &'static [u8]) -> BytesMut {
+    fn data(token: u64, seq: u16, payload: &'static [u8]) -> BytesMut {
         encode(
-            PacketHeader::new(seq, u16::MAX, 0),
+            PacketHeader::new(token, seq, u16::MAX, 0),
             &[Msg {
                 channel: Channel::Unreliable,
                 msg_id: 0,
@@ -489,7 +493,7 @@ mod tests {
             _ => panic!("expected Event::Connected"),
         };
 
-        client.send(&data(0, b"hello")).await.unwrap();
+        client.send(&data(token, 0, b"hello")).await.unwrap();
         assert!(matches!(
             recv_event(&mut events_rx).await.unwrap(),
             Event::Message { peer, payload } if peer == PeerId::Udp(client_addr) && payload == "hello"
@@ -501,7 +505,7 @@ mod tests {
         let ack = recv_packet(&client, Duration::from_secs(1), acks_hello).await;
         assert!(matches!(ack, Some(Packet::Data(_, msgs)) if msgs.is_empty()));
 
-        client.send(&data(1, b"world")).await.unwrap();
+        client.send(&data(token, 1, b"world")).await.unwrap();
         assert!(matches!(
             recv_event(&mut events_rx).await.unwrap(),
             Event::Message { payload, .. } if payload == "world"
@@ -548,7 +552,7 @@ mod tests {
 
         let client = client_socket(server_addr).await;
         let client_addr = client.local_addr().unwrap();
-        handshake(&client, 1).await;
+        let token = handshake(&client, 1).await;
         let tx = expect_connected(&mut events_rx).await;
 
         // timeout 경과 후 Disconnected가 발행된다.
@@ -570,7 +574,7 @@ mod tests {
         );
 
         // 만료 뒤에는 데이터를 보내도 버리고, 다시 connect해야 연결된다.
-        client.send(&data(0, b"back")).await.unwrap();
+        client.send(&data(token, 0, b"back")).await.unwrap();
         handshake(&client, 2).await;
         assert!(matches!(
             recv_event(&mut events_rx).await.unwrap(),
@@ -645,15 +649,17 @@ mod tests {
         // 알 수 없는 type, 메시지 len(9)이 남은 본문(1B)보다 긴 패킷, 연결 없이 보낸 데이터
         client.send(b"hello").await.unwrap();
         client
-            .send(&[0, 0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 9, b'x'])
+            .send(&[
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 9, b'x',
+            ])
             .await
             .unwrap();
-        client.send(&data(0, b"early")).await.unwrap();
+        client.send(&data(0, 0, b"early")).await.unwrap();
 
         // 버린 datagram은 이벤트를 내지 않으므로 첫 이벤트가 핸드셰이크의 Connected다.
-        handshake(&client, 1).await;
+        let token = handshake(&client, 1).await;
         expect_connected(&mut events_rx).await;
-        client.send(&data(1, b"ok")).await.unwrap();
+        client.send(&data(token, 1, b"ok")).await.unwrap();
         assert!(matches!(
             recv_event(&mut events_rx).await.unwrap(),
             Event::Message { payload, .. } if payload == "ok"
@@ -779,7 +785,7 @@ mod tests {
             spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
 
         let client = client_socket(server_addr).await;
-        handshake(&client, 1).await;
+        let old_token = handshake(&client, 1).await;
         expect_connected(&mut events_rx).await;
 
         // msg_id 1은 0을 기다리며 붙잡힌다.
@@ -789,12 +795,15 @@ mod tests {
             payload: Bytes::from_static(b"held"),
         };
         client
-            .send(&encode(PacketHeader::new(0, u16::MAX, 0), &[held]))
+            .send(&encode(
+                PacketHeader::new(old_token, 0, u16::MAX, 0),
+                &[held],
+            ))
             .await
             .unwrap();
 
         // 클라이언트가 다시 시작했다: 이전 연결을 끊고 수신 상태를 새로 만든다.
-        handshake(&client, 2).await;
+        let new_token = handshake(&client, 2).await;
         assert!(matches!(
             recv_event(&mut events_rx).await.unwrap(),
             Event::Disconnected {
@@ -810,7 +819,10 @@ mod tests {
             payload: Bytes::from_static(b"first"),
         };
         client
-            .send(&encode(PacketHeader::new(0, u16::MAX, 0), &[first]))
+            .send(&encode(
+                PacketHeader::new(new_token, 0, u16::MAX, 0),
+                &[first],
+            ))
             .await
             .unwrap();
         assert!(matches!(
@@ -818,6 +830,106 @@ mod tests {
             Event::Message { payload, .. } if payload == "first"
         ));
         assert_no_event(&mut events_rx).await;
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn serve_drops_data_from_previous_connection() {
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
+            spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
+
+        let client = client_socket(server_addr).await;
+        let old_token = handshake(&client, 1).await;
+        expect_connected(&mut events_rx).await;
+        let new_token = handshake(&client, 2).await;
+        assert!(matches!(
+            recv_event(&mut events_rx).await.unwrap(),
+            Event::Disconnected {
+                reason: DisconnectReason::Replaced,
+                ..
+            }
+        ));
+        expect_connected(&mut events_rx).await;
+
+        // 이전 연결이 보낸 패킷이 재연결 뒤에 도착했다.
+        let old = Msg {
+            channel: Channel::Ordered,
+            msg_id: 1,
+            payload: Bytes::from_static(b"old"),
+        };
+        client
+            .send(&encode(
+                PacketHeader::new(old_token, 7, u16::MAX, 0),
+                &[old],
+            ))
+            .await
+            .unwrap();
+        let new = [
+            Msg {
+                channel: Channel::Ordered,
+                msg_id: 0,
+                payload: Bytes::from_static(b"a"),
+            },
+            Msg {
+                channel: Channel::Ordered,
+                msg_id: 1,
+                payload: Bytes::from_static(b"b"),
+            },
+        ];
+        client
+            .send(&encode(PacketHeader::new(new_token, 0, u16::MAX, 0), &new))
+            .await
+            .unwrap();
+
+        for expected in ["a", "b"] {
+            assert!(matches!(
+                recv_event(&mut events_rx).await.unwrap(),
+                Event::Message { payload, .. } if payload == expected
+            ));
+        }
+        assert_no_event(&mut events_rx).await;
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn serve_drops_send_from_previous_connection() {
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
+            spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
+
+        let client = client_socket(server_addr).await;
+        handshake(&client, 1).await;
+        let old_tx = expect_connected(&mut events_rx).await;
+        handshake(&client, 2).await;
+        assert!(matches!(
+            recv_event(&mut events_rx).await.unwrap(),
+            Event::Disconnected {
+                reason: DisconnectReason::Replaced,
+                ..
+            }
+        ));
+        let new_tx = expect_connected(&mut events_rx).await;
+
+        // 앱이 Replaced를 처리하기 전에 이전 연결의 tx로 보냈다.
+        old_tx
+            .send(Channel::Ordered, Bytes::from_static(b"old"))
+            .unwrap();
+        new_tx
+            .send(Channel::Ordered, Bytes::from_static(b"new"))
+            .unwrap();
+
+        let (_, msgs) = recv_msgs(&client, Duration::from_secs(1)).await.unwrap();
+        assert_eq!(
+            msgs,
+            [Msg {
+                channel: Channel::Ordered,
+                msg_id: 0,
+                payload: Bytes::from_static(b"new"),
+            }]
+        );
 
         let _ = shutdown_tx.send(());
         handle.await.unwrap().unwrap();
@@ -859,7 +971,7 @@ mod tests {
             spawn_serve(Duration::from_secs(5), Duration::from_millis(20)).await;
 
         let client = client_socket(server_addr).await;
-        handshake(&client, 1).await;
+        let token = handshake(&client, 1).await;
         let tx = expect_connected(&mut events_rx).await;
 
         tx.send(Channel::Ordered, Bytes::from_static(b"r")).unwrap();
@@ -880,7 +992,7 @@ mod tests {
 
         // 재전송 패킷을 ack하면 더 보내지 않는다.
         client
-            .send(&encode(PacketHeader::new(0, again.seq, 0), &[]))
+            .send(&encode(PacketHeader::new(token, 0, again.seq, 0), &[]))
             .await
             .unwrap();
         assert!(
@@ -924,7 +1036,7 @@ mod tests {
         let (server_addr, mut events_rx, shutdown_tx, handle) =
             spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
         let client = client_socket(server_addr).await;
-        handshake(&client, 1).await;
+        let token = handshake(&client, 1).await;
         expect_connected(&mut events_rx).await;
 
         let end = (Channel::Unreliable, 0, "end");
@@ -934,7 +1046,7 @@ mod tests {
                 msg_id: *msg_id,
                 payload: Bytes::from_static(payload.as_bytes()),
             };
-            let header = PacketHeader::new(seq as u16, u16::MAX, 0);
+            let header = PacketHeader::new(token, seq as u16, u16::MAX, 0);
             client.send(&encode(header, &[msg])).await.unwrap();
         }
 

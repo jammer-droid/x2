@@ -144,6 +144,7 @@ C3 데이터 패킷에 token
   1. 실패를 본다. 연결하고, 같은 주소에서 새로 연결한 뒤, 이전 연결의 Ordered `msg_id` 1을 보내고 새 연결의 `msg_id` 0과 1을 보낸다. 앱이 새 연결의 둘만 받아야 한다. 지금은 이전 연결의 payload가 `msg_id` 1 자리에 올라와 실패한다.
   2. 코덱과 `SendAckState`가 token을 싣는다.
   3. `serve`는 주소로 찾은 `Peer`의 token과 다른 데이터 패킷을 버린다. `connect`는 자기 token과 다른 데이터 패킷을 버린다. 버린 패킷으로는 `last_seen`을 갱신하지 않는다.
+  4. 보내는 쪽도 같다. 지금은 `PeerSender`가 주소만 들고 있어서, 앱이 이전 연결의 `tx`로 보낸 메시지가 같은 주소의 새 연결로 나간다. 실패를 먼저 본다: 재연결 뒤 이전 `tx`로 보낸 메시지는 클라이언트에 오지 않고, 새 `tx`로 보낸 메시지가 `msg_id` 0으로 온다. `PeerSender`가 token을 들고, `serve`는 token이 `Peer`와 다른 메시지를 버린다. `connect`는 호출마다 채널을 새로 만들어 이전 `tx`가 `Closed`가 되므로 확인하지 않는다.
 - 확인: `cargo test` 통과. `chat` + `chat_client`가 C1과 같이 돈다.
 
 C4 CRC32와 `protocol_id`

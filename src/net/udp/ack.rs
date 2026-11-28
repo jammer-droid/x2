@@ -160,6 +160,7 @@ impl SendAckState {
         &mut self,
         batch: &mut Vec<Msg>,
         now: Instant,
+        token: u64,
         ack: u16,
         ack_bits: u32,
         out: &mut Vec<Bytes>,
@@ -171,7 +172,7 @@ impl SendAckState {
         let seq = self.next_seq;
         self.next_seq = seq.wrapping_add(1);
 
-        let header = PacketHeader::new(seq, ack, ack_bits);
+        let header = PacketHeader::new(token, seq, ack, ack_bits);
         let mut buf = BytesMut::new();
         Msg::encode_packet(&header, batch, &mut buf).expect("batch size fits with MAX_PACKET_SIZE");
         out.push(buf.freeze());
@@ -192,7 +193,14 @@ impl SendAckState {
 
     /// 채널이 반환한 메시지를 batching 하여 반환한다.
     /// seq 1개 : msg_ids N개
-    pub fn send(&mut self, msgs: Vec<Msg>, now: Instant, ack: u16, ack_bits: u32) -> Vec<Bytes> {
+    pub fn send(
+        &mut self,
+        msgs: Vec<Msg>,
+        now: Instant,
+        token: u64,
+        ack: u16,
+        ack_bits: u32,
+    ) -> Vec<Bytes> {
         let mut packets: Vec<Bytes> = Vec::new();
         let mut current_batch: Vec<Msg> = Vec::new();
         let mut batch_bytes: usize = 0;
@@ -200,14 +208,14 @@ impl SendAckState {
         for msg in msgs {
             let entry_len = MSG_HEADER_LEN + msg.payload.len();
             if !current_batch.is_empty() && batch_bytes + entry_len > MAX_BATCH_BYTES {
-                self.flush_batch(&mut current_batch, now, ack, ack_bits, &mut packets);
+                self.flush_batch(&mut current_batch, now, token, ack, ack_bits, &mut packets);
                 batch_bytes = 0;
             }
 
             batch_bytes += entry_len;
             current_batch.push(msg);
         }
-        self.flush_batch(&mut current_batch, now, ack, ack_bits, &mut packets);
+        self.flush_batch(&mut current_batch, now, token, ack, ack_bits, &mut packets);
 
         packets
     }
@@ -220,11 +228,11 @@ impl SendAckState {
 
     /// ack 전용 패킷을 만든다.
     /// msg 송신이 없기 때문에 sent_packets에는 등록하지 않는다.
-    pub fn build_ack_only(&mut self, ack: u16, ack_bits: u32) -> Bytes {
+    pub fn build_ack_only(&mut self, token: u64, ack: u16, ack_bits: u32) -> Bytes {
         let seq = self.next_seq;
         self.next_seq = seq.wrapping_add(1);
 
-        let header = PacketHeader::new(seq, ack, ack_bits);
+        let header = PacketHeader::new(token, seq, ack, ack_bits);
         let mut buf = BytesMut::new();
         Msg::encode_packet(&header, &[], &mut buf).unwrap();
 
@@ -506,10 +514,10 @@ mod tests {
         let mut sender = send_ack();
         let t0 = Instant::now();
 
-        // 595B + 596B = 1191B == MAX_BATCH_BYTES -> 두 개가 패킷 1개(1200B)에 딱 맞게 배칭,
+        // 591B + 592B = 1183B == MAX_BATCH_BYTES -> 두 개가 패킷 1개(1200B)에 딱 맞게 배칭,
         // 세 번째 메시지는 예산을 넘겨 두 번째 패킷으로 분할된다.
-        let p0 = Bytes::from(vec![1u8; 590]);
-        let p1 = Bytes::from(vec![2u8; 591]);
+        let p0 = Bytes::from(vec![1u8; 586]);
+        let p1 = Bytes::from(vec![2u8; 587]);
         let p2 = Bytes::from_static(b"overflow");
 
         let msgs = vec![
@@ -517,16 +525,16 @@ mod tests {
             msg(Ordered, 1, p1.clone()),
             msg(Ordered, 2, p2.clone()),
         ];
-        let packets = sender.send(msgs, t0, 42, 0b101);
+        let packets = sender.send(msgs, t0, 7, 42, 0b101);
         assert_eq!(packets.len(), 2);
         assert_eq!(packets[0].len(), MAX_PACKET_SIZE);
 
         let (h0, m0) = decode_packet(&packets[0]);
-        assert_eq!(h0, PacketHeader::new(0, 42, 0b101));
+        assert_eq!(h0, PacketHeader::new(7, 0, 42, 0b101));
         assert_eq!(m0, vec![msg(Ordered, 0, p0), msg(Ordered, 1, p1)]);
 
         let (h1, m1) = decode_packet(&packets[1]);
-        assert_eq!(h1, PacketHeader::new(1, 42, 0b101));
+        assert_eq!(h1, PacketHeader::new(7, 1, 42, 0b101));
         assert_eq!(m1, vec![msg(Ordered, 2, p2)]);
 
         // 패킷마다 실린 메시지를 기억한다.
@@ -541,26 +549,26 @@ mod tests {
     fn send_ack_n_to_m_delayed_ack_and_forget_cleanup() {
         // 공통 상황 구성:
         // - seq 0: [msg 0(10B)] (t0)
-        // - seq 1: [msg 1(590B), msg 2(591B)] (t0 + 100ms, 1191B 풀 배칭)
+        // - seq 1: [msg 1(586B), msg 2(587B)] (t0 + 100ms, 1183B 풀 배칭)
         // - t0 + 300ms에 채널이 [0, 1, 2]를 다시 내놓으면
         //   seq 2: [msg 0, msg 1], seq 3: [msg 2]로 갈라진다.
         let m0 = || msg(Ordered, 0, Bytes::from(vec![0u8; 10]));
-        let m1 = || msg(Ordered, 1, Bytes::from(vec![1u8; 590]));
-        let m2 = || msg(Ordered, 2, Bytes::from(vec![2u8; 591]));
+        let m1 = || msg(Ordered, 1, Bytes::from(vec![1u8; 586]));
+        let m2 = || msg(Ordered, 2, Bytes::from(vec![2u8; 587]));
         let setup = |t0: Instant| {
             let mut sender = send_ack();
-            let p0 = sender.send(vec![m0()], t0, 0, 0);
+            let p0 = sender.send(vec![m0()], t0, 0, 0, 0);
             assert_eq!(p0.len(), 1);
 
             let t_mid = t0 + Duration::from_millis(100);
-            let p1 = sender.send(vec![m1(), m2()], t_mid, 0, 0);
+            let p1 = sender.send(vec![m1(), m2()], t_mid, 0, 0, 0);
             assert_eq!(p1.len(), 1);
             let (h1, sent1) = decode_packet(&p1[0]);
             assert_eq!(h1.seq, 1);
             assert_eq!(msg_ids(&sent1), vec![1, 2]);
 
             let t_retrans = t0 + Duration::from_millis(300);
-            let pr = sender.send(vec![m0(), m1(), m2()], t_retrans, 0, 0);
+            let pr = sender.send(vec![m0(), m1(), m2()], t_retrans, 0, 0, 0);
             assert_eq!(pr.len(), 2);
             let (h2, sent2) = decode_packet(&pr[0]);
             let (h3, sent3) = decode_packet(&pr[1]);
@@ -622,11 +630,11 @@ mod tests {
 
         // seq 0 (t0), seq 1 (t0 + 40ms) 전송
         let a = vec![msg(Ordered, 0, Bytes::from_static(b"a"))];
-        assert_eq!(sender.send(a, t0, 0, 0).len(), 1);
+        assert_eq!(sender.send(a, t0, 0, 0, 0).len(), 1);
 
         let t1 = t0 + Duration::from_millis(40);
         let b = vec![msg(Ordered, 1, Bytes::from_static(b"b"))];
-        assert_eq!(sender.send(b, t1, 0, 0).len(), 1);
+        assert_eq!(sender.send(b, t1, 0, 0, 0).len(), 1);
 
         // header.ack = 2(미등록)이고 ack_bits로만 seq 0이 확인된 경우:
         // msg 0은 완료되지만 RTT는 갱신되지 않는다.
@@ -638,7 +646,7 @@ mod tests {
         // seq 2 (t0 + 100ms) 추가 전송 후, seq 1은 ack_bits로 / seq 2는 header.ack로 동시 확인
         let t2 = t0 + Duration::from_millis(100);
         let c = vec![msg(Ordered, 2, Bytes::from_static(b"c"))];
-        assert_eq!(sender.send(c, t2, 0, 0).len(), 1);
+        assert_eq!(sender.send(c, t2, 0, 0, 0).len(), 1);
 
         // t0 + 150ms: seq 1 경과 110ms(ack_bits, 무시), seq 2 경과 50ms(직접 ack, 반영)
         let acked = sender.on_ack(2, 1 << 0, t0 + Duration::from_millis(150));
@@ -652,10 +660,10 @@ mod tests {
         let mut sender = send_ack();
 
         // build_ack_only는 seq를 소비하지만 sent_packets에는 등록하지 않는다.
-        let ack_pkt = sender.build_ack_only(99, 0xDEAD_BEEF);
+        let ack_pkt = sender.build_ack_only(7, 99, 0xDEAD_BEEF);
         assert_eq!(ack_pkt.len(), PACKET_HEADER_LEN);
         let (ack_hdr, ack_msgs) = decode_packet(&ack_pkt);
-        assert_eq!(ack_hdr, PacketHeader::new(0, 99, 0xDEAD_BEEF));
+        assert_eq!(ack_hdr, PacketHeader::new(7, 0, 99, 0xDEAD_BEEF));
         assert!(ack_msgs.is_empty());
         assert!(sender.sent_packets.is_empty());
         assert_eq!(sender.next_seq, 1);

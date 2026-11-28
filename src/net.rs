@@ -7,8 +7,8 @@ use crate::error::{Error, Result};
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
-/// UDP 패킷 1200 - 패킷 헤더 9 - 메시지 헤더 5
-pub const MAX_MESSAGE_LEN: usize = 1186;
+/// UDP 패킷 1200 - 패킷 헤더 17 - 메시지 헤더 5
+pub const MAX_MESSAGE_LEN: usize = 1178;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DisconnectReason {
@@ -59,7 +59,8 @@ enum Route {
     Tcp(mpsc::UnboundedSender<Bytes>),
     Udp {
         addr: SocketAddr,
-        tx: mpsc::UnboundedSender<(SocketAddr, Channel, Bytes)>,
+        token: u64,
+        tx: mpsc::UnboundedSender<(SocketAddr, u64, Channel, Bytes)>,
     },
 }
 
@@ -70,9 +71,10 @@ impl PeerSender {
 
     pub(crate) fn udp(
         addr: SocketAddr,
-        tx: mpsc::UnboundedSender<(SocketAddr, Channel, Bytes)>,
+        token: u64,
+        tx: mpsc::UnboundedSender<(SocketAddr, u64, Channel, Bytes)>,
     ) -> Self {
-        Self(Route::Udp { addr, tx })
+        Self(Route::Udp { addr, token, tx })
     }
 
     /// TCP는 channel을 무시한다 (ADR 0002).
@@ -82,7 +84,7 @@ impl PeerSender {
         }
         let sent = match &self.0 {
             Route::Tcp(tx) => tx.send(payload).is_ok(),
-            Route::Udp { addr, tx } => tx.send((*addr, channel, payload)).is_ok(),
+            Route::Udp { addr, token, tx } => tx.send((*addr, *token, channel, payload)).is_ok(),
         };
         if sent { Ok(()) } else { Err(Error::Closed) }
     }
