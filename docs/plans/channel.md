@@ -128,7 +128,7 @@ CH2 `ChannelState`를 `Reliable`로
 
 ## 이 뒤
 
-- 대용량 채널(분할·재조립): 이 계획이 끝나면 시작한다. 처음으로 모양이 다른 variant가 들어온다. 채널 등록 지점(`Channel` variant, `new_all`, `encode_channel`, `decode_channel`)을 그때 직접 고쳐 보고, 부담이 보이면 `Channel::ALL`과 `#[repr(u8)]`로 모은다.
+- 대용량 채널(분할·재조립): 계획을 닫으며 [백로그](../backlog.md)에 시작할 수 있다고 적었다. 처음으로 모양이 다른 variant가 들어온다. 채널 등록 지점(`Channel` variant, `new_all`, `encode_channel`, `decode_channel`)을 그때 직접 고쳐 보고, 부담이 보이면 `Channel::ALL`과 `#[repr(u8)]`로 모은다.
 - 채널별 메시지 헤더: `msg_id`를 공통 메시지 헤더에서 채널 쪽으로 옮긴다. 대용량 채널 뒤에 한다.
 - 연결 뒤의 제어(disconnect, ping)를 채널로 옮길지는 따로 본다. 연결 수립은 채널에 올리지 않는다. 채널은 `Peer` 안에 있고 `Peer`는 연결된 뒤에 생긴다. 방향 메모(ENet 방식)는 `03e2557`의 net 계획 N4에 있다.
 
@@ -136,5 +136,5 @@ CH2 `ChannelState`를 `Reliable`로
 
 | 단계 | 상태 | 코드 | 확인한 것 |
 |---|---|---|---|
-| CH1 | 완료 | `channel.rs`에 `Unreliable`, `Chan`, `new_all` → `[Chan; COUNT]`; `peer.rs`는 필드 타입만 | `cargo test` 83개 통과, 경고 없음. 손실 아래 `loss_check`: Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 716/1000(전체 815), 5.23초 |
-| CH2 | 대기 | | |
+| CH1 | 완료 | `533fb66`. 송수신 경로 중복 할당 제거(수신 `BytesMut` 덩어리와 `Bytes` 뷰, `receive`의 out 인자, 송신 패킷을 덩어리 하나에 이어 쓰기)가 같은 커밋에 있다 | `cargo test` 83개 통과, 경고 없음. 손실 아래 `loss_check`: Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 716/1000(전체 815), 5.23초. 할당 제거 뒤 `cargo test` 83개 통과 |
+| CH2 | 완료 | `2854f30` | `cargo test` 83개 통과, 새 clippy 경고 없음. `resend`, `Option<RecvWindow>`, `ChannelState`가 남지 않고, 채널 종류로 갈리는 곳은 `new_all`, `Chan`의 위임 match, `encode_channel`·`decode_channel`뿐이다. 손실 아래 `loss_check`: Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 733/1000(전체 846), 5.35초 |
