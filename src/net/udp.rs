@@ -591,7 +591,7 @@ mod tests {
 
         let client = client_socket(server_addr).await;
 
-        // 알 수 없는 type, 메시지 len(9)이 남은 본문(1B)보다 긴 패킷, connect 없이 보낸 데이터
+        // 알 수 없는 type, 메시지 len(9)이 남은 본문(1B)보다 긴 패킷, 연결 없이 보낸 데이터
         client.send(b"hello").await.unwrap();
         client
             .send(&[0, 0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 9, b'x'])
@@ -599,7 +599,7 @@ mod tests {
             .unwrap();
         client.send(&data(0, b"early")).await.unwrap();
 
-        // 버린 datagram은 이벤트를 내지 않으므로 첫 이벤트가 connect의 Connected다.
+        // 버린 datagram은 이벤트를 내지 않으므로 첫 이벤트가 핸드셰이크의 Connected다.
         handshake(&client, 1).await;
         expect_connected(&mut events_rx).await;
         client.send(&data(1, b"ok")).await.unwrap();
@@ -634,7 +634,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn serve_resends_accept_for_repeated_connect() {
+    async fn serve_resends_accept_for_repeated_response() {
         let (server_addr, mut events_rx, shutdown_tx, handle) =
             spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
 
@@ -642,7 +642,7 @@ mod tests {
         handshake(&client, 5).await;
         expect_connected(&mut events_rx).await;
 
-        // accept가 유실된 상황: 같은 conn_id의 connect에는 accept만 다시 보내고 새 연결로 보지 않는다.
+        // accept가 유실된 상황: 같은 conn_id의 response에는 accept만 다시 보내고 새 연결로 보지 않는다.
         handshake(&client, 5).await;
         assert_no_event(&mut events_rx).await;
 
@@ -899,6 +899,56 @@ mod tests {
             .expect("connect did not end after disconnect")
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn connect_resends_until_server_answers() {
+        let server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        server.connect(client.local_addr().unwrap()).await.unwrap();
+        let (events_tx, mut events_rx) = mpsc::unbounded_channel();
+        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+        let handle = tokio::spawn(connect(
+            client,
+            server.local_addr().unwrap(),
+            events_tx,
+            async move {
+                let _ = shutdown_rx.await;
+            },
+            Duration::from_secs(5),
+            Duration::from_millis(20),
+        ));
+        let wait = Duration::from_secs(1);
+
+        // 첫 request에는 답하지 않는다. 같은 request가 다시 와야 challenge로 답한다.
+        let Some(Packet::Control(Control::Request, conn_id)) =
+            recv_packet(&server, wait, |_| true).await
+        else {
+            panic!("expected request");
+        };
+        let request = Packet::Control(Control::Request, conn_id);
+        recv_packet(&server, wait, |p| *p == request)
+            .await
+            .expect("request not resent");
+        server
+            .send(&Control::Challenge.encode(conn_id))
+            .await
+            .unwrap();
+
+        // 첫 response에도 답하지 않는다. challenge 전에 보낸 request가 섞여 올 수 있어 response만 고른다.
+        let response = Packet::Control(Control::Response, conn_id);
+        recv_packet(&server, wait, |p| *p == response)
+            .await
+            .expect("no response after challenge");
+        recv_packet(&server, wait, |p| *p == response)
+            .await
+            .expect("response not resent");
+        server.send(&Control::Accept.encode(conn_id)).await.unwrap();
+
+        expect_connected(&mut events_rx).await;
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
     }
 
     #[tokio::test]
