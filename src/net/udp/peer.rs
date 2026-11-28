@@ -6,7 +6,8 @@ use bytes::{Bytes, BytesMut};
 
 use super::ack::{RecvAckState, SendAckState};
 use super::channel::{self, Chan};
-use super::packet::{Msg, PacketHeader};
+use super::large::LargeLink;
+use super::packet::{Msg, MsgChannel, PacketHeader, Slice, SliceBits};
 use crate::error::Result;
 use crate::net::{Channel, DisconnectReason};
 use tracing::debug_span;
@@ -22,6 +23,7 @@ pub struct Peer {
     pub token: u64,
     last_seen: Instant,
     data: DataLink,
+    large: LargeLink,
 }
 
 impl Peer {
@@ -31,6 +33,7 @@ impl Peer {
             token,
             last_seen: now,
             data: DataLink::new(),
+            large: LargeLink::new(),
         }
     }
 
@@ -42,8 +45,14 @@ impl Peer {
         now.duration_since(self.last_seen) >= timeout
     }
 
+    // 앱 채널을 더하면 여기서 컴파일이 멈춘다. 어느 Link로 갈지 정하라는 뜻이다.
     pub fn send(&mut self, channel: Channel, payload: Bytes) {
-        self.data.enqueue(channel, payload);
+        match channel {
+            Channel::Ordered => self.data.enqueue(MsgChannel::Ordered, payload),
+            Channel::Unordered => self.data.enqueue(MsgChannel::Unordered, payload),
+            Channel::Unreliable => self.data.enqueue(MsgChannel::Unreliable, payload),
+            Channel::Large => self.large.enqueue(payload),
+        }
     }
 
     pub fn receive(
@@ -56,6 +65,20 @@ impl Peer {
         self.data.receive(header, msgs, now, out);
     }
 
+    pub fn receive_slice(
+        &mut self,
+        slice: &Slice,
+        buf: &mut BytesMut,
+        out: &mut Vec<Bytes>,
+        payloads: &mut Vec<Bytes>,
+    ) {
+        self.large.receive_slice(slice, buf, out, payloads);
+    }
+
+    pub fn on_slice_ack(&mut self, chunk_id: u16, received: &SliceBits) {
+        self.large.on_slice_ack(chunk_id, received);
+    }
+
     pub fn poll(
         &mut self,
         now: Instant,
@@ -65,7 +88,11 @@ impl Peer {
         out: &mut Vec<Bytes>,
     ) -> Result<(), DisconnectReason> {
         let _span = debug_span!("udp", peer = %self.addr).entered();
-        self.data.poll(now, self.token, need_ack, buf, msgs, out)
+        self.data.poll(now, self.token, need_ack, buf, msgs, out)?;
+        // 재전송 간격은 Data의 RTO를 그대로 쓴다.
+        self.large
+            .poll(now, self.data.send_ack.rto(), self.token, buf, out);
+        Ok(())
     }
 }
 
@@ -85,7 +112,7 @@ impl DataLink {
         }
     }
 
-    fn enqueue(&mut self, channel: Channel, payload: Bytes) {
+    fn enqueue(&mut self, channel: MsgChannel, payload: Bytes) {
         self.channels[channel as usize].enqueue(payload);
     }
 

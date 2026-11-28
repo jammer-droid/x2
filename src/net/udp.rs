@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 mod ack;
 mod channel;
+mod large;
 mod packet;
 mod peer;
 
@@ -128,8 +129,30 @@ pub async fn serve<F: Future>(
                     }
                     // 서버가 보내는 패킷이 서버에 왔다.
                     Packet::Control(Control::Challenge { .. } | Control::Accept { .. }) => {}
-                    // Large 채널이 생기기 전이라 받을 곳이 없다.
-                    Packet::Slice { .. } | Packet::SliceAck { .. } => {}
+                    Packet::Slice(slice) => {
+                        let Some(peer) = table.touch(addr, slice.token, now) else {
+                            continue;
+                        };
+                        // 슬라이스마다 SLICE_ACK으로 바로 답한다.
+                        peer.receive_slice(&slice, &mut send_buf, &mut packets, &mut payloads);
+                        send_packets(&socket, addr, packets.drain(..)).await;
+                        for payload in payloads.drain(..) {
+                            if events.send(Event::Message { peer: PeerId::Udp(addr), payload }).is_err() {
+                                return Ok(());
+                            }
+                        }
+                    }
+                    Packet::SliceAck { token, chunk_id, received } => {
+                        let Some(peer) = table.touch(addr, token, now) else {
+                            continue;
+                        };
+                        peer.on_slice_ack(chunk_id, &received);
+                        // chunk가 끝났으면 다음 메시지를 바로 내보낸다.
+                        match peer.poll(now, false, &mut send_buf, &mut sendable, &mut packets) {
+                            Ok(()) => send_packets(&socket, addr, packets.drain(..)).await,
+                            Err(reason) => failed.push((addr, reason)),
+                        }
+                    }
                     Packet::Data(header) => {
                         // 같은 주소의 이전 연결이 보낸 패킷은 버린다. last_seen도 갱신하지 않는다.
                         let Some(peer) = table.touch(addr, header.token, now) else {
@@ -296,8 +319,26 @@ pub async fn connect<F: Future>(
                     Packet::Control(Control::Disconnect { token: t }) if t == token => break DisconnectReason::Remote,
                     // 핸드셰이크 뒤 늦게 온 challenge와 accept, 다른 연결의 disconnect
                     Packet::Control(..) => {}
-                    // Large 채널이 생기기 전이라 받을 곳이 없다.
-                    Packet::Slice { .. } | Packet::SliceAck { .. } => {}
+                    Packet::Slice(slice) if slice.token != token => {}
+                    Packet::Slice(slice) => {
+                        peer.touch(now);
+                        peer.receive_slice(&slice, &mut send_buf, &mut packets, &mut payloads);
+                        send_packets(&socket, server, packets.drain(..)).await;
+                        for payload in payloads.drain(..) {
+                            if events.send(Event::Message { peer: PeerId::Udp(server), payload }).is_err() {
+                                return Ok(());
+                            }
+                        }
+                    }
+                    Packet::SliceAck { token: t, .. } if t != token => {}
+                    Packet::SliceAck { chunk_id, received, .. } => {
+                        peer.touch(now);
+                        peer.on_slice_ack(chunk_id, &received);
+                        match peer.poll(now, false, &mut send_buf, &mut sendable, &mut packets) {
+                            Ok(()) => send_packets(&socket, server, packets.drain(..)).await,
+                            Err(reason) => break reason,
+                        }
+                    }
                     // 서버가 끊고 새로 시작했으면 그 패킷은 이 연결의 것이 아니다.
                     Packet::Data(header) if header.token != token => {}
                     Packet::Data(header) => {
@@ -358,7 +399,7 @@ pub async fn connect<F: Future>(
 mod tests {
     use super::*;
     use bytes::BytesMut;
-    use packet::{Msg, PacketHeader};
+    use packet::{Msg, MsgChannel, PacketHeader};
 
     async fn spawn_serve(
         timeout: Duration,
@@ -416,7 +457,7 @@ mod tests {
         encode(
             PacketHeader::new(token, seq, u16::MAX, 0),
             &[Msg {
-                channel: Channel::Unreliable,
+                channel: MsgChannel::Unreliable,
                 msg_id: 0,
                 payload: Bytes::from_static(payload),
             }],
@@ -547,7 +588,7 @@ mod tests {
         assert_eq!(
             msgs,
             vec![Msg {
-                channel: Channel::Unreliable,
+                channel: MsgChannel::Unreliable,
                 msg_id: 0,
                 payload: Bytes::from_static(b"reply"),
             }]
@@ -815,7 +856,7 @@ mod tests {
 
         // msg_id 1은 0을 기다리며 붙잡힌다.
         let held = Msg {
-            channel: Channel::Ordered,
+            channel: MsgChannel::Ordered,
             msg_id: 1,
             payload: Bytes::from_static(b"held"),
         };
@@ -839,7 +880,7 @@ mod tests {
         expect_connected(&mut events_rx).await;
 
         let first = Msg {
-            channel: Channel::Ordered,
+            channel: MsgChannel::Ordered,
             msg_id: 0,
             payload: Bytes::from_static(b"first"),
         };
@@ -880,7 +921,7 @@ mod tests {
 
         // 이전 연결이 보낸 패킷이 재연결 뒤에 도착했다.
         let old = Msg {
-            channel: Channel::Ordered,
+            channel: MsgChannel::Ordered,
             msg_id: 1,
             payload: Bytes::from_static(b"old"),
         };
@@ -893,12 +934,12 @@ mod tests {
             .unwrap();
         let new = [
             Msg {
-                channel: Channel::Ordered,
+                channel: MsgChannel::Ordered,
                 msg_id: 0,
                 payload: Bytes::from_static(b"a"),
             },
             Msg {
-                channel: Channel::Ordered,
+                channel: MsgChannel::Ordered,
                 msg_id: 1,
                 payload: Bytes::from_static(b"b"),
             },
@@ -950,7 +991,7 @@ mod tests {
         assert_eq!(
             msgs,
             [Msg {
-                channel: Channel::Ordered,
+                channel: MsgChannel::Ordered,
                 msg_id: 0,
                 payload: Bytes::from_static(b"new"),
             }]
@@ -1004,7 +1045,7 @@ mod tests {
         assert_eq!(
             first_msgs,
             vec![Msg {
-                channel: Channel::Ordered,
+                channel: MsgChannel::Ordered,
                 msg_id: 0,
                 payload: Bytes::from_static(b"r"),
             }]
@@ -1057,14 +1098,14 @@ mod tests {
 
     /// (channel, msg_id, payload)를 패킷 하나씩 차례로 보내고, 앱에 올라온 Message payload를 모은다.
     /// 끝에 보낸 Unreliable "end"까지 받으면 앞의 패킷은 모두 처리된 것이다.
-    async fn deliver(sends: &[(Channel, u16, &'static str)]) -> Vec<Bytes> {
+    async fn deliver(sends: &[(MsgChannel, u16, &'static str)]) -> Vec<Bytes> {
         let (server_addr, mut events_rx, shutdown_tx, handle) =
             spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
         let client = client_socket(server_addr).await;
         let token = handshake(&client, 1).await;
         expect_connected(&mut events_rx).await;
 
-        let end = (Channel::Unreliable, 0, "end");
+        let end = (MsgChannel::Unreliable, 0, "end");
         for (seq, (channel, msg_id, payload)) in sends.iter().chain([&end]).enumerate() {
             let msg = Msg {
                 channel: *channel,
@@ -1092,10 +1133,10 @@ mod tests {
     #[tokio::test]
     async fn serve_delivers_reliable_ordered_in_order_once() {
         let got = deliver(&[
-            (Channel::Ordered, 1, "b"), // 0을 기다린다
-            (Channel::Ordered, 0, "a"),
-            (Channel::Ordered, 0, "a"), // 재전송 중복
-            (Channel::Ordered, 2, "c"),
+            (MsgChannel::Ordered, 1, "b"), // 0을 기다린다
+            (MsgChannel::Ordered, 0, "a"),
+            (MsgChannel::Ordered, 0, "a"), // 재전송 중복
+            (MsgChannel::Ordered, 2, "c"),
         ])
         .await;
         assert_eq!(got, ["a", "b", "c"]);
@@ -1104,10 +1145,10 @@ mod tests {
     #[tokio::test]
     async fn serve_delivers_reliable_unordered_on_arrival_once() {
         let got = deliver(&[
-            (Channel::Unordered, 1, "y"), // 0을 기다리지 않는다
-            (Channel::Unordered, 1, "y"), // 재전송 중복
-            (Channel::Unordered, 0, "x"),
-            (Channel::Ordered, 0, "o"), // msg_id는 채널마다 따로 센다
+            (MsgChannel::Unordered, 1, "y"), // 0을 기다리지 않는다
+            (MsgChannel::Unordered, 1, "y"), // 재전송 중복
+            (MsgChannel::Unordered, 0, "x"),
+            (MsgChannel::Ordered, 0, "o"), // msg_id는 채널마다 따로 센다
         ])
         .await;
         assert_eq!(got, ["y", "x", "o"]);

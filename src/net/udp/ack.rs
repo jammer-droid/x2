@@ -3,8 +3,7 @@ use std::time::{Duration, Instant};
 
 use bytes::{Bytes, BytesMut};
 
-use super::packet::{MAX_BATCH_BYTES, Msg, PacketHeader};
-use crate::net::Channel;
+use super::packet::{MAX_BATCH_BYTES, Msg, MsgChannel, PacketHeader};
 use crate::util::seq_gt;
 
 struct RecvAck {
@@ -94,7 +93,7 @@ impl RttEstimator {
 }
 
 /// msg_id는 채널마다 따로 세므로 패킷에 실린 메시지는 (채널, msg_id)로 구분한다.
-pub type MsgKey = (Channel, u16);
+pub type MsgKey = (MsgChannel, u16);
 
 struct SentPacket {
     sent_at: Instant,
@@ -240,11 +239,11 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
-    use crate::net::Channel::Ordered;
     use crate::net::udp::MAX_PACKET_SIZE;
+    use crate::net::udp::packet::MsgChannel::Ordered;
     use crate::net::udp::packet::{CRC_LEN, PACKET_HEADER_LEN, Packet};
 
-    fn msg(channel: Channel, msg_id: u16, payload: Bytes) -> Msg {
+    fn msg(channel: MsgChannel, msg_id: u16, payload: Bytes) -> Msg {
         Msg {
             channel,
             msg_id,

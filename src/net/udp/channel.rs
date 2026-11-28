@@ -4,19 +4,19 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use tracing::debug;
 
-use super::packet::Msg;
+use super::packet::{Msg, MsgChannel};
 use crate::error::Result;
-use crate::net::{Channel, DisconnectReason};
+use crate::net::DisconnectReason;
 use crate::util::seq_gt;
 
 pub const COUNT: usize = 3;
 
-/// 채널을 Channel 선언 순서대로 하나씩 만든다. Peer는 `channel as usize`로 찾는다.
+/// 채널을 MsgChannel 선언 순서대로 하나씩 만든다. Peer는 `channel as usize`로 찾는다.
 /// Ordered와 Unordered는 수신 창이 앞선 메시지를 붙잡는지(hold)만 다르다.
 pub fn new_all() -> [Chan; COUNT] {
     [
-        Chan::Reliable(Reliable::new(Channel::Ordered, true)),
-        Chan::Reliable(Reliable::new(Channel::Unordered, false)),
+        Chan::Reliable(Reliable::new(MsgChannel::Ordered, true)),
+        Chan::Reliable(Reliable::new(MsgChannel::Unordered, false)),
         Chan::Unreliable(Unreliable::default()),
     ]
 }
@@ -84,7 +84,7 @@ struct PendingMsg {
 /// Ordered, Unordered: ack가 올 때까지 기억했다가 다시 보낸다.
 pub struct Reliable {
     /// 채널 식별자
-    channel: Channel,
+    channel: MsgChannel,
     /// 채널마다 msg_id를 관리한다.
     next_id: u16,
     /// 보낼 메시지와, 보냈지만 아직 ack를 받지 못한 메시지
@@ -96,7 +96,7 @@ pub struct Reliable {
 
 impl Reliable {
     /// hold: true면 Ordered, false면 Unordered
-    fn new(channel: Channel, hold: bool) -> Self {
+    fn new(channel: MsgChannel, hold: bool) -> Self {
         Self {
             channel,
             next_id: 0,
@@ -202,7 +202,7 @@ impl Unreliable {
     /// Unreliable에서는 msg_id를 관리하지 않기 때문에 0을 사용한다.
     fn take_sendable(&mut self, out: &mut Vec<Msg>) {
         out.extend(self.queue.drain(..).map(|payload| Msg {
-            channel: Channel::Unreliable,
+            channel: MsgChannel::Unreliable,
             msg_id: 0,
             payload,
         }));
@@ -244,11 +244,11 @@ impl RecvWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::net::Channel::{Ordered, Unordered, Unreliable};
+    use crate::net::udp::packet::MsgChannel::{Ordered, Unordered, Unreliable};
 
     const RTO: Duration = Duration::from_millis(200);
 
-    fn msg(channel: Channel, msg_id: u16, payload: &'static [u8]) -> Msg {
+    fn msg(channel: MsgChannel, msg_id: u16, payload: &'static [u8]) -> Msg {
         Msg {
             channel,
             msg_id,
@@ -360,7 +360,7 @@ mod tests {
 
     #[test]
     fn send_unreliable_once_without_resend() {
-        // Unreliable은 Channel variant로 import되어 있어 구조체는 super::로 부른다.
+        // Unreliable은 MsgChannel variant로 import되어 있어 구조체는 super::로 부른다.
         let mut channel = super::Unreliable::default();
 
         channel.enqueue(Bytes::from_static(b"x"));

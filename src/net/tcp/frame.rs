@@ -2,7 +2,8 @@ use crate::error::{Error, Result};
 use bytes::{Buf, BufMut, BytesMut};
 
 pub const HEADER_LEN: usize = 4;
-pub const MAX_FRAME_LEN: usize = 1024 * 1024;
+/// TCP는 Channel을 무시하므로 가장 큰 메시지(Large)가 frame 하나에 들어가야 한다.
+pub const MAX_FRAME_LEN: usize = crate::net::MAX_LARGE_LEN;
 
 /// buf 앞에서 frame 하나를 떼어 내 payload를 돌려준다.
 /// 아직 모자라면 buf를 건드리지 않고 Ok(None), 길이가 MAX_FRAME_LEN을 넘으면 Malformed.

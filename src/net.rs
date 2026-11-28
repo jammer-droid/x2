@@ -9,6 +9,8 @@ use tokio::sync::mpsc;
 
 /// UDP 패킷 1200 - crc32 4 - 패킷 헤더 17 - 메시지 헤더 3 - msg_id 2
 pub const MAX_MESSAGE_LEN: usize = 1174;
+/// Large 채널 메시지의 최대 크기
+pub const MAX_LARGE_LEN: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DisconnectReason {
@@ -34,6 +36,8 @@ pub enum Channel {
     Unordered,
     /// 비신뢰, 받은 대로 바로 올림
     Unreliable,
+    /// 신뢰 + 순서, MAX_LARGE_LEN까지. UDP는 슬라이스로 나눠 보낸다.
+    Large,
 }
 
 pub enum Event {
@@ -77,9 +81,13 @@ impl PeerSender {
         Self(Route::Udp { addr, token, tx })
     }
 
-    /// TCP는 channel을 무시한다 (ADR 0002).
+    /// 크기 상한은 채널이 정한다. TCP는 channel을 무시하지만 같은 상한으로 검사한다 (ADR 0002).
     pub fn send(&self, channel: Channel, payload: Bytes) -> Result<()> {
-        if payload.len() > MAX_MESSAGE_LEN {
+        let max = match channel {
+            Channel::Ordered | Channel::Unordered | Channel::Unreliable => MAX_MESSAGE_LEN,
+            Channel::Large => MAX_LARGE_LEN,
+        };
+        if payload.len() > max {
             return Err(Error::TooLarge);
         }
         let sent = match &self.0 {
@@ -95,28 +103,31 @@ mod tests {
     use super::*;
     use tokio::sync::mpsc::error::TryRecvError;
 
+    const LIMITS: [(Channel, usize); 2] = [
+        (Channel::Ordered, MAX_MESSAGE_LEN),
+        (Channel::Large, MAX_LARGE_LEN),
+    ];
+
     #[test]
-    fn send_accepts_max_message_len() {
+    fn send_accepts_channel_max() {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let tx = PeerSender::tcp(tx);
 
-        tx.send(Channel::Ordered, Bytes::from(vec![0u8; MAX_MESSAGE_LEN]))
-            .unwrap();
-
-        assert_eq!(rx.try_recv().unwrap().len(), MAX_MESSAGE_LEN);
+        for (channel, max) in LIMITS {
+            tx.send(channel, Bytes::from(vec![0u8; max])).unwrap();
+            assert_eq!(rx.try_recv().unwrap().len(), max);
+        }
     }
 
     #[test]
-    fn send_rejects_over_max_without_queueing() {
+    fn send_rejects_over_channel_max_without_queueing() {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let tx = PeerSender::tcp(tx);
 
-        let res = tx.send(
-            Channel::Ordered,
-            Bytes::from(vec![0u8; MAX_MESSAGE_LEN + 1]),
-        );
-
-        assert!(matches!(res, Err(Error::TooLarge)));
-        assert_eq!(rx.try_recv(), Err(TryRecvError::Empty));
+        for (channel, max) in LIMITS {
+            let res = tx.send(channel, Bytes::from(vec![0u8; max + 1]));
+            assert!(matches!(res, Err(Error::TooLarge)));
+            assert_eq!(rx.try_recv(), Err(TryRecvError::Empty));
+        }
     }
 }

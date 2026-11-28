@@ -2,7 +2,7 @@ use bytes::{Buf, BufMut, Bytes, BytesMut};
 
 use super::MAX_PACKET_SIZE;
 use crate::error::{Error, Result};
-use crate::net::Channel;
+use crate::net::MAX_LARGE_LEN;
 
 /*
  * 모든 datagram: [crc32: u32][type: u8][본문]
@@ -44,8 +44,6 @@ const SLICE_HEADER_LEN: usize = 15; // crc32 뒤의 slice 헤더
 const SLICE_ACK_HEADER_LEN: usize = 11; // crc32 뒤의 slice_ack 헤더
 /// 마지막이 아닌 슬라이스는 정확히 이 길이이고, 마지막 슬라이스는 이 길이 이하다.
 pub const SLICE_LEN: usize = MAX_PACKET_SIZE - CRC_LEN - SLICE_HEADER_LEN;
-/// Large 메시지의 최대 크기. TCP의 MAX_FRAME_LEN과 같다.
-pub const MAX_LARGE_LEN: usize = 1024 * 1024;
 pub const MAX_SLICES: usize = MAX_LARGE_LEN.div_ceil(SLICE_LEN);
 
 /*
@@ -290,8 +288,9 @@ fn decode_slice(mut buf: Bytes) -> Result<Packet> {
         return Err(Error::Malformed("slice_id out of range"));
     }
     // 마지막 슬라이스만 짧을 수 있다. 그래야 slice_id * SLICE_LEN이 메시지 안의 위치가 된다.
-    let len_ok = if slice_id == num_slices - 1 {
-        buf.len() <= SLICE_LEN  // 마지막 슬라이스
+    let is_last = slice_id == num_slices - 1;
+    let len_ok = if is_last {
+        buf.len() <= SLICE_LEN // 마지막 슬라이스
     } else {
         buf.len() == SLICE_LEN
     };
@@ -299,7 +298,8 @@ fn decode_slice(mut buf: Bytes) -> Result<Packet> {
         return Err(Error::Malformed("bad slice length"));
     }
     // num_slices가 MAX_SLICES여도 마지막 슬라이스를 꽉 채우면 MAX_LARGE_LEN을 넘는다.
-    if (num_slices as usize - 1) * SLICE_LEN + buf.len() > MAX_LARGE_LEN {
+    // 메시지 전체 길이는 마지막 슬라이스에서만 정해진다.
+    if is_last && (num_slices as usize - 1) * SLICE_LEN + buf.len() > MAX_LARGE_LEN {
         return Err(Error::Malformed("large message too long"));
     }
     Ok(Packet::Slice(Slice {
@@ -344,35 +344,44 @@ fn control_len(body: &[u8], len: usize) -> Result<()> {
     Ok(())
 }
 
-fn encode_channel(channel: Channel) -> u8 {
+/// Data 패킷에 실리는 메시지의 채널. 앱이 고르는 net::Channel 중 Data 파이프라인으로 가는 것들이다.
+/// 선언 순서가 Peer의 채널 배열 위치다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MsgChannel {
+    Ordered,
+    Unordered,
+    Unreliable,
+}
+
+fn encode_channel(channel: MsgChannel) -> u8 {
     match channel {
-        Channel::Ordered => 0,
-        Channel::Unordered => 1,
-        Channel::Unreliable => 2,
+        MsgChannel::Ordered => 0,
+        MsgChannel::Unordered => 1,
+        MsgChannel::Unreliable => 2,
     }
 }
 
-fn decode_channel(byte: u8) -> Result<Channel> {
+fn decode_channel(byte: u8) -> Result<MsgChannel> {
     match byte {
-        0 => Ok(Channel::Ordered),
-        1 => Ok(Channel::Unordered),
-        2 => Ok(Channel::Unreliable),
+        0 => Ok(MsgChannel::Ordered),
+        1 => Ok(MsgChannel::Unordered),
+        2 => Ok(MsgChannel::Unreliable),
         _ => Err(Error::Malformed("unknown channel")),
     }
 }
 
 /// msg_id를 싣는 채널인지. encode와 decode가 같이 본다.
-fn has_msg_id(channel: Channel) -> bool {
+fn has_msg_id(channel: MsgChannel) -> bool {
     match channel {
-        Channel::Ordered | Channel::Unordered => true,
-        Channel::Unreliable => false,
+        MsgChannel::Ordered | MsgChannel::Unordered => true,
+        MsgChannel::Unreliable => false,
     }
 }
 
 // msg_id는 채널마다 따로 센다. msg_id를 싣지 않는 채널(Unreliable)은 decode에서 0이 된다.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Msg {
-    pub channel: Channel,
+    pub channel: MsgChannel,
     pub msg_id: u16,
     pub payload: Bytes,
 }
@@ -457,10 +466,10 @@ impl Msg {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::net::Channel::{Ordered, Unordered, Unreliable};
     use crate::net::MAX_MESSAGE_LEN;
+    use MsgChannel::{Ordered, Unordered, Unreliable};
 
-    fn msg(channel: Channel, msg_id: u16, payload: Bytes) -> Msg {
+    fn msg(channel: MsgChannel, msg_id: u16, payload: Bytes) -> Msg {
         Msg {
             channel,
             msg_id,
@@ -810,6 +819,7 @@ mod tests {
             (0, 1, SLICE_LEN),               // 꽉 찬 슬라이스 하나
             (0, 2, SLICE_LEN),               // 마지막이 아닌 슬라이스
             (max - 1, max, last_len_at_max), // 1MiB의 마지막 슬라이스
+            (max - 2, max, SLICE_LEN),       // 1MiB의 마지막이 아닌 슬라이스
         ] {
             let pkt = slice_packet(slice_id, num_slices, len);
             assert_eq!(pkt.len(), CRC_LEN + SLICE_HEADER_LEN + len);
