@@ -192,7 +192,7 @@ C5 손실 아래 확인
 
 | 단계 | 상태 | 코드 | 확인한 것 |
 |---|---|---|---|
-| C1 | 대기 | | |
+| C1 | 완료 | `79a5d60`, `9eb9349`, `ab40565`, `693f063` | `cargo test` 76개 통과, 경고 없음. 새 테스트는 request만으로 연결되지 않음(이미 연결된 주소의 다른 `conn_id` request도 `Replaced`를 내지 않음)과, 첫 request와 첫 response에 답하지 않는 서버에도 `connect`가 다시 보내 연결됨. 작은 단계 사이에 `run`을 `serve`와 `connect`로 나눴다(5). 클라이언트 루프의 timeout, 재시도 초과, shutdown 경로는 테스트가 없다. `chat` + `chat_client`: 메시지 전달, stdin 닫기에 서버 `left reason=Remote`, 서버 SIGINT에 클라이언트 `Remote`, 서버 없이 10.1초 뒤 `Timeout`. 서버 SIGINT 뒤 `chat_client`가 stdin 입력까지 끝나지 않던 것은 C1 이전(`838415b`)에도 있었다. `tokio::io::stdin`의 취소할 수 없는 read를 런타임 종료가 기다려서였고, stdin을 std 스레드에서 읽도록 고친 뒤 0.00초에 끝남. |
 | C2 | 대기 | | |
 | C3 | 대기 | | |
 | C4 | 대기 | | |
