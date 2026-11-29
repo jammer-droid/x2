@@ -45,8 +45,9 @@ fn server_salt(secret: &RandomState, addr: SocketAddr, client_salt: u64) -> u64 
 /// request에는 challenge로만 답하고, server_salt가 맞는 response를 받으면 accept로 답하고 Connected를 보낸다.
 /// 연결되지 않은 주소의 데이터와 형식이 틀린 datagram은 버린다.
 ///
-/// 신뢰 메시지는 ack가 올 때까지 tick마다 RTO를 확인해 다시 보낸다.
-/// tick마다 보낼 것이 없는 peer에는 ack만 담은 패킷을 보내 heartbeat를 겸한다.
+/// 모든 송신은 tick에서 한다. 패킷을 받거나 앱이 보낼 때는 상태만 바꾼다.
+/// Data tick마다 새 메시지, RTO가 지난 신뢰 메시지, 받은 패킷의 ack를 보낸다.
+/// 보낼 메시지가 없는 peer에는 ack만 담은 패킷을 보내 heartbeat를 겸한다.
 /// Large는 Data tick과 따로 도는 LARGE_TICK마다 보낸다.
 /// disconnect를 받은 peer, timeout 동안 패킷이 없던 peer, 재시도 한도를 넘긴 peer,
 /// shutdown 때 남아 있던 peer에는 Disconnected를 보낸다.
@@ -158,13 +159,7 @@ pub async fn serve<F: Future>(
                         let Some(peer) = table.touch(addr, header.token, now) else {
                             continue;
                         };
-                        // 메시지가 든 패킷은 바로 ack한다. ack만 든 패킷에도 ack하면 양쪽이 끝없이 주고받는다.
-                        let need_ack = !msgs.is_empty();
                         peer.receive(&header, msgs.drain(..), now, &mut payloads);
-                        match peer.poll(now, need_ack, &mut send_buf, &mut sendable, &mut packets) {
-                            Ok(()) => send_packets(&socket, addr, packets.drain(..)).await,
-                            Err(reason) => failed.push((addr, reason)),
-                        }
                         for payload in payloads.drain(..) {
                             if events.send(Event::Message { peer: PeerId::Udp(addr), payload }).is_err() {
                                 return Ok(());
@@ -178,15 +173,8 @@ pub async fn serve<F: Future>(
                 let Some(peer) = table.peers.get_mut(&addr).filter(|peer| peer.token == token) else {
                     continue;
                 };
+                // 보내는 것은 tick에서 한다.
                 peer.send(channel, payload);
-                // Large는 Large tick에서 보낸다.
-                if matches!(channel, Channel::Large) {
-                    continue;
-                }
-                match peer.poll(Instant::now(), false, &mut send_buf, &mut sendable, &mut packets) {
-                    Ok(()) => send_packets(&socket, addr, packets.drain(..)).await,
-                    Err(reason) => failed.push((addr, reason)),
-                }
             }
             _ = interval.tick() => {
                 let now = Instant::now();
@@ -196,7 +184,7 @@ pub async fn serve<F: Future>(
                     }
                 }
                 for (addr, peer) in &mut table.peers {
-                    match peer.poll(now, true, &mut send_buf, &mut sendable, &mut packets) {
+                    match peer.poll(now, &mut send_buf, &mut sendable, &mut packets) {
                         Ok(()) => send_packets(&socket, *addr, packets.drain(..)).await,
                         Err(reason) => failed.push((*addr, reason)),
                     }
@@ -351,43 +339,25 @@ pub async fn connect<F: Future>(
                     Packet::Data(header) if header.token != token => {}
                     Packet::Data(header) => {
                         peer.touch(now);
-                        // 메시지가 든 패킷은 바로 ack한다. ack만 든 패킷에도 ack하면 양쪽이 끝없이 주고받는다.
-                        let need_ack = !msgs.is_empty();
                         peer.receive(&header, msgs.drain(..), now, &mut payloads);
-                        let failed = match peer.poll(now, need_ack, &mut send_buf, &mut sendable, &mut packets) {
-                            Ok(()) => {
-                                send_packets(&socket, server, packets.drain(..)).await;
-                                None
-                            }
-                            Err(reason) => Some(reason),
-                        };
                         for payload in payloads.drain(..) {
                             if events.send(Event::Message { peer: PeerId::Udp(server), payload }).is_err() {
                                 return Ok(());
                             }
                         }
-                        if let Some(reason) = failed {
-                            break reason;
-                        }
                     }
                 }
             }
             Some((_, _, channel, payload)) = out_rx.recv() => {
+                // 보내는 것은 tick에서 한다.
                 peer.send(channel, payload);
-                if matches!(channel, Channel::Large) {
-                    continue;
-                }
-                match peer.poll(Instant::now(), false, &mut send_buf, &mut sendable, &mut packets) {
-                    Ok(()) => send_packets(&socket, server, packets.drain(..)).await,
-                    Err(reason) => break reason,
-                }
             }
             _ = interval.tick() => {
                 let now = Instant::now();
                 if peer.is_expired(now, timeout) {
                     break DisconnectReason::Timeout;
                 }
-                match peer.poll(now, true, &mut send_buf, &mut sendable, &mut packets) {
+                match peer.poll(now, &mut send_buf, &mut sendable, &mut packets) {
                     Ok(()) => send_packets(&socket, server, packets.drain(..)).await,
                     Err(reason) => break reason,
                 }
@@ -500,7 +470,7 @@ mod tests {
         .ok()
     }
 
-    /// 메시지가 든 데이터 패킷만 돌려준다. ack만 든 패킷(즉시 ack, heartbeat)은 건너뛴다.
+    /// 메시지가 든 데이터 패킷만 돌려준다. ack만 든 패킷(heartbeat)은 건너뛴다.
     async fn recv_msgs(sock: &UdpSocket, wait: Duration) -> Option<(PacketHeader, Vec<Msg>)> {
         let packet = recv_packet(sock, wait, |p, msgs| {
             matches!(p, Packet::Data(_)) && !msgs.is_empty()
@@ -557,9 +527,9 @@ mod tests {
 
     #[tokio::test]
     async fn serve_connect_message_and_reply() {
-        // tick이 길어서 테스트 동안 heartbeat가 끼어들지 않는다.
+        // tick 사이에 보낸 것이 다음 tick에 나가는지 본다. tick은 테스트 단계 사이의 간격보다 길다.
         let (server_addr, mut events_rx, shutdown_tx, handle) =
-            spawn_serve(Duration::from_secs(10), Duration::from_secs(5)).await;
+            spawn_serve(Duration::from_secs(10), Duration::from_millis(300)).await;
 
         let client = client_socket(server_addr).await;
         let client_addr = client.local_addr().unwrap();
@@ -579,7 +549,7 @@ mod tests {
             Event::Message { peer, payload } if peer == PeerId::Udp(client_addr) && payload == "hello"
         ));
 
-        // 메시지가 든 패킷은 바로 ack한다. 다음 heartbeat는 5s 뒤라 1s 안에 오는 ack는 즉시 ack다.
+        // 메시지가 든 패킷의 ack는 다음 tick에 나간다.
         // serve가 시작할 때 interval의 첫 tick이 heartbeat(ack = u16::MAX)를 먼저 보낼 수 있어 건너뛴다.
         let acks_hello =
             |p: &Packet, _: &[Msg]| matches!(p, Packet::Data(header) if header.ack == 0);
@@ -592,22 +562,22 @@ mod tests {
             Event::Message { payload, .. } if payload == "world"
         ));
 
-        // PeerSender로 보낸 응답이 클라이언트 소켓에 도착한다.
+        // 방금 tick이 지났으므로, 앱이 이어 보낸 두 메시지는 다음 tick에 한 패킷으로 나간다.
         tx.send(Channel::Unreliable, Bytes::from_static(b"reply"))
+            .unwrap();
+        tx.send(Channel::Unreliable, Bytes::from_static(b"reply2"))
             .unwrap();
         let (header, msgs) = recv_msgs(&client, Duration::from_secs(1))
             .await
             .expect("timed out waiting for reply");
         // 클라이언트의 seq 1과 그 앞의 seq 0을 ack한다.
         assert_eq!((header.ack, header.ack_bits), (1, 0b1));
-        assert_eq!(
-            msgs,
-            vec![Msg {
-                channel: MsgChannel::Unreliable,
-                msg_id: 0,
-                payload: Bytes::from_static(b"reply"),
-            }]
-        );
+        let reply = |payload| Msg {
+            channel: MsgChannel::Unreliable,
+            msg_id: 0,
+            payload: Bytes::from_static(payload),
+        };
+        assert_eq!(msgs, vec![reply(b"reply"), reply(b"reply2")]);
 
         // shutdown 시 남은 peer에 disconnect 패킷과 Disconnected를 보내고 종료한다.
         // events sender가 drop되어 그 뒤 recv()는 None을 반환한다.

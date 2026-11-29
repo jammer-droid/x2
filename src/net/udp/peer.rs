@@ -73,16 +73,16 @@ impl Peer {
         self.large.on_slice_ack(chunk_id, received);
     }
 
+    /// Data tick에서만 부른다.
     pub fn poll(
         &mut self,
         now: Instant,
-        need_ack: bool,
         buf: &mut BytesMut,
         msgs: &mut Vec<Msg>,
         out: &mut Vec<Bytes>,
     ) -> Result<(), DisconnectReason> {
         let _span = debug_span!("udp", peer = %self.addr).entered();
-        self.data.poll(now, self.token, need_ack, buf, msgs, out)
+        self.data.poll(now, self.token, buf, msgs, out)
     }
 
     /// Large tick(LARGE_TICK)에서만 부른다. 슬라이스와 SLICE_ACK을 tick 예산만큼만 보낸다.
@@ -135,13 +135,12 @@ impl DataLink {
     }
 
     /// 새 메시지와 RTO가 지난 메시지를 buf에 패킷으로 쓰고 out에 넣는다.
-    /// 보낼 메시지가 없고 need_ack이면 ack만 담은 패킷을 하나 만든다.
+    /// 보낼 메시지가 없으면 ack만 담은 패킷(heartbeat)을 하나 만든다.
     /// msgs는 채널이 내놓은 메시지를 담는 작업 공간이다. 호출하는 쪽이 peer들 사이에서 같이 쓴다.
     fn poll(
         &mut self,
         now: Instant,
         token: u64,
-        need_ack: bool,
         buf: &mut BytesMut,
         msgs: &mut Vec<Msg>,
         out: &mut Vec<Bytes>,
@@ -166,7 +165,7 @@ impl DataLink {
         self.send_ack
             .forget(|(channel, msg_id)| channels[channel as usize].is_pending(msg_id));
 
-        if out.len() == before && need_ack {
+        if out.len() == before {
             out.push(self.send_ack.build_ack_only(token, ack, ack_bits, buf));
         }
         Ok(())
