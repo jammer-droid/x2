@@ -1,6 +1,6 @@
 # Issue tracker: Linear
 
-이슈는 Linear 팀 `X2`(키 `X2`)에 둔다. 에이전트는 Linear MCP 도구로 읽고 쓴다. 진행 기록(`docs/plans/`), ADR(`docs/adr/`), `GLOSSARY.md`는 repo에 남긴다.
+이슈는 Linear 팀 `X2`(키 `X2`)에 둔다. 에이전트는 Linear MCP 도구로 읽고 쓴다. 계획과 진행은 Linear에만 두고, repo에는 ADR(`docs/adr/`)과 `GLOSSARY.md`를 남긴다. `docs/plans/`는 Linear로 옮기기 전에 닫은 계획의 기록이라 새로 만들지 않는다.
 
 ## Conventions
 
@@ -12,11 +12,14 @@
 - **라벨 붙이기/떼기**: `save_issue`의 `addLabels` / `removeLabels`. `labels`는 전체를 바꾸므로 쓰지 않는다.
 - **닫기**: `save_comment`로 이유를 남기고 `state: "Done"`(했음) 또는 `"Canceled"`(안 함).
 
-## 계획 문서와의 관계
+## 작업과 이슈
 
-- 작업을 시작하면 `docs/plans/`에 계획 문서를 만들고, 문서 머리에 이슈 ID를 적고, 이슈를 `In Progress`로 옮긴다.
-- 계획을 닫으면 이슈를 `Done`으로 옮긴다. 계획을 닫으며 남는 일은 새 `Backlog` 이슈로 만든다.
-- 커밋 본문에 magic word와 이슈 ID를 넣으면 GitHub webhook이 커밋을 이슈에 붙인다. 단계 커밋은 `Part of X2-n`(상태를 자동으로 닫지 않음), 계획을 닫는 커밋은 `Fixes X2-n`(push되면 Done), 상태를 건드리지 않는 참조는 `Related to X2-n`. ID만 쓰면 붙지 않는다.
+- 작업 하나는 부모 이슈 하나다. 본문이 스펙이다: 목표, 모양, 메시지, 정한 것, 알고 두는 것, 범위 밖.
+- 단계는 하위 이슈(`parentId`)로 만들고, 순서는 `blockedBy`로 묶는다. 본문에는 할 일, 확인(체크리스트), 그 단계에만 걸린 정할 것과 알고 두는 것을 적는다.
+- 같은 내용은 한 이슈에만 적는다. 오래 갈 결정은 ADR, 용어는 `GLOSSARY.md`에 두고 이슈에서는 가리키기만 한다.
+- 작업을 시작하면 부모를, 단계를 시작하면 하위 이슈를 `In Progress`로 옮긴다. 단계가 끝나면 확인 출력과 만들면서 정한 값(포트 등)을 하위 이슈에 댓글로 남기고 `Done`으로 옮긴다.
+- 하위 이슈가 모두 `Done`이면 부모를 `Done`으로 옮긴다. 남는 일은 새 `Backlog` 이슈로 만든다.
+- 커밋 본문에 magic word와 이슈 ID를 넣으면 GitHub webhook이 커밋을 이슈에 붙인다. 단계 커밋은 하위 이슈에 `Part of X2-n`(상태를 자동으로 닫지 않음), 작업을 닫는 커밋은 부모에 `Fixes X2-n`(push되면 Done), 상태를 건드리지 않는 참조는 `Related to X2-n`. ID만 쓰면 붙지 않는다.
 
 ## When a skill says "publish to the issue tracker"
 
