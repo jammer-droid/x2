@@ -185,7 +185,7 @@ C5 손실 아래 확인
 
 ## 이 뒤
 
-- 폴리싱: 요청 패딩, challenge 만료, disconnect 반복 전송, 슬롯 상한, 암호화(Connect Token, AEAD). 계획을 닫으며 [백로그](../backlog.md)로 옮겼다.
+- 폴리싱: 요청 패딩, challenge 만료, disconnect 반복 전송, 슬롯 상한, 암호화(Connect Token, AEAD). 계획을 닫으며 백로그로 옮겼다(Linear `X2-2`).
 - 채널 구조 개편: 이 계획이 끝나면 시작한다. [채널 계획](channel.md)에 있다.
 
 ## 진행 기록

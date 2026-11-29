@@ -30,6 +30,14 @@ These are your defaults for what you propose. When the user chooses to build ahe
 
 ## Agent skills
 
+### Issue tracker
+
+Issues live in Linear team `X2`, accessed through the Linear MCP tools. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
 ### Domain docs
 
 Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
