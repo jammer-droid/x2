@@ -16,7 +16,7 @@
 
 - 작업을 시작하면 `docs/plans/`에 계획 문서를 만들고, 문서 머리에 이슈 ID를 적고, 이슈를 `In Progress`로 옮긴다.
 - 계획을 닫으면 이슈를 `Done`으로 옮긴다. 계획을 닫으며 남는 일은 새 `Backlog` 이슈로 만든다.
-- 커밋 메시지에 이슈 ID를 넣으면 GitHub 연동이 커밋을 이슈에 붙인다.
+- 커밋 본문에 magic word와 이슈 ID를 넣으면 GitHub webhook이 커밋을 이슈에 붙인다. 단계 커밋은 `Part of X2-n`(상태를 자동으로 닫지 않음), 계획을 닫는 커밋은 `Fixes X2-n`(push되면 Done), 상태를 건드리지 않는 참조는 `Related to X2-n`. ID만 쓰면 붙지 않는다.
 
 ## When a skill says "publish to the issue tracker"
 
