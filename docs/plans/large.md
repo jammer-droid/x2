@@ -204,7 +204,8 @@ L4 측정과 송신 속도 제한
   - KB의 chunk 방식을 따른다. in-flight chunk는 1개이고, SLICE_ACK은 전체 비트필드를 싣는다. 보내는 쪽은 ack를 false → true 한 방향으로만 반영한다.
   - Large의 일은 모두 Data tick과 따로 도는 Large tick(`LARGE_TICK` 10ms, `Peer::poll_large`)에서 한다. 밀린 tick은 몰아서 돌지 않는다(`MissedTickBehavior::Skip`). 받는 쪽은 슬라이스를 받은 tick마다 SLICE_ACK 하나를 보낸다. 보내는 쪽은 마지막 SLICE_ACK만 들고, ack 커서가 tick마다 `ACK_BUDGET`칸 반영하고 송신 커서가 `SLICE_BUDGET`(32)칸을 보거나 보낸다. tick당 일의 양이 ack 도착 수와 상관없이 정해진다. 앱이 Large를 보내도 Data poll을 돌리지 않는다. 처음에는 SLICE마다 바로 ack하고 ack마다 다음 chunk를 poll했다.
   - Large tick을 나누기 전(Data tick 20ms를 같이 쓰고 `SLICE_BUDGET` 64), `large_check`의 손실 0.3에서 1MiB chunk 하나에 SLICE_ACK 56–61개, 재전송 337–366개였다. 0.3 손실에서 필요한 재전송 기댓값은 888 × 0.3/0.7 ≈ 380이다.
-- Link 사이에 공통 트레이트를 두지 않는다. 받는 것(헤더와 메시지 vs 슬라이스와 ack), poll의 입력(`need_ack`과 작업 공간 vs 빌려 쓰는 RTO), 실패(`RetriesExceeded` vs 없음)가 달라서 트레이트가 줄이는 코드가 없다. 받는 쪽 분기는 `serve`의 `match packet`이 이미 한다.
+  - Large RTO는 `LargeLink`가 직접 잰다(`RttEstimator`, 150ms / 50ms / 1s, `2 × SRTT`). Large tick의 ack 반영에서 처음 ack된 슬라이스 중 한 번만 보낸 것(Karn)의 `now - last_sent` 최댓값을 tick당 하나 넣는다. 반영 시점에 재므로 tick 지연이 샘플에 들어간다. 최댓값을 쓰는 것은 Large가 드문 대량 전송이라 재전송 빈도를 낮추는 쪽을 골랐기 때문이다.
+- Link 사이에 공통 트레이트를 두지 않는다. 받는 것(헤더와 메시지 vs 슬라이스와 ack), poll의 입력과 주기(Data tick의 `need_ack`과 작업 공간 vs Large tick), 실패(`RetriesExceeded` vs 없음)가 달라서 트레이트가 줄이는 코드가 없다. 받는 쪽 분기는 `serve`의 `match packet`이 이미 한다.
 - 앱의 `Channel`은 하나로 두고, Data 메시지 채널은 `MsgChannel`로 따로 둔다. 한 타입이 두 역할을 하면 Data 코덱이 Large에 `unreachable!`을 둬야 한다. 앱 API까지 나누면(`send_large`) UDP의 파이프라인 구조가 앱으로 새어 나온다. TCP에는 그 구분이 없다(ADR 0002).
 - 이름: Link는 파이프라인, `Channel`은 앱이 고르는 전달 방식, `MsgChannel`은 Data 메시지의 채널, `Chan`은 채널 하나의 상태다.
 - Fragment는 신뢰 없이 보내고, Data 파이프라인 안의 메시지 채널로 둔다. 조각 하나만 잃어도 메시지 전체를 잃으므로, 나눠 쓸 수 있는 데이터는 Unreliable 메시지 여러 개로 보내는 편이 낫다. Fragment는 상한을 넘고, 나눠서는 쓸 수 없고, 다음 것이 덮어쓰는 데이터(통째로 델타 압축한 스냅샷 같은 것)를 위한 것이다.

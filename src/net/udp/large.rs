@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use bytes::{Bytes, BytesMut};
 
+use super::ack::RttEstimator;
 use super::packet::{Packet, SLICE_LEN, Slice, SliceBits};
 
 /// Large만 도는 tick 간격. Data tick과 따로 돈다. 송신 속도는 SLICE_BUDGET × SLICE_LEN / LARGE_TICK이다.
@@ -12,6 +13,10 @@ const SLICE_BUDGET: usize = 32;
 /// poll 한 번에 ack 커서가 전진하는 칸 수. 한 바퀴(n / ACK_BUDGET tick)가 rto보다 길면
 /// 이미 받은 슬라이스를 다시 보낸다.
 const ACK_BUDGET: usize = 256;
+// Data와 같은 값에서 시작한다. 샘플에는 tick 지연(수신 측 ack 대기, ack 커서 반영)이 들어간다.
+const INITIAL_RTO: Duration = Duration::from_millis(150);
+const MIN_RTO: Duration = Duration::from_millis(50);
+const MAX_RTO: Duration = Duration::from_secs(1);
 
 /// Large 메시지 파이프라인. 메시지 하나(chunk)를 SLICE_LEN씩 나눠 SLICE로 보내고,
 /// 받는 쪽은 tick마다 지금까지 받은 슬라이스 전체를 SLICE_ACK 하나로 답한다.
@@ -29,6 +34,7 @@ impl LargeLink {
                 queue: VecDeque::new(),
                 current: None,
                 next_chunk_id: 0,
+                rtt: RttEstimator::new(INITIAL_RTO, MIN_RTO, MAX_RTO),
             },
             recv: ChunkReceiver {
                 chunk_id: 0,
@@ -49,11 +55,12 @@ impl LargeLink {
     /// 보내는 쪽: ack 커서가 ACK_BUDGET칸 전진하며 마지막 SLICE_ACK을 반영하고, 모두 ack되면 chunk를 끝낸다.
     /// 송신 커서가 SLICE_BUDGET칸 전진하며 ack되지 않았고 보낸 적이 없거나 마지막 전송에서 rto가 지난
     /// 슬라이스를 SLICE로 쓴다. 두 커서 모두 끝에 닿으면 처음으로 돈다.
+    /// rto는 이 링크가 SLICE_ACK으로 잰 RTT에서 나온다. tick에서 한 번만 보낸 슬라이스가 ack되면
+    /// 그중 가장 오래 기다린 값 하나를 샘플로 넣는다.
     /// 보내던 chunk가 없으면 큐에서 다음 메시지를 꺼낸다.
     pub fn poll(
         &mut self,
         now: Instant,
-        rto: Duration,
         token: u64,
         buf: &mut BytesMut,
         out: &mut Vec<Bytes>,
@@ -81,13 +88,24 @@ impl LargeLink {
         {
             // SliceBits를 false → true 한 방향으로만 바꾼다. (늦게 온 예전 ack는 결과에 영향을 주지 않는다.)
             let num_slices = s.acked.len();
+            // 이번 tick에 처음 ack된, 한 번만 보낸 슬라이스 중 가장 큰 RTT. 재전송한 슬라이스는 어느 전송의 ack인지 몰라 뺀다.
+            let mut sample: Option<Duration> = None;
             for _ in 0..ACK_BUDGET.min(num_slices) {
                 let i = s.ack_cursor;
                 s.ack_cursor = (i + 1) % num_slices;
                 if !s.acked[i] && bits.get(i) {
                     s.acked[i] = true;
                     s.num_acked += 1;
+                    if !s.resent[i]
+                        && let Some(at) = s.last_sent[i]
+                    {
+                        let rtt = now.duration_since(at);
+                        sample = Some(sample.map_or(rtt, |max| max.max(rtt)));
+                    }
                 }
+            }
+            if let Some(rtt) = sample {
+                send.rtt.update(rtt);
             }
             // 현재 chunk 수신 완료 확인
             if s.num_acked == num_slices {
@@ -108,12 +126,14 @@ impl LargeLink {
                 acked: vec![false; num_slices],
                 num_acked: 0,
                 last_sent: vec![None; num_slices],
+                resent: vec![false; num_slices],
                 cursor: 0,
                 ack_cursor: 0,
                 latest: None,
             });
             send.next_chunk_id = send.next_chunk_id.wrapping_add(1);
         }
+        let rto = send.rtt.rto();
         let Some(s) = &mut send.current else {
             return;
         };
@@ -137,6 +157,7 @@ impl LargeLink {
                 buf,
             );
             out.push(buf.split().freeze());
+            s.resent[i] = s.last_sent[i].is_some();
             s.last_sent[i] = Some(now);
         }
     }
@@ -209,6 +230,7 @@ struct ChunkSender {
     queue: VecDeque<Bytes>,   // 기다리는 큰 메시지
     current: Option<Sending>, // in-flight 1개
     next_chunk_id: u16,
+    rtt: RttEstimator, // chunk를 넘어 유지한다
 }
 
 struct Sending {
@@ -217,6 +239,7 @@ struct Sending {
     acked: Vec<bool>,
     num_acked: usize,
     last_sent: Vec<Option<Instant>>,
+    resent: Vec<bool>, // 두 번 이상 보낸 슬라이스. RTT 샘플에서 뺀다
     cursor: usize,             // 송신 커서: poll이 다음에 볼 슬라이스
     ack_cursor: usize,         // ack 커서: poll이 다음에 latest에서 반영할 슬라이스
     latest: Option<SliceBits>, // 수신 측의 최신 ack 상태

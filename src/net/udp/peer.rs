@@ -87,10 +87,7 @@ impl Peer {
 
     /// Large tick(LARGE_TICK)에서만 부른다. 슬라이스와 SLICE_ACK을 tick 예산만큼만 보낸다.
     pub fn poll_large(&mut self, now: Instant, buf: &mut BytesMut, out: &mut Vec<Bytes>) {
-        // 재전송 간격은 Data의 RTO를 그대로 쓴다.
-        // TODO: large 전용 RTO 필요
-        self.large
-            .poll(now, self.data.send_ack.rto(), self.token, buf, out);
+        self.large.poll(now, self.token, buf, out);
     }
 }
 
