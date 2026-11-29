@@ -146,8 +146,10 @@ pub async fn serve<F: Future>(
                         let Some(peer) = table.touch(addr, token, now) else {
                             continue;
                         };
-                        peer.on_slice_ack(chunk_id, &received);
-                        // chunk가 끝났으면 다음 메시지를 바로 내보낸다.
+                        // chunk가 끝났으면 다음 메시지를 바로 내보낸다. 아니면 커서는 tick에서만 전진한다.
+                        if !peer.on_slice_ack(chunk_id, &received) {
+                            continue;
+                        }
                         match peer.poll(now, false, &mut send_buf, &mut sendable, &mut packets) {
                             Ok(()) => send_packets(&socket, addr, packets.drain(..)).await,
                             Err(reason) => failed.push((addr, reason)),
@@ -333,7 +335,10 @@ pub async fn connect<F: Future>(
                     Packet::SliceAck { token: t, .. } if t != token => {}
                     Packet::SliceAck { chunk_id, received, .. } => {
                         peer.touch(now);
-                        peer.on_slice_ack(chunk_id, &received);
+                        // chunk가 끝났으면 다음 메시지를 바로 내보낸다. 아니면 커서는 tick에서만 전진한다.
+                        if !peer.on_slice_ack(chunk_id, &received) {
+                            continue;
+                        }
                         match peer.poll(now, false, &mut send_buf, &mut sendable, &mut packets) {
                             Ok(()) => send_packets(&socket, server, packets.drain(..)).await,
                             Err(reason) => break reason,

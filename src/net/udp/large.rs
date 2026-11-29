@@ -5,6 +5,9 @@ use bytes::{Bytes, BytesMut};
 
 use super::packet::{Packet, SLICE_LEN, Slice, SliceBits};
 
+/// poll 한 번에 커서가 전진하는 칸 수. 한 번에 보내는 SLICE 수의 상한이다.
+const SLICE_BUDGET: usize = 64;
+
 /// Large 메시지 파이프라인. 메시지 하나(chunk)를 SLICE_LEN씩 나눠 SLICE로 보내고,
 /// 받는 쪽은 SLICE마다 지금까지 받은 슬라이스 전체를 SLICE_ACK으로 답한다.
 /// Data 파이프라인의 seq와 ack를 쓰지 않는다. 연결(token, timeout)은 Peer가 같이 쓴다.
@@ -34,8 +37,9 @@ impl LargeLink {
         self.send.queue.push_back(payload);
     }
 
-    /// 아직 ack되지 않았고, 보낸 적이 없거나 마지막 전송에서 rto가 지난 슬라이스를 buf에 SLICE로 쓰고 out에 넣는다.
-    /// 보내던 chunk가 없으면 큐에서 다음 메시지를 꺼내 모든 슬라이스를 한 번에 보낸다.
+    /// 커서가 SLICE_BUDGET칸 전진하며 그 칸만 본다. ack되지 않았고, 보낸 적이 없거나
+    /// 마지막 전송에서 rto가 지난 슬라이스를 buf에 SLICE로 쓰고 out에 넣는다. 끝에 닿으면 처음으로 돈다.
+    /// 보내던 chunk가 없으면 큐에서 다음 메시지를 꺼낸다.
     pub fn poll(
         &mut self,
         now: Instant,
@@ -55,7 +59,10 @@ impl LargeLink {
                 chunk_id: send.next_chunk_id,
                 payload,
                 acked: vec![false; num_slices],
+                num_acked: 0,
                 last_sent: vec![None; num_slices],
+                cursor: 0,
+                ack_cursor: 0,
             });
             send.next_chunk_id = send.next_chunk_id.wrapping_add(1);
         }
@@ -63,7 +70,10 @@ impl LargeLink {
             return;
         };
         let num_slices = s.acked.len();
-        for i in 0..num_slices {
+        // TODO: 전송해야 하는 데이터가 많은 경우에는 초기 burst로 보상
+        for _ in 0..SLICE_BUDGET.min(num_slices) {
+            let i = s.cursor;
+            s.cursor = (i + 1) % num_slices;
             if s.acked[i] || s.last_sent[i].is_some_and(|at| now.duration_since(at) < rto) {
                 continue;
             }
@@ -83,23 +93,32 @@ impl LargeLink {
     }
 
     /// 보내는 chunk의 ack만 받는다. 지난 chunk의 ack와 길이가 맞지 않는 ack는 버린다.
-    /// 모든 슬라이스가 ack되면 chunk를 끝낸다. 다음 메시지는 다음 poll이 꺼낸다.
-    pub fn on_slice_ack(&mut self, chunk_id: u16, received: &SliceBits) {
+    /// ack_cursor가 SLICE_BUDGET칸 전진하며 그 칸만 반영한다. SLICE_ACK은 받은 슬라이스 전체를 싣고 오므로
+    /// 지나친 칸은 커서가 한 바퀴 돌아 다음 ack에서 반영된다.
+    /// 모든 슬라이스가 ack되면 chunk를 끝내고 true를 돌려준다. 다음 메시지는 다음 poll이 꺼낸다.
+    pub fn on_slice_ack(&mut self, chunk_id: u16, received: &SliceBits) -> bool {
         let send = &mut self.send;
         let Some(s) = send.current.as_mut().filter(|s| s.chunk_id == chunk_id) else {
-            return;
+            return false;
         };
         if !received.fits(s.acked.len()) {
-            return;
+            return false;
         }
         // false → true 한 방향으로만 바꾼다. 늦게 온 옛 ack가 받은 슬라이스를 지우지 않는다.
-        for (i, acked) in s.acked.iter_mut().enumerate() {
-            *acked |= received.get(i);
+        let num_slices = s.acked.len();
+        for _ in 0..SLICE_BUDGET.min(num_slices) {
+            let i = s.ack_cursor;
+            s.ack_cursor = (i + 1) % num_slices;
+            if !s.acked[i] && received.get(i) {
+                s.acked[i] = true;
+                s.num_acked += 1;
+            }
         }
-        if s.acked.iter().all(|&acked| acked) {
-            // 모두 받았을 때
-            send.current = None;
+        if s.num_acked < num_slices {
+            return false;
         }
+        send.current = None;
+        true
     }
 
     /// 슬라이스를 받아 SLICE_ACK을 buf에 쓰고 out에 넣는다. 다 모인 메시지는 payloads에 넣는다.
@@ -150,7 +169,7 @@ impl LargeLink {
         Packet::encode_slice_ack(slice.token, r.chunk_id, &r.received, buf);
         out.push(buf.split().freeze());
         if r.num_received == num_slices {
-            payloads.push(r.buf.split().freeze());
+            payloads.push(std::mem::take(&mut r.buf).freeze());
             r.chunk_id = r.chunk_id.wrapping_add(1);
             r.num_received = 0;
         }
@@ -167,7 +186,10 @@ struct Sending {
     chunk_id: u16,
     payload: Bytes,
     acked: Vec<bool>,
+    num_acked: usize,
     last_sent: Vec<Option<Instant>>,
+    cursor: usize, // poll이 다음에 볼 슬라이스
+    ack_cursor: usize, // on_slice_ack이 다음에 볼 슬라이스
 }
 
 struct ChunkReceiver {
