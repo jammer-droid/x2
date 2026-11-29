@@ -6,6 +6,8 @@
 
 갱신: 2026-11-29. L3 앞에 L2d(Large 재전송 간격)를 더한다. L2c가 빌려 쓰는 Data RTO는 Large의 전송 모양과 맞지 않는다.
 
+갱신: 2026-11-29. L3를 L3a(Data 송신을 tick으로 통합)와 L3b(Fragment)로 나눈다. Fragment는 Data 파이프라인 안의 메시지 채널이 아니라 별도 패킷과 `FragmentLink`로 보내고, Data tick에서 내보낸다.
+
 ## 범위
 
 - 넣는 것
@@ -13,7 +15,8 @@
   - `Peer`의 Data 파이프라인을 `DataLink`로 분리.
   - `Channel::Large`와 `LargeLink`: SLICE/SLICE_ACK 패킷, 슬라이스 단위 ack와 재전송.
   - Data 메시지용 채널 타입 `MsgChannel`, 채널별 크기 검사.
-  - Fragment: Data 파이프라인 안의 신뢰 없는 분할.
+  - Data 송신을 tick으로 통합(L3a).
+  - Fragment: 별도 패킷(`FragmentLink`)으로 보내는 신뢰 없는 분할(L3b).
 - 뺀 것
   - 송신 속도 제한(바이트 누적기)은 L4에서 잰 값에 문제가 보일 때만 넣는다.
   - chunk 여러 개를 동시에 보내기. in-flight는 1개다.
@@ -107,7 +110,8 @@ struct ChunkReceiver {
 | L2b | SLICE/SLICE_ACK 코덱과 검사 | 왕복 wire 테스트, `Malformed` 경계 |
 | L2c | `LargeLink`, `Channel::Large`, `MsgChannel`, 채널별 크기 검사, ADR 0002 | 손실 아래 1MiB 여러 개가 바이트 그대로, 보낸 순서로 도착 |
 | L2d | Large 재전송 간격: Data RTO 대신 `LargeLink`가 직접 잰 RTT | 손실 없이 지연만 있을 때 재전송 0, 손실 아래 재전송 수와 걸린 시간을 L2c와 비교 |
-| L3 | Fragment: Data 파이프라인 안의 신뢰 없는 분할 | 손실 아래 완성 비율이 $(1-0.3)^N$ 근처, 중복 전달 0 |
+| L3a | Data 송신을 tick으로 통합: 받을 때와 앱이 보낼 때 poll하지 않는다 | tick 사이에 보낸 메시지가 다음 tick에 한 패킷으로 나감, `cargo test`, 손실 아래 `loss_check` |
+| L3b | Fragment: 별도 패킷의 신뢰 없는 분할 | 손실 아래 완성 비율이 $(1-0.3)^N$ 근처, 중복 전달 0 |
 | L4 | 1MiB 송신 측정. 문제가 보이면 송신 속도 제한 | 재전송 슬라이스 수, 걸린 시간, 같은 때 Ordered 지연, SLICE_ACK 바이트 |
 
 L1 채널별 메시지 헤더
@@ -178,12 +182,21 @@ L2d Large 재전송 간격
 - 들어갈 때 정할 것: 첫 샘플 전의 초기값(Data와 같은 150ms로 둘지), SLICE_ACK 하나에서 새로 켜진 비트가 여럿일 때 샘플을 몇 개 넣을지, 재전송 간격에 지금처럼 `2 × SRTT`를 쓸지.
 - 확인: 지연만 있는 조건에서 재전송이 0(또는 그 근처)이다. 손실 아래 재전송 수가 줄고 걸린 시간은 L2c(1MiB 4개 3.78초)보다 길어지지 않는다. `large_check`와 `loss_check`가 L2c와 같은 기준으로 통과한다.
 
-L3 Fragment
+L3a Data 송신을 tick으로 통합
 
-- Data 파이프라인 안의 메시지 채널이다. `Channel::Fragment`를 더하고 `Peer::send`에 `MsgChannel::Fragment` 분기 하나를 붙인다. Link는 늘지 않는다.
-- 채널 바이트: `[group: u16][index: u8][count: u8][조각]`. group은 `Msg.msg_id` 자리에 싣는다. `Msg`에 `frag_index`, `frag_count`(u8)를 더하고, 쓸지 말지는 `has_msg_id`처럼 코덱이 channel로 정한다. 채널이 body를 미리 잇지 않으므로 복사가 늘지 않는다.
+- 왜: Data는 패킷을 받을 때(메시지가 든 패킷에 즉시 ack)와 앱이 메시지를 보낼 때마다 poll했다. 그래서 한 tick 안에 보낸 메시지가 메시지마다 패킷 하나로 나가고, 배칭은 재전송 때만 일어났다. tick당 일의 양도 들어오는 패킷 수에 따라 달랐다. Large tick과 같은 기준으로 맞추고, L3b의 Fragment도 이 tick에서 보낸다.
+- 먼저 볼 실패: `serve_connect_message_and_reply`에서 tick 사이에 앱이 이어 보낸 Unreliable 메시지 두 개가 다음 tick에 한 패킷으로 오는지 본다. 지금은 첫 패킷에 하나만 있다.
+- 수신 arm과 `out_rx` arm은 상태만 바꾸고 poll하지 않는다. `need_ack`을 지운다. tick은 보낼 메시지가 없으면 늘 ack만 담은 패킷(heartbeat)을 보내므로 따로 표시할 것이 없다.
+- 잃는 것: 송신과 ack가 최대 1 tick 늦다. ack 지연이 SRTT에 들어가 Data RTO가 그만큼 커진다.
+- 확인: `cargo test`, 손실 아래 `loss_check`가 L1과 같은 기준으로 통과한다.
+
+L3b Fragment
+
+- 별도 패킷과 `FragmentLink`로 보낸다. 조각은 거의 꽉 찬 패킷이라, Data 메시지로 실으면 조각마다 seq를 하나씩 쓰고 32칸 `ack_bits` 창이 몇 tick 만에 지나간다. 창 밖으로 밀린 패킷에 함께 실린 Ordered 메시지는 받았어도 ack되지 않아 다시 나간다. Large를 분리한 이유와 같다. Data 코덱, `Msg`, `MsgChannel`은 바뀌지 않는다.
+- wire: `fragment [type=8][token: u64][group: u16][index: u8][count: u8][조각]`. 헤더 13B, 조각은 1200 - crc32 4 - 13 = 1183B 이하.
+- 보내는 쪽: 따로 tick을 두지 않는다. ack와 재전송이 없어 tick마다 판단할 상태가 없다. Data tick의 `Peer::poll`에서 `data.poll` 뒤에 큐의 메시지를 모두 조각으로 내보낸다.
 - 받는 쪽은 group 하나만 들고 있다. 더 새 group이 오면 하던 것을 버리고, 끝냈거나 옛 group의 조각은 버린다. 같은 `index`가 두 번 와도 세지 않는다(`loss_check`가 datagram을 복제한다). `index >= count`는 `Malformed`.
-- 들어갈 때 정할 것: 조각 수 상한(KB 기준 2~4조각), Unreliable 크기 상한을 1174로 둘지 1176으로 늘릴지.
+- 들어갈 때 정할 것: 조각 수 상한(KB 기준 2~4조각). Fragment의 크기 상한은 조각 수 상한 × 1183B다.
 - 확인: `drop_rate` 0.3에서 완성 비율이 $(0.7)^N$ 근처($N=2$면 약 49%, $N=4$면 약 24%)이고 중복 전달이 없다. `loss_check`의 지연(10–80ms)으로 group이 뒤섞여 완성 비율이 이보다 낮게 나오면, group 여러 개를 함께 드는 sequence buffer를 넣을 이유가 된다.
 
 L4 측정과 송신 속도 제한
@@ -197,7 +210,7 @@ L4 측정과 송신 속도 제한
 - msg_id는 코덱이 encode 때 payload 앞에 쓴다. 채널이 `[msg_id][payload]`를 미리 이어 붙여 두지 않는다. chat처럼 같은 `Bytes`를 여러 peer에 보내면 peer마다 payload를 복사하게 된다.
 - 어느 채널이 msg_id를 갖는지는 코덱의 `has_msg_id` 하나가 channel로 정한다.
   - `Msg.msg_id`를 `Option<u16>`으로 두지 않는다. 그러면 msg_id가 있는지를 `Option`과 channel 두 곳이 말한다. `Unreliable`에 `Some`이 실리면 encode는 msg_id를 쓰고 decode는 읽지 않아 payload 앞 2바이트가 어긋난다. 받는 쪽 `Reliable`도 일어날 수 없는 `None`을 풀어야 한다.
-  - 패킷 계층은 `[channel][len][바이트]`만 넘기고 채널이 바이트를 읽게 하는 방법도 있다. 그러면 코덱이 채널을 덜 알지만, 보내는 `Msg`와 받는 `Msg`의 모양이 달라진다. 채널 바이트가 정해진 필드(msg_id, L3의 조각 정보)로 끝나는 동안은 코덱에 둔다.
+  - 패킷 계층은 `[channel][len][바이트]`만 넘기고 채널이 바이트를 읽게 하는 방법도 있다. 그러면 코덱이 채널을 덜 알지만, 보내는 `Msg`와 받는 `Msg`의 모양이 달라진다. 채널 바이트가 정해진 필드(msg_id)로 끝나는 동안은 코덱에 둔다.
 - 크기 검사는 L1에서 바꾸지 않았다(1174 하나). 채널별 검사는 L2c에서 한다.
 - Large는 Data와 다른 파이프라인(`LargeLink`)으로 보낸다. 큰 블록은 용도와 대역폭이 일반 메시지와 다르고, Data 메시지로 실으면 seq 공간과 `ack_bits` 창을 같이 쓴다. 연결(소켓, token, timeout, crc)은 같이 쓴다.
   - 공유 파이프라인 위의 Large로 기준선을 먼저 재는 안도 있었으나 바로 분리했다. 그래서 L4는 분리 전후 비교가 아니라 Large를 보내는 동안의 Ordered 지연 자체를 잰다.
@@ -206,10 +219,11 @@ L4 측정과 송신 속도 제한
   - Large tick을 나누기 전(Data tick 20ms를 같이 쓰고 `SLICE_BUDGET` 64), `large_check`의 손실 0.3에서 1MiB chunk 하나에 SLICE_ACK 56–61개, 재전송 337–366개였다. 0.3 손실에서 필요한 재전송 기댓값은 888 × 0.3/0.7 ≈ 380이다.
   - Large RTO는 `LargeLink`가 직접 잰다(`RttEstimator`, 150ms / 50ms / 1s, `2 × SRTT`). Large tick의 ack 반영에서 처음 ack된 슬라이스 중 한 번만 보낸 것(Karn)의 `now - last_sent` 최댓값을 tick당 하나 넣는다. 반영 시점에 재므로 tick 지연이 샘플에 들어간다. 최댓값을 쓰는 것은 Large가 드문 대량 전송이라 재전송 빈도를 낮추는 쪽을 골랐기 때문이다.
   - 초기 burst는 credit으로 한다. 보낼 chunk가 없는 Large tick마다 `SLICE_BUDGET`씩 `BURST_CAP`(128)까지 쌓고, 쉬다가 시작한 chunk의 첫 tick은 쌓인 만큼 보낸다. 보내는 중에는 tick마다 `SLICE_BUDGET`이고 남은 몫은 쌓지 않는다. 그래서 큐에 이어 있는 chunk에는 burst가 없다. 송신 커서도 credit만큼 전진한다.
-- Link 사이에 공통 트레이트를 두지 않는다. 받는 것(헤더와 메시지 vs 슬라이스와 ack), poll의 입력과 주기(Data tick의 `need_ack`과 작업 공간 vs Large tick), 실패(`RetriesExceeded` vs 없음)가 달라서 트레이트가 줄이는 코드가 없다. 받는 쪽 분기는 `serve`의 `match packet`이 이미 한다.
+- Link 사이에 공통 트레이트를 두지 않는다. 받는 것(헤더와 메시지 vs 슬라이스와 ack vs 조각), poll의 주기와 입력(Data tick과 작업 공간 vs Large tick vs poll 없음), 실패(`RetriesExceeded` vs 없음)가 달라서 트레이트가 줄이는 코드가 없다. 받는 쪽 분기는 `serve`의 `match packet`이 이미 한다.
 - 앱의 `Channel`은 하나로 두고, Data 메시지 채널은 `MsgChannel`로 따로 둔다. 한 타입이 두 역할을 하면 Data 코덱이 Large에 `unreachable!`을 둬야 한다. 앱 API까지 나누면(`send_large`) UDP의 파이프라인 구조가 앱으로 새어 나온다. TCP에는 그 구분이 없다(ADR 0002).
 - 이름: Link는 파이프라인, `Channel`은 앱이 고르는 전달 방식, `MsgChannel`은 Data 메시지의 채널, `Chan`은 채널 하나의 상태다.
-- Fragment는 신뢰 없이 보내고, Data 파이프라인 안의 메시지 채널로 둔다. 조각 하나만 잃어도 메시지 전체를 잃으므로, 나눠 쓸 수 있는 데이터는 Unreliable 메시지 여러 개로 보내는 편이 낫다. Fragment는 상한을 넘고, 나눠서는 쓸 수 없고, 다음 것이 덮어쓰는 데이터(통째로 델타 압축한 스냅샷 같은 것)를 위한 것이다.
+- Fragment는 신뢰 없이 보내고, Data와 다른 패킷(`FragmentLink`)으로 Data tick에서 보낸다. 조각 하나만 잃어도 메시지 전체를 잃으므로, 나눠 쓸 수 있는 데이터는 Unreliable 메시지 여러 개로 보내는 편이 낫다. Fragment는 상한을 넘고, 나눠서는 쓸 수 없고, 다음 것이 덮어쓰는 데이터(통째로 델타 압축한 스냅샷 같은 것)를 위한 것이다.
+  - 처음에는 Data 파이프라인 안의 메시지 채널(`MsgChannel::Fragment`, `Msg`에 조각 필드)로 두려 했다. 조각이 Data seq와 `ack_bits` 창을 쓰는 것이 Large와 같은 문제라 바꿨다.
 
 ## 알고 두는 것
 
@@ -227,6 +241,7 @@ L4 측정과 송신 속도 제한
 | L2a | 완료 | `055a6fe` | `peer.rs` 안에 `DataLink`(`recv_ack`, `send_ack`, `channels`, RTO·재시도 상수)를 두고 `Peer`에는 `addr`, `token`, `last_seen`과 위임만 남겼다. `token`은 `DataLink::poll`의 인자로 넘긴다(L2c의 `LargeLink`도 같은 token을 쓴다). `debug_span`은 `addr`을 가진 `Peer::poll`에 남겼다. ack-only 판단은 `DataLink::poll` 안에서 이번에 넣은 Data 패킷만 센다. `rto()` 접근자는 L2c에서 만든다. `cargo test` 84개 통과, 새 clippy 경고 없음. 손실 아래 `loss_check`: Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 696/1000(전체 792), 5.18초 |
 | L2b | 완료 | `ea48efc` | 새 왕복 테스트가 옛 코덱에서 `unknown packet type`으로 실패하는 것을 먼저 봤다. `Packet::Slice(Slice)`, `Packet::SliceAck { token, chunk_id, received: SliceBits }`. `Slice`를 구조체로 둔 것은 L2c의 `receive_slice`가 필드를 하나씩 받으면 인자가 8개가 되어서다. `SliceBits`는 비트필드를 `Bytes`로 드러내지 않으려고 두었다. 비트 순서(슬라이스 i는 바이트 i / 8의 비트 i % 8, LSB부터)는 `SliceBits::get`과 `encode_slice_ack`(`&[bool]`을 받아 packing)만 안다. 계획에 없던 검사 하나: `(num_slices - 1) * SLICE_LEN + len > MAX_LARGE_LEN`이면 `large message too long`. 없으면 888조각에 마지막 슬라이스를 꽉 채운 1MiB+152B가 통과한다. 이 검사는 마지막이 아닌 슬라이스에도 걸리는 버그가 있었고 L2c에서 고쳤다. `serve`·`connect`의 `match packet`은 Slice·SliceAck을 버리는 분기로 컴파일만 맞췄다. 테스트 86개 통과. 새 테스트: 왕복(이어 쓴 두 패킷의 crc32 포함, 비트 순서), 경계(0B, 1181B, 1MiB 마지막 1029B 통과, `num_slices` 0·889, `slice_id == num_slices`, 1180·1182B, 1030B, 헤더 1B 모자람). 손실 아래 `loss_check`: Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 697/1000(전체 805), 5.26초 |
 | L2c | 완료 | `0726139`, `8c4677a`(주석) | 먼저 `large_check`에서 1MiB `send`가 `TooLarge`로 실패하는 것을 봤다. `net::Channel::Large`, `MAX_LARGE_LEN`(`net.rs`, TCP `MAX_FRAME_LEN`이 이 값을 쓴다). Data 쪽(`packet.rs`, `ack.rs`의 `MsgKey`, `channel.rs`, `udp.rs` 테스트)은 `MsgChannel`로 바꿨다. `PeerSender::send`는 채널별 상한을 쓴다(Large 1MiB, 나머지 1174). ADR 0002를 고쳤다. `udp/large.rs`에 `LargeLink`(`ChunkSender`, `ChunkReceiver`)를 계획의 모양대로 두었다. `DataLink`는 `peer.rs`에 남겼다. RTO는 `Peer::poll`이 `data.send_ack.rto()`로 넘기므로 접근자를 따로 두지 않았다. 계획에 더한 것: (1) 받는 쪽은 chunk를 끝낸 뒤에도 `received`를 비우지 않는다. 다음 chunk의 첫 슬라이스가 올 때까지 이 값이 "바로 앞 chunk는 모두 받음" SLICE_ACK이 된다. 다음 chunk가 시작됐으면 보내는 쪽은 앞 chunk를 이미 끝낸 것이라 답하지 않는다. (2) 같은 chunk인데 `num_slices`가 첫 슬라이스와 다르면 버린다. 버퍼 밖에 쓰지 않기 위해서다. (3) 마지막 슬라이스가 오면 `buf`를 그 길이로 줄인다. 그래서 끝 길이를 따로 들지 않는다. `serve`·`connect`: Slice는 token을 확인하고 `touch`한 뒤 SLICE_ACK으로 바로 답한다. SliceAck 뒤에는 `poll`해서 다음 chunk를 내보낸다. 손실 프록시와 연결 준비는 `examples/common/mod.rs`로 빼서 `loss_check`와 `large_check`가 같이 쓴다. 처음 돌렸을 때 L2b에서 더한 전체 길이 검사가 1MiB의 마지막이 아닌 슬라이스를 모두 `large message too long`으로 버렸다(887 × 1181 + 1181 > 1MiB). 검사를 마지막 슬라이스에만 걸도록 고쳤고, 경계 테스트에 "1MiB의 마지막이 아닌 슬라이스 통과"를 더했다. `large_check`(손실 프록시: drop 0.3, dup 0.15, 10–80ms): 1MiB+1B는 `TooLarge`. 0B, 1181B, 1182B, 1MiB ×4가 7/7 보낸 순서로, 바이트 그대로 왔다. 1MiB 도착 시각은 0.99s, 2.19s, 2.91s, 3.78s(하나에 0.7–1.2초), 전체 4.3초. 테스트 86개 통과, 새 clippy 경고 없음. 손실 아래 `loss_check`: Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 701/1000(전체 809), 5.16초 |
-| L2d | 대기 | | |
-| L3 | 대기 | | |
+| L2d | 완료 | `144bd93`(SLICE_ACK을 tick당 하나로), `027fa96`(Large tick 10ms), `38623eb`(Large RTO), `e56eec5`(credit burst) | Large RTO 샘플을 임시로 찍어 SRTT 111–146ms, RTO 222–292ms로 움직이는 것을 봤다(초기값 150ms에 머물지 않음). `large_check` 7/7 순서·바이트 일치. 1MiB 4개 도착 마지막 시각은 Large tick 분리 뒤 7.22s, Large RTO 뒤 12.55s로 늘었다. 최댓값 샘플로 RTO가 커져 손실 아래 복구가 늦어진 것으로 본다. 쉬다가 시작한 chunk만 credit 128을 받고 이어진 chunk는 tick당 32개인 것을 임시 출력으로 봤다. 계획의 "지연만 있을 때 재전송 0"은 재지 않았다. 테스트 86개 통과 |
+| L3a | 완료 | `a5bf873` | 새 기대값(tick 사이에 보낸 두 메시지가 한 패킷)이 옛 코드에서 첫 패킷에 `reply` 하나만 와서 실패하는 것을 먼저 봤다. `serve`·`connect`의 수신 arm과 `out_rx` arm에서 poll을 지우고, `Peer::poll`·`DataLink::poll`의 `need_ack`을 지웠다. 테스트 86개 통과. 손실 아래 `loss_check`: Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 721/1000(전체 825), 5.38초. `large_check` 7/7 순서·바이트 일치(Large 경로는 바뀌지 않았다) |
+| L3b | 대기 | | |
 | L4 | 대기 | | |
