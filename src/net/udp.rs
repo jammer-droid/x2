@@ -16,6 +16,7 @@ use packet::{Control, MAX_MSGS_PER_PACKET, Packet};
 use peer::{Peer, PeerTable};
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
+use tokio::time::MissedTickBehavior;
 use tracing::warn;
 
 pub const MAX_PACKET_SIZE: usize = 1200;
@@ -46,6 +47,7 @@ fn server_salt(secret: &RandomState, addr: SocketAddr, client_salt: u64) -> u64 
 ///
 /// 신뢰 메시지는 ack가 올 때까지 tick마다 RTO를 확인해 다시 보낸다.
 /// tick마다 보낼 것이 없는 peer에는 ack만 담은 패킷을 보내 heartbeat를 겸한다.
+/// Large는 Data tick과 따로 도는 LARGE_TICK마다 보낸다.
 /// disconnect를 받은 peer, timeout 동안 패킷이 없던 peer, 재시도 한도를 넘긴 peer,
 /// shutdown 때 남아 있던 peer에는 Disconnected를 보낸다.
 pub async fn serve<F: Future>(
@@ -68,6 +70,9 @@ pub async fn serve<F: Future>(
     let mut sendable = Vec::new(); // poll이 채널에서 꺼낸 메시지
     let mut packets = Vec::new(); // poll이 만든 패킷
     let mut interval = tokio::time::interval(tick_interval);
+    // 밀린 tick을 몰아서 돌면 tick당 예산이 무너진다.
+    let mut large_interval = tokio::time::interval(large::LARGE_TICK);
+    large_interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut failed: Vec<(SocketAddr, DisconnectReason)> = Vec::new();
 
     // events가 닫혔으면 앱이 끝난 것이므로 같이 끝낸다.
@@ -174,13 +179,15 @@ pub async fn serve<F: Future>(
                     continue;
                 };
                 peer.send(channel, payload);
-                // TOOD: Large 패킷을 받았는데 Data가 poll 됨
+                // Large는 Large tick에서 보낸다.
+                if matches!(channel, Channel::Large) {
+                    continue;
+                }
                 match peer.poll(Instant::now(), false, &mut send_buf, &mut sendable, &mut packets) {
                     Ok(()) => send_packets(&socket, addr, packets.drain(..)).await,
                     Err(reason) => failed.push((addr, reason)),
                 }
             }
-            // TODO: Data, Large Tick 분리해서 사용 필요 
             _ = interval.tick() => {
                 let now = Instant::now();
                 for addr in table.remove_expired(now) {
@@ -190,12 +197,16 @@ pub async fn serve<F: Future>(
                 }
                 for (addr, peer) in &mut table.peers {
                     match peer.poll(now, true, &mut send_buf, &mut sendable, &mut packets) {
-                        Ok(()) => {
-                            peer.poll_large(now, &mut send_buf, &mut packets);
-                            send_packets(&socket, *addr, packets.drain(..)).await;
-                        }
+                        Ok(()) => send_packets(&socket, *addr, packets.drain(..)).await,
                         Err(reason) => failed.push((*addr, reason)),
                     }
+                }
+            }
+            _ = large_interval.tick() => {
+                let now = Instant::now();
+                for (addr, peer) in &mut table.peers {
+                    peer.poll_large(now, &mut send_buf, &mut packets);
+                    send_packets(&socket, *addr, packets.drain(..)).await;
                 }
             }
             _ = &mut shutdown => {
@@ -286,6 +297,8 @@ pub async fn connect<F: Future>(
 
     let mut peer = Peer::new(server, token, Instant::now());
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Channel, Bytes)>();
+    let mut large_interval = tokio::time::interval(large::LARGE_TICK);
+    large_interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let tx = PeerSender::udp(server, token, out_tx.clone());
     // events가 닫혔으면 앱이 끝난 것이므로 같이 끝낸다.
     if events
@@ -361,6 +374,9 @@ pub async fn connect<F: Future>(
             }
             Some((_, _, channel, payload)) = out_rx.recv() => {
                 peer.send(channel, payload);
+                if matches!(channel, Channel::Large) {
+                    continue;
+                }
                 match peer.poll(Instant::now(), false, &mut send_buf, &mut sendable, &mut packets) {
                     Ok(()) => send_packets(&socket, server, packets.drain(..)).await,
                     Err(reason) => break reason,
@@ -372,12 +388,13 @@ pub async fn connect<F: Future>(
                     break DisconnectReason::Timeout;
                 }
                 match peer.poll(now, true, &mut send_buf, &mut sendable, &mut packets) {
-                    Ok(()) => {
-                        peer.poll_large(now, &mut send_buf, &mut packets);
-                        send_packets(&socket, server, packets.drain(..)).await;
-                    }
+                    Ok(()) => send_packets(&socket, server, packets.drain(..)).await,
                     Err(reason) => break reason,
                 }
+            }
+            _ = large_interval.tick() => {
+                peer.poll_large(Instant::now(), &mut send_buf, &mut packets);
+                send_packets(&socket, server, packets.drain(..)).await;
             }
             _ = &mut shutdown => {
                 // disconnect를 한 번 보낸다. 유실되면 서버는 자기 timeout으로 끊는다.

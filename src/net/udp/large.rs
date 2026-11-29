@@ -5,8 +5,10 @@ use bytes::{Bytes, BytesMut};
 
 use super::packet::{Packet, SLICE_LEN, Slice, SliceBits};
 
+/// Large만 도는 tick 간격. Data tick과 따로 돈다. 송신 속도는 SLICE_BUDGET × SLICE_LEN / LARGE_TICK이다.
+pub const LARGE_TICK: Duration = Duration::from_millis(10);
 /// poll 한 번에 송신 커서가 전진하는 칸 수. 한 번에 보내는 SLICE 수의 상한이다.
-const SLICE_BUDGET: usize = 64;
+const SLICE_BUDGET: usize = 32;
 /// poll 한 번에 ack 커서가 전진하는 칸 수. 한 바퀴(n / ACK_BUDGET tick)가 rto보다 길면
 /// 이미 받은 슬라이스를 다시 보낸다.
 const ACK_BUDGET: usize = 256;
