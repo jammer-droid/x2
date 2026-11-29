@@ -147,6 +147,8 @@ pub async fn serve<F: Future>(
                             }
                         }
                     }
+                    // FragmentLink를 붙이기 전까지 버린다.
+                    Packet::Fragment(_) => {}
                     Packet::SliceAck { token, chunk_id, received } => {
                         let Some(peer) = table.touch(addr, token, now) else {
                             continue;
@@ -330,6 +332,8 @@ pub async fn connect<F: Future>(
                             }
                         }
                     }
+                    // FragmentLink를 붙이기 전까지 버린다.
+                    Packet::Fragment(_) => {}
                     Packet::SliceAck { token: t, .. } if t != token => {}
                     Packet::SliceAck { chunk_id, received, .. } => {
                         peer.touch(now);

@@ -11,6 +11,8 @@ use tokio::sync::mpsc;
 pub const MAX_MESSAGE_LEN: usize = 1174;
 /// Large 채널 메시지의 최대 크기
 pub const MAX_LARGE_LEN: usize = 1024 * 1024;
+/// Fragment 채널 메시지의 최대 크기. UDP는 조각 4개(udp::packet::MAX_FRAGMENTS)로 나눠 보낸다.
+pub const MAX_FRAGMENT_LEN: usize = 4 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DisconnectReason {
