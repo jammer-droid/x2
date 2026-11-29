@@ -8,8 +8,11 @@ use super::packet::{Packet, SLICE_LEN, Slice, SliceBits};
 
 /// Large만 도는 tick 간격. Data tick과 따로 돈다. 송신 속도는 SLICE_BUDGET × SLICE_LEN / LARGE_TICK이다.
 pub const LARGE_TICK: Duration = Duration::from_millis(10);
-/// poll 한 번에 송신 커서가 전진하는 칸 수. 한 번에 보내는 SLICE 수의 상한이다.
+/// 보내는 중에 tick 한 번이 쓰는 송신 예산. 송신 커서가 전진하는 칸 수이자 보내는 SLICE 수의 상한이다.
 const SLICE_BUDGET: usize = 32;
+/// 보낼 chunk가 없는 tick마다 SLICE_BUDGET씩 쌓는 credit의 상한. 쉬다가 시작한 chunk의 첫 tick은
+/// 쌓인 만큼(최대 BURST_CAP개) 한 번에 보낸다.
+const BURST_CAP: usize = 128;
 /// poll 한 번에 ack 커서가 전진하는 칸 수. 한 바퀴(n / ACK_BUDGET tick)가 rto보다 길면
 /// 이미 받은 슬라이스를 다시 보낸다.
 const ACK_BUDGET: usize = 256;
@@ -35,6 +38,7 @@ impl LargeLink {
                 current: None,
                 next_chunk_id: 0,
                 rtt: RttEstimator::new(INITIAL_RTO, MIN_RTO, MAX_RTO),
+                credit: 0,
             },
             recv: ChunkReceiver {
                 chunk_id: 0,
@@ -83,6 +87,12 @@ impl LargeLink {
 
         // ChunkSender
         let send = &mut self.send;
+        // 보낼 chunk가 없던 tick에만 credit을 쌓는다. 보내는 중에는 tick마다 SLICE_BUDGET이고 남은 몫은 버린다.
+        send.credit = if send.current.is_none() {
+            (send.credit + SLICE_BUDGET).min(BURST_CAP)
+        } else {
+            SLICE_BUDGET
+        };
         if let Some(s) = &mut send.current
             && let Some(bits) = &s.latest
         {
@@ -138,9 +148,8 @@ impl LargeLink {
             return;
         };
         let num_slices = s.acked.len();
-        // TODO: 전송해야 하는 데이터가 많은 경우에는 초기 burst로 보상
-        // slice ack를 확인해 재전송이 필요한 슬라이스를 재전송
-        for _ in 0..SLICE_BUDGET.min(num_slices) {
+        // slice ack를 확인해 재전송이 필요한 슬라이스를 재전송. 커서는 credit만큼 전진하고, 보낸 만큼 credit을 쓴다.
+        for _ in 0..send.credit.min(num_slices) {
             let i = s.cursor;
             s.cursor = (i + 1) % num_slices;
             if s.acked[i] || s.last_sent[i].is_some_and(|at| now.duration_since(at) < rto) {
@@ -159,6 +168,7 @@ impl LargeLink {
             out.push(buf.split().freeze());
             s.resent[i] = s.last_sent[i].is_some();
             s.last_sent[i] = Some(now);
+            send.credit -= 1;
         }
     }
 
@@ -231,6 +241,7 @@ struct ChunkSender {
     current: Option<Sending>, // in-flight 1개
     next_chunk_id: u16,
     rtt: RttEstimator, // chunk를 넘어 유지한다
+    credit: usize,     // 이번 tick에 보낼 수 있는 SLICE 수
 }
 
 struct Sending {
