@@ -17,12 +17,14 @@ const NODE_NET_TICK: Duration = Duration::from_millis(50);
 
 /// entity table을 소유하고 events를 하나씩 처리한다. serve가 끝나 sender가 drop되면 멈춘다.
 async fn run(mut node_events: mpsc::UnboundedReceiver<Event>) {
-    let mut entities: HashMap<u32, Update> = HashMap::new();
+    let mut entities: HashMap<u32, Update> = HashMap::new(); // entity table
     while let Some(event) = node_events.recv().await {
         match event {
             Event::Connected { peer, .. } => info!(?peer, "node connected"),
             Event::Message { peer, payload } => match Packet::decode(payload) {
-                Ok(Packet { body: Some(Body::Update(u)) }) => {
+                Ok(Packet {
+                    body: Some(Body::Update(u)),
+                }) => {
                     entities.insert(u.id, u);
                     info!(id = u.id, x = u.x, y = u.y, "update");
                 }
@@ -43,7 +45,7 @@ async fn main() -> Result<()> {
     let serve = tokio::spawn(udp::serve(
         socket,
         node_tx,
-        tokio::signal::ctrl_c(),
+        tokio::signal::ctrl_c(), // shutdown future
         NODE_TIMEOUT,
         NODE_NET_TICK,
     ));
