@@ -40,6 +40,8 @@ pub enum Channel {
     Unreliable,
     /// 신뢰 + 순서, MAX_LARGE_LEN까지. UDP는 슬라이스로 나눠 보낸다.
     Large,
+    /// 비신뢰, MAX_FRAGMENT_LEN까지. UDP는 조각으로 나눠 보내고, 조각 하나만 잃어도 메시지를 버린다.
+    Fragment,
 }
 
 pub enum Event {
@@ -88,6 +90,7 @@ impl PeerSender {
         let max = match channel {
             Channel::Ordered | Channel::Unordered | Channel::Unreliable => MAX_MESSAGE_LEN,
             Channel::Large => MAX_LARGE_LEN,
+            Channel::Fragment => MAX_FRAGMENT_LEN,
         };
         if payload.len() > max {
             return Err(Error::TooLarge);
@@ -105,9 +108,10 @@ mod tests {
     use super::*;
     use tokio::sync::mpsc::error::TryRecvError;
 
-    const LIMITS: [(Channel, usize); 2] = [
+    const LIMITS: [(Channel, usize); 3] = [
         (Channel::Ordered, MAX_MESSAGE_LEN),
         (Channel::Large, MAX_LARGE_LEN),
+        (Channel::Fragment, MAX_FRAGMENT_LEN),
     ];
 
     #[test]

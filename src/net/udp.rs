@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 mod ack;
 mod channel;
+mod fragment;
 mod large;
 mod packet;
 mod peer;
@@ -147,8 +148,17 @@ pub async fn serve<F: Future>(
                             }
                         }
                     }
-                    // FragmentLink를 붙이기 전까지 버린다.
-                    Packet::Fragment(_) => {}
+                    Packet::Fragment(frag) => {
+                        let Some(peer) = table.touch(addr, frag.token, now) else {
+                            continue;
+                        };
+                        peer.receive_fragment(&frag, &mut payloads);
+                        for payload in payloads.drain(..) {
+                            if events.send(Event::Message { peer: PeerId::Udp(addr), payload }).is_err() {
+                                return Ok(());
+                            }
+                        }
+                    }
                     Packet::SliceAck { token, chunk_id, received } => {
                         let Some(peer) = table.touch(addr, token, now) else {
                             continue;
@@ -332,8 +342,16 @@ pub async fn connect<F: Future>(
                             }
                         }
                     }
-                    // FragmentLink를 붙이기 전까지 버린다.
-                    Packet::Fragment(_) => {}
+                    Packet::Fragment(frag) if frag.token != token => {}
+                    Packet::Fragment(frag) => {
+                        peer.touch(now);
+                        peer.receive_fragment(&frag, &mut payloads);
+                        for payload in payloads.drain(..) {
+                            if events.send(Event::Message { peer: PeerId::Udp(server), payload }).is_err() {
+                                return Ok(());
+                            }
+                        }
+                    }
                     Packet::SliceAck { token: t, .. } if t != token => {}
                     Packet::SliceAck { chunk_id, received, .. } => {
                         peer.touch(now);

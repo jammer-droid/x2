@@ -6,8 +6,9 @@ use bytes::{Bytes, BytesMut};
 
 use super::ack::{RecvAckState, SendAckState};
 use super::channel::{self, Chan};
+use super::fragment::FragmentLink;
 use super::large::LargeLink;
-use super::packet::{Msg, MsgChannel, PacketHeader, Slice, SliceBits};
+use super::packet::{Fragment, Msg, MsgChannel, PacketHeader, Slice, SliceBits};
 use crate::error::Result;
 use crate::net::{Channel, DisconnectReason};
 use tracing::debug_span;
@@ -24,6 +25,7 @@ pub struct Peer {
     last_seen: Instant,
     data: DataLink,
     large: LargeLink,
+    fragment: FragmentLink,
 }
 
 impl Peer {
@@ -34,6 +36,7 @@ impl Peer {
             last_seen: now,
             data: DataLink::new(),
             large: LargeLink::new(),
+            fragment: FragmentLink::new(),
         }
     }
 
@@ -52,6 +55,7 @@ impl Peer {
             Channel::Unordered => self.data.enqueue(MsgChannel::Unordered, payload),
             Channel::Unreliable => self.data.enqueue(MsgChannel::Unreliable, payload),
             Channel::Large => self.large.enqueue(payload),
+            Channel::Fragment => self.fragment.enqueue(payload),
         }
     }
 
@@ -73,7 +77,11 @@ impl Peer {
         self.large.on_slice_ack(chunk_id, received);
     }
 
-    /// Data tick에서만 부른다.
+    pub fn receive_fragment(&mut self, frag: &Fragment, payloads: &mut Vec<Bytes>) {
+        self.fragment.receive(frag, payloads);
+    }
+
+    /// Data tick에서만 부른다. Data 패킷 뒤에 Fragment 조각을 보낸다.
     pub fn poll(
         &mut self,
         now: Instant,
@@ -82,7 +90,9 @@ impl Peer {
         out: &mut Vec<Bytes>,
     ) -> Result<(), DisconnectReason> {
         let _span = debug_span!("udp", peer = %self.addr).entered();
-        self.data.poll(now, self.token, buf, msgs, out)
+        self.data.poll(now, self.token, buf, msgs, out)?;
+        self.fragment.poll(self.token, buf, out);
+        Ok(())
     }
 
     /// Large tick(LARGE_TICK)에서만 부른다. 슬라이스와 SLICE_ACK을 tick 예산만큼만 보낸다.
