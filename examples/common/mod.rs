@@ -1,4 +1,4 @@
-//! 손실 프록시를 사이에 둔 udp::serve와 udp::connect. loss_check와 large_check가 같이 쓴다.
+//! 손실 프록시를 사이에 둔 udp::serve와 udp::connect. UDP 확인 예제들이 같이 쓴다.
 //!
 //! 클라이언트는 서버 대신 중계 프록시에 connect한다. 프록시는 방향마다 LOSS 설정으로 datagram을 버리고, 복제하고, 늦춘다.
 

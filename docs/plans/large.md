@@ -18,9 +18,9 @@
   - Data 송신을 tick으로 통합(L3a).
   - Fragment: 별도 패킷(`FragmentLink`)으로 보내는 신뢰 없는 분할(L3b).
 - 뺀 것
-  - 송신 속도 제한(바이트 누적기)은 L4에서 잰 값에 문제가 보일 때만 넣는다.
+  - 송신 속도 제한(바이트 누적기). L4에서 Large 중 Ordered 지연이 기준과 같았고, Large 송신은 tick 예산(`SLICE_BUDGET`, `BURST_CAP`)으로 이미 묶여 있다.
   - chunk 여러 개를 동시에 보내기. in-flight는 1개다.
-  - Link 사이의 공통 트레이트. Link가 셋 이상이 되어 같은 모양이 반복되면 다시 본다.
+  - Link 사이의 공통 트레이트. Link가 셋(Data, Large, Fragment)이 됐지만 받는 것, poll 주기, 실패가 서로 달라 줄일 코드가 없다(정한 것).
   - Fragment의 완성 여부 보고(받는 쪽의 "마지막으로 완성한 group"). 델타 압축처럼 기준 스냅샷이 필요한 쓰임이 생길 때 넣는다.
 
 ## 진행 방법
@@ -245,4 +245,4 @@ L4 측정과 송신 속도 제한
 | L2d | 완료 | `144bd93`(SLICE_ACK을 tick당 하나로), `027fa96`(Large tick 10ms), `38623eb`(Large RTO), `e56eec5`(credit burst) | Large RTO 샘플을 임시로 찍어 SRTT 111–146ms, RTO 222–292ms로 움직이는 것을 봤다(초기값 150ms에 머물지 않음). `large_check` 7/7 순서·바이트 일치. 1MiB 4개 도착 마지막 시각은 Large tick 분리 뒤 7.22s, Large RTO 뒤 12.55s로 늘었다. 최댓값 샘플로 RTO가 커져 손실 아래 복구가 늦어진 것으로 본다. 쉬다가 시작한 chunk만 credit 128을 받고 이어진 chunk는 tick당 32개인 것을 임시 출력으로 봤다. 계획의 "지연만 있을 때 재전송 0"은 재지 않았다. 테스트 86개 통과 |
 | L3a | 완료 | `a5bf873` | 새 기대값(tick 사이에 보낸 두 메시지가 한 패킷)이 옛 코드에서 첫 패킷에 `reply` 하나만 와서 실패하는 것을 먼저 봤다. `serve`·`connect`의 수신 arm과 `out_rx` arm에서 poll을 지우고, `Peer::poll`·`DataLink::poll`의 `need_ack`을 지웠다. 테스트 86개 통과. 손실 아래 `loss_check`: Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 721/1000(전체 825), 5.38초. `large_check` 7/7 순서·바이트 일치(Large 경로는 바뀌지 않았다) |
 | L3b | 완료 | `f02d777`(코덱), `e9cede0`(`FragmentLink`, `Channel::Fragment`, `fragment_check`) | 코덱: 왕복·경계 테스트가 옛 코덱에서 `unknown packet type`으로 실패하는 것을 먼저 봤다. `MAX_FRAGMENT_LEN` 4KiB, `FRAGMENT_LEN` 1183, `MAX_FRAGMENTS` 4(4KiB의 마지막 조각 547B). `count`가 4여도 마지막 조각을 꽉 채우면 4732B라 `fragment message too long` 검사를 둔다. `FragmentLink`(`udp/fragment.rs`): 보내는 쪽은 Data tick의 `Peer::poll`에서 `data.poll` 뒤에 큐를 모두 조각으로 내보낸다. 받는 쪽은 `Option<Assembling>` 하나만 들고, 옛 group은 버리고 새 group이 오면 바꾼다. 같은 group인데 `count`가 다르면 버린다. 끝낸 뒤에도 `received`를 두어 늦은 복제 조각을 버린다. `fragment_check`(1–4조각을 20ms마다 하나씩 250개씩): 받는 arm을 붙이기 전 0/250을 먼저 봤다. 붙인 뒤 1조각 0.44, 2조각 0.20, 3조각 0.09, 4조각 0.12, 중복 0, 깨짐 0, 4097B `TooLarge`. 기대값($0.72^N$: 0.72, 0.52, 0.37, 0.27)보다 낮다. 조립이 없는 1조각도 0.44라, 0.72와의 차이는 손실이 아니라 지연(10–80ms)으로 뒤바뀐 순서에서 더 새 group이 먼저 와 옛 group을 버린 몫이다. 최신만 반영하는 용도라 sequence buffer는 넣지 않았다(정한 것). 테스트 88개 통과. `loss_check`: Ordered 1000/1000 순서 유지, Unordered 1000/1000 한 번씩, Unreliable 중복 제외 724/1000(전체 828) |
-| L4 | 대기 | | |
+| L4 | 완료 | `abcb105` | `large_latency_check`: 손실 프록시 아래 Ordered를 20ms마다 보내 앱 send → 서버 앱 수신 지연을 잰다. Large 없이 200개, 1MiB ×4를 Large로 보내는 동안 627개. 기준 p50 258ms·p95 627ms·max 797ms, Large 중 p50 272ms·p95 624ms·max 824ms로 차이가 없다. Ordered는 모두 도착했다. 1MiB 도착 7.13s, 10.29s, 13.37s, 16.51s. Data와 Large가 tick과 예산을 따로 쓰고, Large 송신은 tick당 `SLICE_BUDGET`·`BURST_CAP`으로 이미 제한되어 있어 바이트 누적기는 넣지 않는다. 기준 지연 자체가 큰 것은 손실 0.3에서 Ordered가 빠진 메시지의 재전송(RTO)을 기다리기 때문으로 본다(나눠 재지 않았다) |
