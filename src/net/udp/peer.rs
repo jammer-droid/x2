@@ -65,21 +65,14 @@ impl Peer {
         self.data.receive(header, msgs, now, out);
     }
 
-    pub fn receive_slice(
-        &mut self,
-        slice: &Slice,
-        buf: &mut BytesMut,
-        out: &mut Vec<Bytes>,
-        payloads: &mut Vec<Bytes>,
-    ) {
-        self.large.receive_slice(slice, buf, out, payloads);
+    pub fn receive_slice(&mut self, slice: &Slice, payloads: &mut Vec<Bytes>) {
+        self.large.receive_slice(slice, payloads);
     }
 
-    pub fn on_slice_ack(&mut self, chunk_id: u16, received: &SliceBits) -> bool {
-        self.large.on_slice_ack(chunk_id, received)
+    pub fn on_slice_ack(&mut self, chunk_id: u16, received: SliceBits) {
+        self.large.on_slice_ack(chunk_id, received);
     }
 
-    // TODO: 현재 poll을 호출할 때마다 data, large의 poll을 모두 호출. 채널별로 분리 호출 필요.
     pub fn poll(
         &mut self,
         now: Instant,
@@ -89,12 +82,15 @@ impl Peer {
         out: &mut Vec<Bytes>,
     ) -> Result<(), DisconnectReason> {
         let _span = debug_span!("udp", peer = %self.addr).entered();
-        self.data.poll(now, self.token, need_ack, buf, msgs, out)?;
+        self.data.poll(now, self.token, need_ack, buf, msgs, out)
+    }
+
+    /// Large는 tick에서만 부른다. 슬라이스와 SLICE_ACK을 tick 예산만큼만 보낸다.
+    pub fn poll_large(&mut self, now: Instant, buf: &mut BytesMut, out: &mut Vec<Bytes>) {
         // 재전송 간격은 Data의 RTO를 그대로 쓴다.
         // TODO: large 전용 RTO 필요
         self.large
             .poll(now, self.data.send_ack.rto(), self.token, buf, out);
-        Ok(())
     }
 }
 

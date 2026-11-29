@@ -133,9 +133,8 @@ pub async fn serve<F: Future>(
                         let Some(peer) = table.touch(addr, slice.token, now) else {
                             continue;
                         };
-                        // 슬라이스마다 SLICE_ACK으로 바로 답한다.
-                        peer.receive_slice(&slice, &mut send_buf, &mut packets, &mut payloads);
-                        send_packets(&socket, addr, packets.drain(..)).await;
+                        // SLICE_ACK은 다음 tick에 한 번에 보낸다.
+                        peer.receive_slice(&slice, &mut payloads);
                         for payload in payloads.drain(..) {
                             if events.send(Event::Message { peer: PeerId::Udp(addr), payload }).is_err() {
                                 return Ok(());
@@ -146,14 +145,8 @@ pub async fn serve<F: Future>(
                         let Some(peer) = table.touch(addr, token, now) else {
                             continue;
                         };
-                        // chunk가 끝났으면 다음 메시지를 바로 내보낸다. 아니면 커서는 tick에서만 전진한다.
-                        if !peer.on_slice_ack(chunk_id, &received) {
-                            continue;
-                        }
-                        match peer.poll(now, false, &mut send_buf, &mut sendable, &mut packets) {
-                            Ok(()) => send_packets(&socket, addr, packets.drain(..)).await,
-                            Err(reason) => failed.push((addr, reason)),
-                        }
+                        // 반영과 다음 chunk 시작은 tick에서 한다.
+                        peer.on_slice_ack(chunk_id, received);
                     }
                     Packet::Data(header) => {
                         // 같은 주소의 이전 연결이 보낸 패킷은 버린다. last_seen도 갱신하지 않는다.
@@ -181,11 +174,13 @@ pub async fn serve<F: Future>(
                     continue;
                 };
                 peer.send(channel, payload);
+                // TOOD: Large 패킷을 받았는데 Data가 poll 됨
                 match peer.poll(Instant::now(), false, &mut send_buf, &mut sendable, &mut packets) {
                     Ok(()) => send_packets(&socket, addr, packets.drain(..)).await,
                     Err(reason) => failed.push((addr, reason)),
                 }
             }
+            // TODO: Data, Large Tick 분리해서 사용 필요 
             _ = interval.tick() => {
                 let now = Instant::now();
                 for addr in table.remove_expired(now) {
@@ -195,7 +190,10 @@ pub async fn serve<F: Future>(
                 }
                 for (addr, peer) in &mut table.peers {
                     match peer.poll(now, true, &mut send_buf, &mut sendable, &mut packets) {
-                        Ok(()) => send_packets(&socket, *addr, packets.drain(..)).await,
+                        Ok(()) => {
+                            peer.poll_large(now, &mut send_buf, &mut packets);
+                            send_packets(&socket, *addr, packets.drain(..)).await;
+                        }
                         Err(reason) => failed.push((*addr, reason)),
                     }
                 }
@@ -324,8 +322,7 @@ pub async fn connect<F: Future>(
                     Packet::Slice(slice) if slice.token != token => {}
                     Packet::Slice(slice) => {
                         peer.touch(now);
-                        peer.receive_slice(&slice, &mut send_buf, &mut packets, &mut payloads);
-                        send_packets(&socket, server, packets.drain(..)).await;
+                        peer.receive_slice(&slice, &mut payloads);
                         for payload in payloads.drain(..) {
                             if events.send(Event::Message { peer: PeerId::Udp(server), payload }).is_err() {
                                 return Ok(());
@@ -335,14 +332,7 @@ pub async fn connect<F: Future>(
                     Packet::SliceAck { token: t, .. } if t != token => {}
                     Packet::SliceAck { chunk_id, received, .. } => {
                         peer.touch(now);
-                        // chunk가 끝났으면 다음 메시지를 바로 내보낸다. 아니면 커서는 tick에서만 전진한다.
-                        if !peer.on_slice_ack(chunk_id, &received) {
-                            continue;
-                        }
-                        match peer.poll(now, false, &mut send_buf, &mut sendable, &mut packets) {
-                            Ok(()) => send_packets(&socket, server, packets.drain(..)).await,
-                            Err(reason) => break reason,
-                        }
+                        peer.on_slice_ack(chunk_id, received);
                     }
                     // 서버가 끊고 새로 시작했으면 그 패킷은 이 연결의 것이 아니다.
                     Packet::Data(header) if header.token != token => {}
@@ -382,7 +372,10 @@ pub async fn connect<F: Future>(
                     break DisconnectReason::Timeout;
                 }
                 match peer.poll(now, true, &mut send_buf, &mut sendable, &mut packets) {
-                    Ok(()) => send_packets(&socket, server, packets.drain(..)).await,
+                    Ok(()) => {
+                        peer.poll_large(now, &mut send_buf, &mut packets);
+                        send_packets(&socket, server, packets.drain(..)).await;
+                    }
                     Err(reason) => break reason,
                 }
             }
