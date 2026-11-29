@@ -165,6 +165,7 @@ impl DataLink {
         self.send_ack
             .forget(|(channel, msg_id)| channels[channel as usize].is_pending(msg_id));
 
+        // DataLink에서 전송하는 데이터가 없으면 ack 패킷만 만들어 추가
         if out.len() == before {
             out.push(self.send_ack.build_ack_only(token, ack, ack_bits, buf));
         }
