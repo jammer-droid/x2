@@ -1,3 +1,10 @@
+//! crate 전체가 쓰는 에러 타입 하나.
+//!
+//! - 공개 함수는 `Result<T>`를 돌려준다. `io::Result`를 공개 시그니처에 쓰지 않는다.
+//! - 연결 하나가 끊기는 것은 에러가 아니다. `Event::Disconnected`의 `DisconnectReason`으로 알린다.
+//!   `Err`는 그 호출 전체가 더 돌 수 없을 때만 쓴다.
+//! - 한 곳에서만 쓰는 에러 타입을 새로 만들지 않는다. 필요하면 `Error`에 variant를 더한다.
+
 use std::fmt::Formatter;
 use std::{fmt, io};
 

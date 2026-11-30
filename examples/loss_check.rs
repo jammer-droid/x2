@@ -1,6 +1,8 @@
-//! UDP 신뢰 계층 전달 검증 (docs/plans/net.md N2, N3-4).
+//! UDP 신뢰 계층 전달 검증.
 //!
 //! 손실 프록시를 사이에 둔 연결은 common::start가 띄운다.
+//! 정상: Ordered와 Unordered는 1000/1000(아니면 exit 1). Unreliable은 중복 제외 700/1000 안팎이고,
+//! 걸린 시간은 5초 남짓이다.
 
 mod common;
 

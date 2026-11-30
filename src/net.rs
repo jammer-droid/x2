@@ -9,7 +9,9 @@ use tokio::sync::mpsc;
 
 /// UDP 패킷 1200 - crc32 4 - 패킷 헤더 17 - 메시지 헤더 3 - msg_id 2
 pub const MAX_MESSAGE_LEN: usize = 1174;
-/// Large 채널 메시지의 최대 크기
+/// Large 채널 메시지의 최대 크기. TCP frame 상한(MAX_FRAME_LEN)과 같다.
+/// 1MiB는 rnet의 길이 접두 frame에서 온 방어값이다. 길이 헤더에 u32::MAX가 와도 그만큼 잡지 않으려고 넣었고,
+/// 메시지 크기 요구에서 나온 값이 아니다.
 pub const MAX_LARGE_LEN: usize = 1024 * 1024;
 /// Fragment 채널 메시지의 최대 크기. UDP는 조각 4개(udp::packet::MAX_FRAGMENTS)로 나눠 보낸다.
 pub const MAX_FRAGMENT_LEN: usize = 4 * 1024;
@@ -39,8 +41,13 @@ pub enum Channel {
     /// 비신뢰, 받은 대로 바로 올림
     Unreliable,
     /// 신뢰 + 순서, MAX_LARGE_LEN까지. UDP는 슬라이스로 나눠 보낸다.
+    /// 드문 대량 전송용이다. 다른 채널과 tick·송신 예산을 따로 써서 보내는 동안 다른 채널을 늦추지 않고,
+    /// 큰 메시지 여러 개는 하나씩 나간다.
     Large,
     /// 비신뢰, MAX_FRAGMENT_LEN까지. UDP는 조각으로 나눠 보내고, 조각 하나만 잃어도 메시지를 버린다.
+    /// 나눠 쓸 수 있는 데이터는 Unreliable 메시지 여러 개로 보내는 편이 낫다. Fragment는 한 패킷을 넘고,
+    /// 나눠서는 쓸 수 없고, 다음 것이 덮어쓰는 데이터(통째로 델타 압축한 스냅샷 같은 것)를 위한 것이다.
+    /// 받는 쪽은 최신 메시지 하나만 모으고, 늦게 온 옛 메시지는 버린다.
     Fragment,
 }
 

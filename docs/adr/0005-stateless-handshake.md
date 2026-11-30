@@ -1,0 +1,15 @@
+# 연결은 상태 없는 challenge로 4단계에 맺는다
+
+`udp::connect`와 `udp::serve`는 request → challenge → response → accept로 연결을 맺는다. 서버는 challenge와 response 사이에 아무것도 기억하지 않는다. `server_salt`는 서버가 시작할 때 뽑은 비밀값으로 `(보낸 주소, client_salt)`를 해시한 값이고, response가 두 salt를 모두 실어 오면 서버가 같은 계산을 다시 해서 비교한다. 그래서 응답을 받을 수 없는 주소는 연결을 맺지 못하고, 위조 request는 서버에 상태를 남기지 않는다. kb의 `udp-virtual-connection`은 response에 XOR 값만 싣고 서버가 대기 테이블에서 찾는다. 이 점이 다르다.
+
+## Considered Options
+
+- 대기 테이블에 challenge를 기억하기: 위조 request마다 항목이 쌓여 만료와 정리가 따로 필요하다.
+- connect → accept 2단계(rnet에서 온 첫 모양): 응답을 받을 수 없는 주소에서 패킷 하나만 와도 서버에 peer가 생기고 앱이 `Connected`를 받는다.
+
+## Consequences
+
+- 연결은 token(`client_salt ^ server_salt`)이 가리킨다. 연결 뒤의 모든 패킷이 token을 싣고, token이 다른 패킷은 같은 주소에서 와도 버린다. 같은 주소에서 다른 token의 response가 오면 이전 연결을 `Replaced`로 끊는다. `PeerSender`도 token을 들어, 이전 연결의 sender로 보낸 메시지가 새 연결로 나가지 않는다.
+- 모든 datagram 맨 앞에 crc32가 붙는다. crc32는 `PROTOCOL_ID`를 먼저 넣고 계산하고, `PROTOCOL_ID`는 싣지 않는다. 받는 쪽은 type을 읽기 전에 우리 패킷인지부터 가린다. 손상과 다른 프로토콜은 거르지만 위조는 막지 않는다.
+- `Connected`는 서버가 response를 검증했을 때, 클라이언트가 accept를 받았을 때 낸다. 클라이언트만 tick마다 다시 보내고 서버는 받은 패킷에 답만 한다. 상태가 바뀌어도 다음 tick에 보내서 연결에 tick 하나가 더 든다.
+- 요청 패딩, challenge 만료, disconnect 반복 전송, 슬롯 상한, 암호화는 X2-2에 있다.

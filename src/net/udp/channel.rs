@@ -12,6 +12,7 @@ use crate::util::seq_gt;
 pub const COUNT: usize = 3;
 
 /// 채널을 MsgChannel 선언 순서대로 하나씩 만든다. Peer는 `channel as usize`로 찾는다.
+/// 이 순서가 DataLink::poll이 패킷을 채우는 순서(Ordered, Unordered, Unreliable)라서 HashMap이 아니라 배열에 둔다.
 /// Ordered와 Unordered는 수신 창이 앞선 메시지를 붙잡는지(hold)만 다르다.
 pub fn new_all() -> [Chan; COUNT] {
     [
@@ -210,6 +211,8 @@ impl Unreliable {
 }
 
 /// Reliable 채널의 수신 윈도우
+/// 앞뒤는 u16 seq_gt로 가린다. ack되지 않은 메시지가 32768개를 넘으면 더 앞선 번호를 중복으로 보고 버린다.
+/// 그 메시지가 실린 패킷은 ack되므로 보낸 쪽도 다시 보내지 않아, 메시지가 조용히 사라진다.
 #[derive(Default)]
 struct RecvWindow {
     next: u16,

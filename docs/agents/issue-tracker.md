@@ -1,6 +1,6 @@
 # Issue tracker: Linear
 
-이슈는 Linear 팀 `X2`(키 `X2`)에 둔다. 에이전트는 Linear MCP 도구로 읽고 쓴다. 계획과 진행은 Linear에만 두고, repo에는 ADR(`docs/adr/`)과 `GLOSSARY.md`를 남긴다. `docs/plans/`는 Linear로 옮기기 전에 닫은 계획의 기록이라 새로 만들지 않는다.
+이슈는 Linear 팀 `X2`(키 `X2`)에 둔다. 에이전트는 Linear MCP 도구로 읽고 쓴다. 계획과 진행은 Linear에만 두고, repo에는 ADR(`docs/adr/`)과 `GLOSSARY.md`를 남긴다.
 
 ## Conventions
 

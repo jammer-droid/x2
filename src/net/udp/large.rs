@@ -25,6 +25,8 @@ const MAX_RTO: Duration = Duration::from_secs(1);
 /// 받는 쪽은 tick마다 지금까지 받은 슬라이스 전체를 SLICE_ACK 하나로 답한다.
 /// 슬라이스 송신, SLICE_ACK 송신과 반영은 모두 poll(tick)에서만 한다.
 /// Data 파이프라인의 seq와 ack를 쓰지 않는다. 연결(token, timeout)은 Peer가 같이 쓴다.
+/// 재시도 상한이 없다. 상대가 살아 있는데 ack만 오지 않으면 계속 보내고, 죽은 상대는 peer timeout이 끊는다.
+/// 한 번에 chunk 하나만 보내서, 큰 메시지 여러 개는 chunk 사이에 최소 1 RTT를 쉬고 하나씩 나간다.
 pub struct LargeLink {
     send: ChunkSender,
     recv: ChunkReceiver,
