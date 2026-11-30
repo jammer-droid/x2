@@ -2,7 +2,7 @@
 # x2 VM(A1 Flex)을 private-subnet에 만든다. 재고가 없으면 INTERVAL초마다 다시 시도한다.
 # 첫 부팅 때 cloud-init이 Tailscale을 설치하고 auth key로 tailnet에 등록한다.
 #
-# 사용: TS_AUTHKEY=tskey-auth-... caffeinate -i deploy/launch-x2.sh
+# 사용: TS_AUTHKEY='<발급한 auth key 전체, tskey-auth-로 시작>' caffeinate -i deploy/launch-x2.sh
 # 전제: ~/.oci/config(API key), main-vcn의 private-subnet, ~/.ssh/id_ed25519.pub
 set -euo pipefail
 
