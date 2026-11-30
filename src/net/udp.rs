@@ -25,6 +25,12 @@ pub const MAX_PACKET_SIZE: usize = 1200;
 /// 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
 const CHUNK: usize = 64 * 1024;
 
+/// 앱이 PeerSender로 net에 넘기는 것. 메시지와 flush가 한 채널로 와서 순서가 지켜진다.
+pub(crate) enum Out {
+    Send(Channel, Bytes),
+    Flush,
+}
+
 async fn send_packets(
     socket: &UdpSocket,
     addr: SocketAddr,
@@ -46,9 +52,9 @@ fn server_salt(secret: &RandomState, addr: SocketAddr, client_salt: u64) -> u64 
 /// request에는 challenge로만 답하고, server_salt가 맞는 response를 받으면 accept로 답하고 Connected를 보낸다.
 /// 연결되지 않은 주소의 데이터와 형식이 틀린 datagram은 버린다.
 ///
-/// 모든 송신은 tick에서 한다. 패킷을 받거나 앱이 보낼 때는 상태만 바꾼다.
-/// Data tick마다 새 메시지, RTO가 지난 신뢰 메시지, 받은 패킷의 ack를 보낸다.
-/// 보낼 메시지가 없는 peer에는 ack만 담은 패킷을 보내 heartbeat를 겸한다.
+/// 송신은 tick과 앱의 flush에서 한다. 패킷을 받거나 앱이 send할 때는 상태만 바꾼다.
+/// flush는 그 peer에 쌓인 새 메시지, RTO가 지난 신뢰 메시지, 받은 패킷의 ack를 바로 보낸다.
+/// Data tick은 같은 일을 모든 peer에 하고, 보낼 메시지가 없는 peer에는 ack만 담은 패킷을 보내 heartbeat를 겸한다.
 /// Large는 Data tick과 따로 도는 LARGE_TICK마다 보낸다.
 /// disconnect를 받은 peer, timeout 동안 패킷이 없던 peer, 재시도 한도를 넘긴 peer,
 /// shutdown 때 남아 있던 peer에는 Disconnected를 보낸다.
@@ -63,7 +69,7 @@ pub async fn serve<F: Future>(
 
     let secret = RandomState::new(); // server secret key
     let mut table = PeerTable::new(timeout);
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Channel, Bytes)>();
+    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Out)>();
     let mut recv_buf = BytesMut::with_capacity(CHUNK);
     let mut send_buf = BytesMut::with_capacity(CHUNK);
     // peer를 하나씩 처리하므로 작업용 Vec은 루프에 한 벌만 두고 peer들이 같이 쓴다. 쓸 때마다 비운다.
@@ -180,13 +186,18 @@ pub async fn serve<F: Future>(
                     }
                 }
             }
-            Some((addr, token, channel, payload)) = out_rx.recv() => {
+            Some((addr, token, out)) = out_rx.recv() => {
                 // 앱이 이전 연결의 tx로 보낸 메시지는 같은 주소의 새 연결로 보내지 않는다.
                 let Some(peer) = table.peers.get_mut(&addr).filter(|peer| peer.token == token) else {
                     continue;
                 };
-                // 보내는 것은 tick에서 한다.
-                peer.send(channel, payload);
+                match out {
+                    Out::Send(channel, payload) => peer.send(channel, payload),
+                    Out::Flush => match peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets) {
+                        Ok(()) => send_packets(&socket, addr, packets.drain(..)).await,
+                        Err(reason) => failed.push((addr, reason)),
+                    },
+                }
             }
             _ = interval.tick() => {
                 let now = Instant::now();
@@ -296,7 +307,7 @@ pub async fn connect<F: Future>(
     };
 
     let mut peer = Peer::new(server, token, Instant::now());
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Channel, Bytes)>();
+    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Out)>();
     let mut large_interval = tokio::time::interval(large::LARGE_TICK);
     large_interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let tx = PeerSender::udp(server, token, out_tx.clone());
@@ -370,10 +381,13 @@ pub async fn connect<F: Future>(
                     }
                 }
             }
-            Some((_, _, channel, payload)) = out_rx.recv() => {
-                // 보내는 것은 tick에서 한다.
-                peer.send(channel, payload);
-            }
+            Some((_, _, out)) = out_rx.recv() => match out {
+                Out::Send(channel, payload) => peer.send(channel, payload),
+                Out::Flush => match peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets) {
+                    Ok(()) => send_packets(&socket, server, packets.drain(..)).await,
+                    Err(reason) => break reason,
+                },
+            },
             _ = interval.tick() => {
                 let now = Instant::now();
                 if peer.is_expired(now, timeout) {
@@ -616,6 +630,30 @@ mod tests {
             Event::Disconnected { peer, reason: DisconnectReason::Shutdown } if peer == PeerId::Udp(client_addr)
         ));
         assert!(recv_event(&mut events_rx).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn serve_flush_sends_queued_messages_in_one_packet_before_tick() {
+        // tick이 테스트보다 길어서, 첫 tick의 heartbeat 뒤로는 flush만 보낼 수 있다.
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
+            spawn_serve(Duration::from_secs(10), Duration::from_secs(10)).await;
+
+        let client = client_socket(server_addr).await;
+        handshake(&client, 7).await;
+        let tx = expect_connected(&mut events_rx).await;
+
+        tx.send(Channel::Unreliable, Bytes::from_static(b"a")).unwrap();
+        tx.send(Channel::Unreliable, Bytes::from_static(b"b")).unwrap();
+        tx.flush().unwrap();
+
+        let (_, msgs) = recv_msgs(&client, Duration::from_millis(200))
+            .await
+            .expect("flush did not send before the next tick");
+        let payloads: Vec<_> = msgs.iter().map(|m| &m.payload[..]).collect();
+        assert_eq!(payloads, [b"a", b"b"]);
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
     }
 
     #[tokio::test]

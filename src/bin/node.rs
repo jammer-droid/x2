@@ -54,7 +54,8 @@ async fn main() -> Result<()> {
             advance(&mut e.y, &mut e.vy, dt);
             let packet = Packet { body: Some(Body::Update(e)) };
             // 연결이 끊기면(Ctrl-C, timeout) connect가 끝나며 송신 채널이 닫힌다.
-            if hub.send(Channel::Unreliable, Bytes::from(packet.encode_to_vec())).is_err() {
+            // tick을 마치며 flush해 net tick을 기다리지 않고 보낸다.
+            if hub.send(Channel::Unreliable, Bytes::from(packet.encode_to_vec())).is_err() || hub.flush().is_err() {
                 break;
             }
         }

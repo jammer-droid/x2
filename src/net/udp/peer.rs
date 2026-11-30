@@ -81,7 +81,7 @@ impl Peer {
         self.fragment.receive(frag, payloads);
     }
 
-    /// Data tick에서만 부른다. Data 패킷 뒤에 Fragment 조각을 보낸다.
+    /// Data tick과 앱의 flush에서 부른다. Data 패킷 뒤에 Fragment 조각을 보낸다.
     pub fn poll(
         &mut self,
         now: Instant,

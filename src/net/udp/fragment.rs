@@ -26,7 +26,7 @@ impl FragmentLink {
         self.queue.push_back(payload);
     }
 
-    /// Data tick에서 부른다. 기다리던 메시지를 모두 조각으로 나눠 buf에 쓰고 out에 넣는다.
+    /// Data tick과 앱의 flush에서 부른다. 기다리던 메시지를 모두 조각으로 나눠 buf에 쓰고 out에 넣는다.
     pub fn poll(&mut self, token: u64, buf: &mut BytesMut, out: &mut Vec<Bytes>) {
         for payload in self.queue.drain(..) {
             // 0B 메시지도 빈 조각 하나로 보낸다.

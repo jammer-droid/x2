@@ -68,7 +68,7 @@ enum Route {
     Udp {
         addr: SocketAddr,
         token: u64,
-        tx: mpsc::UnboundedSender<(SocketAddr, u64, Channel, Bytes)>,
+        tx: mpsc::UnboundedSender<(SocketAddr, u64, udp::Out)>,
     },
 }
 
@@ -80,7 +80,7 @@ impl PeerSender {
     pub(crate) fn udp(
         addr: SocketAddr,
         token: u64,
-        tx: mpsc::UnboundedSender<(SocketAddr, u64, Channel, Bytes)>,
+        tx: mpsc::UnboundedSender<(SocketAddr, u64, udp::Out)>,
     ) -> Self {
         Self(Route::Udp { addr, token, tx })
     }
@@ -97,7 +97,17 @@ impl PeerSender {
         }
         let sent = match &self.0 {
             Route::Tcp(tx) => tx.send(payload).is_ok(),
-            Route::Udp { addr, token, tx } => tx.send((*addr, *token, channel, payload)).is_ok(),
+            Route::Udp { addr, token, tx } => tx.send((*addr, *token, udp::Out::Send(channel, payload))).is_ok(),
+        };
+        if sent { Ok(()) } else { Err(Error::Closed) }
+    }
+
+    /// 지금까지 send한 메시지를 net tick을 기다리지 않고 보낸다. 앱은 tick을 마치며 부른다.
+    /// UDP는 그 사이에 쌓인 메시지를 패킷으로 묶어 보내고, TCP는 send가 바로 쓰므로 할 일이 없다.
+    pub fn flush(&self) -> Result<()> {
+        let sent = match &self.0 {
+            Route::Tcp(_) => true,
+            Route::Udp { addr, token, tx } => tx.send((*addr, *token, udp::Out::Flush)).is_ok(),
         };
         if sent { Ok(()) } else { Err(Error::Closed) }
     }
