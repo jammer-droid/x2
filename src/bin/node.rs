@@ -59,12 +59,20 @@ struct Sample {
     offset: i64,
 }
 
-/// 동기화 묶음을 보낸다. 답은 run이 events에서 받는다.
+/// TimeSync 패킷 묶음을 보낸다. 답은 run이 events에서 받는다.
 fn send_sync(hub: PeerSender, start: Instant) {
     tokio::spawn(async move {
         for _ in 0..SYNC_SAMPLES {
-            let packet = Packet { body: Some(Body::TimeSync(TimeSync { node_time: micros(start) })) };
-            if hub.send(Channel::Unreliable, Bytes::from(packet.encode_to_vec())).and_then(|()| hub.flush()).is_err() {
+            let packet = Packet {
+                body: Some(Body::TimeSync(TimeSync {
+                    node_time: micros(start),
+                })),
+            };
+            if hub
+                .send(Channel::Unreliable, Bytes::from(packet.encode_to_vec()))
+                .and_then(|()| hub.flush())
+                .is_err()
+            {
                 return;
             }
             sleep(SYNC_GAP).await;
@@ -72,8 +80,8 @@ fn send_sync(hub: PeerSender, start: Instant) {
     });
 }
 
-/// TimeSync 답은 받은 순간 기준으로 샘플을 만들고, best보다 RTT가 작으면 바꾼다.
-/// 다른 메시지는 pending에 모아 다음 tick 시작에 반영한다. 상태가 tick 경계에서만 바뀐다.
+/// TimeSyncReploy는 받는 즉시 동기화 샘플을 만들고, 가장 작은 RTT를 best로 갱신한다.
+/// 다른 메시지는 pending에 추가한다.
 fn on_event(event: Event, start: Instant, best: &mut Option<Sample>, pending: &mut Vec<Body>) {
     let Event::Message { payload, .. } = event else {
         return;
@@ -123,6 +131,7 @@ async fn run(hub: PeerSender, mut events: mpsc::UnboundedReceiver<Event>, start:
     let mut authority: HashMap<u32, u32> = HashMap::new(); // entity id → 권한 node 번호
     let dt = SIM_TICK.as_secs_f32();
     let mut resync = tokio::time::interval_at(Instant::now() + RESYNC_EVERY, RESYNC_EVERY);
+    // 매번 tick이 깨어나는 순간을 기점으로 다시 interval만큼 대기
     resync.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         tokio::select! {

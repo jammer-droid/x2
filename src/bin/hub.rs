@@ -38,9 +38,12 @@ fn send_now(tx: &PeerSender, channel: Channel, packet: Packet) -> Result<()> {
 }
 
 /// entity table을 소유하고 node 쪽과 gw 쪽 events를 하나씩 처리한다. 두 serve가 끝나 sender가 모두 drop되면 멈춘다.
-async fn run(mut node_events: mpsc::UnboundedReceiver<Event>, mut gw_events: mpsc::UnboundedReceiver<Event>) {
+async fn run(
+    mut node_events: mpsc::UnboundedReceiver<Event>,
+    mut gw_events: mpsc::UnboundedReceiver<Event>,
+) {
     let start = Instant::now(); // hub 시계의 0. tick 번호 = 흐른 시간 ÷ SIM_TICK
-    let mut entities: HashMap<u32, Entity> = HashMap::new(); // entity table
+    let mut entities: HashMap<u32, Entity> = HashMap::new(); // entity table, node 번호 → Entity
     let mut nodes: HashMap<PeerId, (u32, PeerSender)> = HashMap::new(); // peer → (node 번호, sender)
     let mut next_node = 0;
     let mut gw: Option<PeerSender> = None;
@@ -86,13 +89,17 @@ async fn run(mut node_events: mpsc::UnboundedReceiver<Event>, mut gw_events: mps
                                 warn!(peer = ?other, error = %e, "send to node failed");
                             }
                         }
+
+                        // gw 메시지 전송(권환 확인 전에)
                         if let Some(gw) = &gw
                             && let Err(e) = send_now(gw, Channel::Unreliable, Packet { body: Some(Body::EntityState(EntityState { update: Some(u), node: from })) })
                         {
                             warn!(error = %e, "send to gw failed");
                         }
+
+                        // 영역 이동 확인
                         let zone = if u.x < BOUNDARY_X { 0 } else { 1 };
-                        entities.insert(u.id, Entity { update: u, node: zone });
+                        entities.insert(u.id, Entity { update: u, node: zone }); // insert or update
                         if zone != from {
                             info!(id = u.id, from, to = zone, tick = u.tick, "authority moved");
                             for (other, (_, tx)) in &nodes {
@@ -134,8 +141,20 @@ async fn main() -> Result<()> {
     let (node_tx, node_rx) = mpsc::unbounded_channel();
     let (gw_tx, gw_rx) = mpsc::unbounded_channel();
     info!(node = NODE_ADDR, gw = GW_ADDR, "hub listening");
-    let node_serve = tokio::spawn(udp::serve(node_socket, node_tx, tokio::signal::ctrl_c(), NODE_TIMEOUT, NODE_NET_TICK));
-    let gw_serve = tokio::spawn(udp::serve(gw_socket, gw_tx, tokio::signal::ctrl_c(), GW_TIMEOUT, GW_NET_TICK));
+    let node_serve = tokio::spawn(udp::serve(
+        node_socket,
+        node_tx,
+        tokio::signal::ctrl_c(),
+        NODE_TIMEOUT,
+        NODE_NET_TICK,
+    ));
+    let gw_serve = tokio::spawn(udp::serve(
+        gw_socket,
+        gw_tx,
+        tokio::signal::ctrl_c(),
+        GW_TIMEOUT,
+        GW_NET_TICK,
+    ));
     run(node_rx, gw_rx).await;
     node_serve.await.expect("node udp::serve panicked")?;
     gw_serve.await.expect("gw udp::serve panicked")
