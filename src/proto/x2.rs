@@ -12,6 +12,9 @@ pub struct Update {
     pub vx: f32,
     #[prost(float, tag = "5")]
     pub vy: f32,
+    /// 이 상태를 만든 sim tick의 번호. hub 시계로 센다.
+    #[prost(uint64, tag = "6")]
+    pub tick: u64,
 }
 /// hub→gw→클라이언트. 화면에 그릴 entity 상태와 권한 node. Unreliable.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -21,10 +24,24 @@ pub struct EntityState {
     #[prost(uint32, tag = "2")]
     pub node: u32,
 }
+/// node→hub. Unreliable. 시각은 µs이고 보낸 쪽 프로세스가 시작한 때부터 센다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TimeSync {
+    #[prost(uint64, tag = "1")]
+    pub node_time: u64,
+}
+/// hub→node. Unreliable. node_time은 받은 값을 그대로 돌려준다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TimeSyncReply {
+    #[prost(uint64, tag = "1")]
+    pub node_time: u64,
+    #[prost(uint64, tag = "2")]
+    pub hub_time: u64,
+}
 /// payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct Packet {
-    #[prost(oneof = "packet::Body", tags = "1, 2")]
+    #[prost(oneof = "packet::Body", tags = "1, 2, 3, 4")]
     pub body: ::core::option::Option<packet::Body>,
 }
 /// Nested message and enum types in `Packet`.
@@ -35,5 +52,9 @@ pub mod packet {
         Update(super::Update),
         #[prost(message, tag = "2")]
         EntityState(super::EntityState),
+        #[prost(message, tag = "3")]
+        TimeSync(super::TimeSync),
+        #[prost(message, tag = "4")]
+        TimeSyncReply(super::TimeSyncReply),
     }
 }

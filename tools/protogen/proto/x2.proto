@@ -8,6 +8,8 @@ message Update {
   float y = 3;
   float vx = 4;
   float vy = 5;
+  // 이 상태를 만든 sim tick의 번호. hub 시계로 센다.
+  uint64 tick = 6;
 }
 
 // hub→gw→클라이언트. 화면에 그릴 entity 상태와 권한 node. Unreliable.
@@ -16,10 +18,23 @@ message EntityState {
   uint32 node = 2;
 }
 
+// node→hub. Unreliable. 시각은 µs이고 보낸 쪽 프로세스가 시작한 때부터 센다.
+message TimeSync {
+  uint64 node_time = 1;
+}
+
+// hub→node. Unreliable. node_time은 받은 값을 그대로 돌려준다.
+message TimeSyncReply {
+  uint64 node_time = 1;
+  uint64 hub_time = 2;
+}
+
 // payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
 message Packet {
   oneof body {
     Update update = 1;
     EntityState entity_state = 2;
+    TimeSync time_sync = 3;
+    TimeSyncReply time_sync_reply = 4;
   }
 }

@@ -64,7 +64,7 @@ pub async fn start() -> Result<(PeerSender, mpsc::UnboundedReceiver<Event>)> {
 
 /// 소켓 하나로 클라이언트와 서버 사이를 중계한다. 보낸 주소가 서버면 클라이언트로, 아니면 서버로 넘긴다.
 /// 클라이언트는 마지막으로 패킷을 보낸 주소 하나만 기억한다.
-async fn proxy(socket: UdpSocket, server: SocketAddr) -> Result<()> {
+pub async fn proxy(socket: UdpSocket, server: SocketAddr) -> Result<()> {
     let socket = Arc::new(socket);
     let mut to_server = LossySender::new(Arc::clone(&socket), LOSS);
     let mut to_client = LossySender::new(Arc::clone(&socket), LossyConfig { seed: 99, ..LOSS });

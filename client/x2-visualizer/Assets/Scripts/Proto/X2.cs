@@ -24,18 +24,24 @@ namespace X2 {
     static X2Reflection() {
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
-            "Cgh4Mi5wcm90bxICeDIiQgoGVXBkYXRlEgoKAmlkGAEgASgNEgkKAXgYAiAB",
-            "KAISCQoBeRgDIAEoAhIKCgJ2eBgEIAEoAhIKCgJ2eRgFIAEoAiI3CgtFbnRp",
-            "dHlTdGF0ZRIaCgZ1cGRhdGUYASABKAsyCi54Mi5VcGRhdGUSDAoEbm9kZRgC",
-            "IAEoDSJXCgZQYWNrZXQSHAoGdXBkYXRlGAEgASgLMgoueDIuVXBkYXRlSAAS",
-            "JwoMZW50aXR5X3N0YXRlGAIgASgLMg8ueDIuRW50aXR5U3RhdGVIAEIGCgRi",
-            "b2R5YgZwcm90bzM="));
+            "Cgh4Mi5wcm90bxICeDIiUAoGVXBkYXRlEgoKAmlkGAEgASgNEgkKAXgYAiAB",
+            "KAISCQoBeRgDIAEoAhIKCgJ2eBgEIAEoAhIKCgJ2eRgFIAEoAhIMCgR0aWNr",
+            "GAYgASgEIjcKC0VudGl0eVN0YXRlEhoKBnVwZGF0ZRgBIAEoCzIKLngyLlVw",
+            "ZGF0ZRIMCgRub2RlGAIgASgNIh0KCFRpbWVTeW5jEhEKCW5vZGVfdGltZRgB",
+            "IAEoBCI0Cg1UaW1lU3luY1JlcGx5EhEKCW5vZGVfdGltZRgBIAEoBBIQCgho",
+            "dWJfdGltZRgCIAEoBCKoAQoGUGFja2V0EhwKBnVwZGF0ZRgBIAEoCzIKLngy",
+            "LlVwZGF0ZUgAEicKDGVudGl0eV9zdGF0ZRgCIAEoCzIPLngyLkVudGl0eVN0",
+            "YXRlSAASIQoJdGltZV9zeW5jGAMgASgLMgwueDIuVGltZVN5bmNIABIsCg90",
+            "aW1lX3N5bmNfcmVwbHkYBCABKAsyES54Mi5UaW1lU3luY1JlcGx5SABCBgoE",
+            "Ym9keWIGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Update), global::X2.Update.Parser, new[]{ "Id", "X", "Y", "Vx", "Vy" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Update), global::X2.Update.Parser, new[]{ "Id", "X", "Y", "Vx", "Vy", "Tick" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.EntityState), global::X2.EntityState.Parser, new[]{ "Update", "Node" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Packet), global::X2.Packet.Parser, new[]{ "Update", "EntityState" }, new[]{ "Body" }, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.TimeSync), global::X2.TimeSync.Parser, new[]{ "NodeTime" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.TimeSyncReply), global::X2.TimeSyncReply.Parser, new[]{ "NodeTime", "HubTime" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Packet), global::X2.Packet.Parser, new[]{ "Update", "EntityState", "TimeSync", "TimeSyncReply" }, new[]{ "Body" }, null, null, null)
           }));
     }
     #endregion
@@ -85,6 +91,7 @@ namespace X2 {
       y_ = other.y_;
       vx_ = other.vx_;
       vy_ = other.vy_;
+      tick_ = other.tick_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -154,6 +161,21 @@ namespace X2 {
       }
     }
 
+    /// <summary>Field number for the "tick" field.</summary>
+    public const int TickFieldNumber = 6;
+    private ulong tick_;
+    /// <summary>
+    /// 이 상태를 만든 sim tick의 번호. hub 시계로 센다.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ulong Tick {
+      get { return tick_; }
+      set {
+        tick_ = value;
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -174,6 +196,7 @@ namespace X2 {
       if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(Y, other.Y)) return false;
       if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(Vx, other.Vx)) return false;
       if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(Vy, other.Vy)) return false;
+      if (Tick != other.Tick) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -186,6 +209,7 @@ namespace X2 {
       if (Y != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(Y);
       if (Vx != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(Vx);
       if (Vy != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(Vy);
+      if (Tick != 0UL) hash ^= Tick.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -224,6 +248,10 @@ namespace X2 {
         output.WriteRawTag(45);
         output.WriteFloat(Vy);
       }
+      if (Tick != 0UL) {
+        output.WriteRawTag(48);
+        output.WriteUInt64(Tick);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -254,6 +282,10 @@ namespace X2 {
         output.WriteRawTag(45);
         output.WriteFloat(Vy);
       }
+      if (Tick != 0UL) {
+        output.WriteRawTag(48);
+        output.WriteUInt64(Tick);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -278,6 +310,9 @@ namespace X2 {
       }
       if (Vy != 0F) {
         size += 1 + 4;
+      }
+      if (Tick != 0UL) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(Tick);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -305,6 +340,9 @@ namespace X2 {
       }
       if (other.Vy != 0F) {
         Vy = other.Vy;
+      }
+      if (other.Tick != 0UL) {
+        Tick = other.Tick;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -345,6 +383,10 @@ namespace X2 {
             Vy = input.ReadFloat();
             break;
           }
+          case 48: {
+            Tick = input.ReadUInt64();
+            break;
+          }
         }
       }
     #endif
@@ -382,6 +424,10 @@ namespace X2 {
           }
           case 45: {
             Vy = input.ReadFloat();
+            break;
+          }
+          case 48: {
+            Tick = input.ReadUInt64();
             break;
           }
         }
@@ -639,6 +685,445 @@ namespace X2 {
   }
 
   /// <summary>
+  /// node→hub. Unreliable. 시각은 µs이고 보낸 쪽 프로세스가 시작한 때부터 센다.
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class TimeSync : pb::IMessage<TimeSync>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<TimeSync> _parser = new pb::MessageParser<TimeSync>(() => new TimeSync());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<TimeSync> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::X2.X2Reflection.Descriptor.MessageTypes[2]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public TimeSync() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public TimeSync(TimeSync other) : this() {
+      nodeTime_ = other.nodeTime_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public TimeSync Clone() {
+      return new TimeSync(this);
+    }
+
+    /// <summary>Field number for the "node_time" field.</summary>
+    public const int NodeTimeFieldNumber = 1;
+    private ulong nodeTime_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ulong NodeTime {
+      get { return nodeTime_; }
+      set {
+        nodeTime_ = value;
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as TimeSync);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(TimeSync other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (NodeTime != other.NodeTime) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (NodeTime != 0UL) hash ^= NodeTime.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (NodeTime != 0UL) {
+        output.WriteRawTag(8);
+        output.WriteUInt64(NodeTime);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (NodeTime != 0UL) {
+        output.WriteRawTag(8);
+        output.WriteUInt64(NodeTime);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (NodeTime != 0UL) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(NodeTime);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(TimeSync other) {
+      if (other == null) {
+        return;
+      }
+      if (other.NodeTime != 0UL) {
+        NodeTime = other.NodeTime;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 8: {
+            NodeTime = input.ReadUInt64();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 8: {
+            NodeTime = input.ReadUInt64();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  /// <summary>
+  /// hub→node. Unreliable. node_time은 받은 값을 그대로 돌려준다.
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class TimeSyncReply : pb::IMessage<TimeSyncReply>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<TimeSyncReply> _parser = new pb::MessageParser<TimeSyncReply>(() => new TimeSyncReply());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<TimeSyncReply> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::X2.X2Reflection.Descriptor.MessageTypes[3]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public TimeSyncReply() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public TimeSyncReply(TimeSyncReply other) : this() {
+      nodeTime_ = other.nodeTime_;
+      hubTime_ = other.hubTime_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public TimeSyncReply Clone() {
+      return new TimeSyncReply(this);
+    }
+
+    /// <summary>Field number for the "node_time" field.</summary>
+    public const int NodeTimeFieldNumber = 1;
+    private ulong nodeTime_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ulong NodeTime {
+      get { return nodeTime_; }
+      set {
+        nodeTime_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "hub_time" field.</summary>
+    public const int HubTimeFieldNumber = 2;
+    private ulong hubTime_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ulong HubTime {
+      get { return hubTime_; }
+      set {
+        hubTime_ = value;
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as TimeSyncReply);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(TimeSyncReply other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (NodeTime != other.NodeTime) return false;
+      if (HubTime != other.HubTime) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (NodeTime != 0UL) hash ^= NodeTime.GetHashCode();
+      if (HubTime != 0UL) hash ^= HubTime.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (NodeTime != 0UL) {
+        output.WriteRawTag(8);
+        output.WriteUInt64(NodeTime);
+      }
+      if (HubTime != 0UL) {
+        output.WriteRawTag(16);
+        output.WriteUInt64(HubTime);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (NodeTime != 0UL) {
+        output.WriteRawTag(8);
+        output.WriteUInt64(NodeTime);
+      }
+      if (HubTime != 0UL) {
+        output.WriteRawTag(16);
+        output.WriteUInt64(HubTime);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (NodeTime != 0UL) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(NodeTime);
+      }
+      if (HubTime != 0UL) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(HubTime);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(TimeSyncReply other) {
+      if (other == null) {
+        return;
+      }
+      if (other.NodeTime != 0UL) {
+        NodeTime = other.NodeTime;
+      }
+      if (other.HubTime != 0UL) {
+        HubTime = other.HubTime;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 8: {
+            NodeTime = input.ReadUInt64();
+            break;
+          }
+          case 16: {
+            HubTime = input.ReadUInt64();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 8: {
+            NodeTime = input.ReadUInt64();
+            break;
+          }
+          case 16: {
+            HubTime = input.ReadUInt64();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  /// <summary>
   /// payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
@@ -656,7 +1141,7 @@ namespace X2 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::X2.X2Reflection.Descriptor.MessageTypes[2]; }
+      get { return global::X2.X2Reflection.Descriptor.MessageTypes[4]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -682,6 +1167,12 @@ namespace X2 {
           break;
         case BodyOneofCase.EntityState:
           EntityState = other.EntityState.Clone();
+          break;
+        case BodyOneofCase.TimeSync:
+          TimeSync = other.TimeSync.Clone();
+          break;
+        case BodyOneofCase.TimeSyncReply:
+          TimeSyncReply = other.TimeSyncReply.Clone();
           break;
       }
 
@@ -718,12 +1209,38 @@ namespace X2 {
       }
     }
 
+    /// <summary>Field number for the "time_sync" field.</summary>
+    public const int TimeSyncFieldNumber = 3;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::X2.TimeSync TimeSync {
+      get { return bodyCase_ == BodyOneofCase.TimeSync ? (global::X2.TimeSync) body_ : null; }
+      set {
+        body_ = value;
+        bodyCase_ = value == null ? BodyOneofCase.None : BodyOneofCase.TimeSync;
+      }
+    }
+
+    /// <summary>Field number for the "time_sync_reply" field.</summary>
+    public const int TimeSyncReplyFieldNumber = 4;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::X2.TimeSyncReply TimeSyncReply {
+      get { return bodyCase_ == BodyOneofCase.TimeSyncReply ? (global::X2.TimeSyncReply) body_ : null; }
+      set {
+        body_ = value;
+        bodyCase_ = value == null ? BodyOneofCase.None : BodyOneofCase.TimeSyncReply;
+      }
+    }
+
     private object body_;
     /// <summary>Enum of possible cases for the "body" oneof.</summary>
     public enum BodyOneofCase {
       None = 0,
       Update = 1,
       EntityState = 2,
+      TimeSync = 3,
+      TimeSyncReply = 4,
     }
     private BodyOneofCase bodyCase_ = BodyOneofCase.None;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -756,6 +1273,8 @@ namespace X2 {
       }
       if (!object.Equals(Update, other.Update)) return false;
       if (!object.Equals(EntityState, other.EntityState)) return false;
+      if (!object.Equals(TimeSync, other.TimeSync)) return false;
+      if (!object.Equals(TimeSyncReply, other.TimeSyncReply)) return false;
       if (BodyCase != other.BodyCase) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
@@ -766,6 +1285,8 @@ namespace X2 {
       int hash = 1;
       if (bodyCase_ == BodyOneofCase.Update) hash ^= Update.GetHashCode();
       if (bodyCase_ == BodyOneofCase.EntityState) hash ^= EntityState.GetHashCode();
+      if (bodyCase_ == BodyOneofCase.TimeSync) hash ^= TimeSync.GetHashCode();
+      if (bodyCase_ == BodyOneofCase.TimeSyncReply) hash ^= TimeSyncReply.GetHashCode();
       hash ^= (int) bodyCase_;
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
@@ -793,6 +1314,14 @@ namespace X2 {
         output.WriteRawTag(18);
         output.WriteMessage(EntityState);
       }
+      if (bodyCase_ == BodyOneofCase.TimeSync) {
+        output.WriteRawTag(26);
+        output.WriteMessage(TimeSync);
+      }
+      if (bodyCase_ == BodyOneofCase.TimeSyncReply) {
+        output.WriteRawTag(34);
+        output.WriteMessage(TimeSyncReply);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -811,6 +1340,14 @@ namespace X2 {
         output.WriteRawTag(18);
         output.WriteMessage(EntityState);
       }
+      if (bodyCase_ == BodyOneofCase.TimeSync) {
+        output.WriteRawTag(26);
+        output.WriteMessage(TimeSync);
+      }
+      if (bodyCase_ == BodyOneofCase.TimeSyncReply) {
+        output.WriteRawTag(34);
+        output.WriteMessage(TimeSyncReply);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -826,6 +1363,12 @@ namespace X2 {
       }
       if (bodyCase_ == BodyOneofCase.EntityState) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(EntityState);
+      }
+      if (bodyCase_ == BodyOneofCase.TimeSync) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(TimeSync);
+      }
+      if (bodyCase_ == BodyOneofCase.TimeSyncReply) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(TimeSyncReply);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -851,6 +1394,18 @@ namespace X2 {
             EntityState = new global::X2.EntityState();
           }
           EntityState.MergeFrom(other.EntityState);
+          break;
+        case BodyOneofCase.TimeSync:
+          if (TimeSync == null) {
+            TimeSync = new global::X2.TimeSync();
+          }
+          TimeSync.MergeFrom(other.TimeSync);
+          break;
+        case BodyOneofCase.TimeSyncReply:
+          if (TimeSyncReply == null) {
+            TimeSyncReply = new global::X2.TimeSyncReply();
+          }
+          TimeSyncReply.MergeFrom(other.TimeSyncReply);
           break;
       }
 
@@ -891,6 +1446,24 @@ namespace X2 {
             EntityState = subBuilder;
             break;
           }
+          case 26: {
+            global::X2.TimeSync subBuilder = new global::X2.TimeSync();
+            if (bodyCase_ == BodyOneofCase.TimeSync) {
+              subBuilder.MergeFrom(TimeSync);
+            }
+            input.ReadMessage(subBuilder);
+            TimeSync = subBuilder;
+            break;
+          }
+          case 34: {
+            global::X2.TimeSyncReply subBuilder = new global::X2.TimeSyncReply();
+            if (bodyCase_ == BodyOneofCase.TimeSyncReply) {
+              subBuilder.MergeFrom(TimeSyncReply);
+            }
+            input.ReadMessage(subBuilder);
+            TimeSyncReply = subBuilder;
+            break;
+          }
         }
       }
     #endif
@@ -926,6 +1499,24 @@ namespace X2 {
             }
             input.ReadMessage(subBuilder);
             EntityState = subBuilder;
+            break;
+          }
+          case 26: {
+            global::X2.TimeSync subBuilder = new global::X2.TimeSync();
+            if (bodyCase_ == BodyOneofCase.TimeSync) {
+              subBuilder.MergeFrom(TimeSync);
+            }
+            input.ReadMessage(subBuilder);
+            TimeSync = subBuilder;
+            break;
+          }
+          case 34: {
+            global::X2.TimeSyncReply subBuilder = new global::X2.TimeSyncReply();
+            if (bodyCase_ == BodyOneofCase.TimeSyncReply) {
+              subBuilder.MergeFrom(TimeSyncReply);
+            }
+            input.ReadMessage(subBuilder);
+            TimeSyncReply = subBuilder;
             break;
           }
         }
