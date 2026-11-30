@@ -13,10 +13,18 @@ pub struct Update {
     #[prost(float, tag = "5")]
     pub vy: f32,
 }
+/// hub→gw→클라이언트. 화면에 그릴 entity 상태와 권한 node. Unreliable.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct EntityState {
+    #[prost(message, optional, tag = "1")]
+    pub update: ::core::option::Option<Update>,
+    #[prost(uint32, tag = "2")]
+    pub node: u32,
+}
 /// payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct Packet {
-    #[prost(oneof = "packet::Body", tags = "1")]
+    #[prost(oneof = "packet::Body", tags = "1, 2")]
     pub body: ::core::option::Option<packet::Body>,
 }
 /// Nested message and enum types in `Packet`.
@@ -25,5 +33,7 @@ pub mod packet {
     pub enum Body {
         #[prost(message, tag = "1")]
         Update(super::Update),
+        #[prost(message, tag = "2")]
+        EntityState(super::EntityState),
     }
 }

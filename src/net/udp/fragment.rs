@@ -3,6 +3,7 @@ use std::collections::VecDeque;
 use bytes::{Bytes, BytesMut};
 
 use super::packet::{FRAGMENT_LEN, Fragment, Packet};
+use crate::net::Channel;
 
 /// Fragment 메시지 파이프라인. 메시지 하나(group)를 FRAGMENT_LEN씩 나눠 FRAGMENT로 보낸다.
 /// ack와 재전송이 없다. 조각 하나만 잃어도 그 메시지는 오지 않는다.
@@ -49,7 +50,7 @@ impl FragmentLink {
     }
 
     /// 조각을 모으고, group의 조각이 다 모이면 메시지를 out에 넣는다.
-    pub fn receive(&mut self, frag: &Fragment, out: &mut Vec<Bytes>) {
+    pub fn receive(&mut self, frag: &Fragment, out: &mut Vec<(Channel, Bytes)>) {
         let r = match self.recv.take() {
             // 최신 group 일치
             Some(r) if r.group == frag.group => r,
@@ -85,7 +86,7 @@ impl FragmentLink {
         }
         // 끝낸 뒤에도 received는 두어, 늦게 온 같은 group의 조각을 이미 받은 것으로 버린다.
         if r.num_received == count {
-            out.push(std::mem::take(&mut r.buf).freeze());
+            out.push((Channel::Fragment, std::mem::take(&mut r.buf).freeze()));
         }
     }
 }

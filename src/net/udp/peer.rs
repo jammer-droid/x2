@@ -64,12 +64,12 @@ impl Peer {
         header: &PacketHeader,
         msgs: impl Iterator<Item = Msg>,
         now: Instant,
-        out: &mut Vec<Bytes>,
+        out: &mut Vec<(Channel, Bytes)>,
     ) {
         self.data.receive(header, msgs, now, out);
     }
 
-    pub fn receive_slice(&mut self, slice: &Slice, payloads: &mut Vec<Bytes>) {
+    pub fn receive_slice(&mut self, slice: &Slice, payloads: &mut Vec<(Channel, Bytes)>) {
         self.large.receive_slice(slice, payloads);
     }
 
@@ -77,7 +77,7 @@ impl Peer {
         self.large.on_slice_ack(chunk_id, received);
     }
 
-    pub fn receive_fragment(&mut self, frag: &Fragment, payloads: &mut Vec<Bytes>) {
+    pub fn receive_fragment(&mut self, frag: &Fragment, payloads: &mut Vec<(Channel, Bytes)>) {
         self.fragment.receive(frag, payloads);
     }
 
@@ -121,14 +121,14 @@ impl DataLink {
         self.channels[channel as usize].enqueue(payload);
     }
 
-    /// 받은 패킷을 처리하고, 앱에 올릴 payload를 out에 순서대로 넣는다.
+    /// 받은 패킷을 처리하고, 앱에 올릴 payload를 받은 채널과 함께 out에 순서대로 넣는다.
     /// Ordered는 빠진 번호가 채워질 때까지 붙잡고, Unordered는 중복만 거른다.
     fn receive(
         &mut self,
         header: &PacketHeader,
         msgs: impl Iterator<Item = Msg>,
         now: Instant,
-        out: &mut Vec<Bytes>,
+        out: &mut Vec<(Channel, Bytes)>,
     ) {
         self.recv_ack.on_recv(header.seq);
 
@@ -140,7 +140,12 @@ impl DataLink {
             });
 
         for msg in msgs {
-            self.channels[msg.channel as usize].receive(msg.msg_id, msg.payload, out);
+            let channel = match msg.channel {
+                MsgChannel::Ordered => Channel::Ordered,
+                MsgChannel::Unordered => Channel::Unordered,
+                MsgChannel::Unreliable => Channel::Unreliable,
+            };
+            self.channels[msg.channel as usize].receive(msg.msg_id, msg.payload, |p| out.push((channel, p)));
         }
     }
 

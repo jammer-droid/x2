@@ -56,8 +56,10 @@ pub enum Event {
         peer: PeerId,
         tx: PeerSender,
     },
+    /// channel은 보낸 쪽이 고른 채널이다. TCP는 채널을 싣지 않아 언제나 Ordered다.
     Message {
         peer: PeerId,
+        channel: Channel,
         payload: Bytes,
     },
     Disconnected {

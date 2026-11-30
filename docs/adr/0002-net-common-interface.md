@@ -14,4 +14,5 @@
 - `Disconnected`는 이쪽이 그 peer를 더 이상 연결로 보지 않는다는 뜻이고, 상대가 그 사실을 안다는 보장은 없다. TCP는 소켓을 닫아 FIN이 간다. UDP는 shutdown 때 disconnect 패킷을 한 번 보내고, 그 패킷이 유실되면 상대는 자기 timeout으로 알게 된다.
 - 전달 방식은 채널의 속성이다. 앱은 메시지마다 `Channel { Ordered, Unordered, Unreliable, Large, Fragment }` 중 하나를 고르고, 신뢰와 순서는 그 채널이 정한다. `Large`는 큰 메시지를 위한 신뢰·순서 채널이고, `Fragment`는 한 패킷을 넘는 비신뢰 메시지 채널이다. UDP는 둘을 Data와 다른 파이프라인으로 나눠 보내지만 앱은 그 구분을 모른다.
 - TCP는 `Channel`을 무시한다. 다섯 채널 모두 신뢰·순서 보장으로 보낸다. `Ordered`보다 약한 보장을 요청해도 더 강하게 보내는 것이라 계약을 어기지 않는다.
+- 받는 쪽은 `Event::Message`의 `channel`로 보낸 쪽이 고른 채널을 안다. gw는 이 값으로 hub의 메시지를 같은 채널로 클라이언트에게 넘겨, 클라이언트까지 다섯 채널이 모두 이어진다. TCP frame에는 채널이 없어 TCP는 늘 `Ordered`를 올린다. 그래서 TCP로 받은 `MAX_MESSAGE_LEN`보다 큰 메시지를 UDP로 넘기면 `TooLarge`가 난다.
 - 송신 시점은 앱이 `PeerSender::flush`로 정한다. 앱이 tick을 마치며 flush하면 UDP는 그 사이 `send`한 메시지를 바로 패킷으로 묶어 보낸다. 메시지마다 보내지 않아서 묶임이 유지되고, net tick을 기다리지 않아서 구간마다 최대 한 tick씩 쌓이던 대기가 없다. net tick은 재전송, heartbeat, timeout과 flush하지 않은 메시지를 맡는다. TCP는 `send`가 바로 쓰므로 flush에 할 일이 없다.

@@ -5,6 +5,7 @@ use bytes::{Bytes, BytesMut};
 
 use super::ack::RttEstimator;
 use super::packet::{Packet, SLICE_LEN, Slice, SliceBits};
+use crate::net::Channel;
 
 /// Large만 도는 tick 간격. Data tick과 따로 돈다. 송신 속도는 SLICE_BUDGET × SLICE_LEN / LARGE_TICK이다.
 pub const LARGE_TICK: Duration = Duration::from_millis(10);
@@ -192,7 +193,7 @@ impl LargeLink {
     }
 
     /// 슬라이스를 받아 버퍼에 쓰고, 다음 poll이 SLICE_ACK을 보내도록 표시한다. 다 모인 메시지는 payloads에 넣는다.
-    pub fn receive_slice(&mut self, slice: &Slice, payloads: &mut Vec<Bytes>) {
+    pub fn receive_slice(&mut self, slice: &Slice, payloads: &mut Vec<(Channel, Bytes)>) {
         let r = &mut self.recv;
         let num_slices = slice.num_slices as usize;
 
@@ -231,7 +232,7 @@ impl LargeLink {
         // 중복이어도 답한다. 보내는 쪽이 앞 ack를 잃었을 수 있다.
         r.ack_pending = true;
         if r.num_received == num_slices {
-            payloads.push(std::mem::take(&mut r.buf).freeze());
+            payloads.push((Channel::Large, std::mem::take(&mut r.buf).freeze()));
             r.chunk_id = r.chunk_id.wrapping_add(1);
             r.num_received = 0;
         }

@@ -10,9 +10,16 @@ message Update {
   float vy = 5;
 }
 
+// hub→gw→클라이언트. 화면에 그릴 entity 상태와 권한 node. Unreliable.
+message EntityState {
+  Update update = 1;
+  uint32 node = 2;
+}
+
 // payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
 message Packet {
   oneof body {
     Update update = 1;
+    EntityState entity_state = 2;
   }
 }

@@ -24,7 +24,7 @@ async fn chat(mut events: mpsc::UnboundedReceiver<Event>, _done: mpsc::Sender<()
                 peers.insert(peer, tx);
                 info!(peer = ?peer, total = peers.len(), "joined");
             }
-            Event::Message { peer, payload } => {
+            Event::Message { peer, payload, .. } => {
                 let msg = Bytes::from(format!("{peer:?}: {}", String::from_utf8_lossy(&payload)));
                 for (id, tx) in &peers {
                     if *id == peer {

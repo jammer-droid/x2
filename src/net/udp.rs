@@ -74,7 +74,7 @@ pub async fn serve<F: Future>(
     let mut send_buf = BytesMut::with_capacity(CHUNK);
     // peer를 하나씩 처리하므로 작업용 Vec은 루프에 한 벌만 두고 peer들이 같이 쓴다. 쓸 때마다 비운다.
     let mut msgs = Vec::with_capacity(MAX_MSGS_PER_PACKET); // 받은 패킷의 메시지
-    let mut payloads = Vec::new(); // 앱에 올릴 payload
+    let mut payloads = Vec::new(); // 앱에 올릴 (채널, payload)
     let mut sendable = Vec::new(); // poll이 채널에서 꺼낸 메시지
     let mut packets = Vec::new(); // poll이 만든 패킷
     let mut interval = tokio::time::interval(tick_interval);
@@ -148,8 +148,8 @@ pub async fn serve<F: Future>(
                         };
                         // SLICE_ACK은 다음 tick에 한 번에 보낸다.
                         peer.receive_slice(&slice, &mut payloads);
-                        for payload in payloads.drain(..) {
-                            if events.send(Event::Message { peer: PeerId::Udp(addr), payload }).is_err() {
+                        for (channel, payload) in payloads.drain(..) {
+                            if events.send(Event::Message { peer: PeerId::Udp(addr), channel, payload }).is_err() {
                                 return Ok(());
                             }
                         }
@@ -159,8 +159,8 @@ pub async fn serve<F: Future>(
                             continue;
                         };
                         peer.receive_fragment(&frag, &mut payloads);
-                        for payload in payloads.drain(..) {
-                            if events.send(Event::Message { peer: PeerId::Udp(addr), payload }).is_err() {
+                        for (channel, payload) in payloads.drain(..) {
+                            if events.send(Event::Message { peer: PeerId::Udp(addr), channel, payload }).is_err() {
                                 return Ok(());
                             }
                         }
@@ -178,8 +178,8 @@ pub async fn serve<F: Future>(
                             continue;
                         };
                         peer.receive(&header, msgs.drain(..), now, &mut payloads);
-                        for payload in payloads.drain(..) {
-                            if events.send(Event::Message { peer: PeerId::Udp(addr), payload }).is_err() {
+                        for (channel, payload) in payloads.drain(..) {
+                            if events.send(Event::Message { peer: PeerId::Udp(addr), channel, payload }).is_err() {
                                 return Ok(());
                             }
                         }
@@ -267,7 +267,7 @@ pub async fn connect<F: Future>(
     let mut send_buf = BytesMut::with_capacity(CHUNK);
     // 작업용 Vec. serve와 같다
     let mut msgs = Vec::with_capacity(MAX_MSGS_PER_PACKET); // 받은 패킷의 메시지
-    let mut payloads = Vec::new(); // 앱에 올릴 payload
+    let mut payloads = Vec::new(); // 앱에 올릴 (채널, payload)
     let mut sendable = Vec::new(); // poll이 채널에서 꺼낸 메시지
     let mut packets = Vec::new(); // poll이 만든 패킷
 
@@ -347,8 +347,8 @@ pub async fn connect<F: Future>(
                     Packet::Slice(slice) => {
                         peer.touch(now);
                         peer.receive_slice(&slice, &mut payloads);
-                        for payload in payloads.drain(..) {
-                            if events.send(Event::Message { peer: PeerId::Udp(server), payload }).is_err() {
+                        for (channel, payload) in payloads.drain(..) {
+                            if events.send(Event::Message { peer: PeerId::Udp(server), channel, payload }).is_err() {
                                 return Ok(());
                             }
                         }
@@ -357,8 +357,8 @@ pub async fn connect<F: Future>(
                     Packet::Fragment(frag) => {
                         peer.touch(now);
                         peer.receive_fragment(&frag, &mut payloads);
-                        for payload in payloads.drain(..) {
-                            if events.send(Event::Message { peer: PeerId::Udp(server), payload }).is_err() {
+                        for (channel, payload) in payloads.drain(..) {
+                            if events.send(Event::Message { peer: PeerId::Udp(server), channel, payload }).is_err() {
                                 return Ok(());
                             }
                         }
@@ -373,8 +373,8 @@ pub async fn connect<F: Future>(
                     Packet::Data(header) => {
                         peer.touch(now);
                         peer.receive(&header, msgs.drain(..), now, &mut payloads);
-                        for payload in payloads.drain(..) {
-                            if events.send(Event::Message { peer: PeerId::Udp(server), payload }).is_err() {
+                        for (channel, payload) in payloads.drain(..) {
+                            if events.send(Event::Message { peer: PeerId::Udp(server), channel, payload }).is_err() {
                                 return Ok(());
                             }
                         }
@@ -582,7 +582,7 @@ mod tests {
         client.send(&data(token, 0, b"hello")).await.unwrap();
         assert!(matches!(
             recv_event(&mut events_rx).await.unwrap(),
-            Event::Message { peer, payload } if peer == PeerId::Udp(client_addr) && payload == "hello"
+            Event::Message { peer, channel: Channel::Unreliable, payload } if peer == PeerId::Udp(client_addr) && payload == "hello"
         ));
 
         // 메시지가 든 패킷의 ack는 다음 tick에 나간다.
@@ -1251,6 +1251,44 @@ mod tests {
             .expect("connect did not end after disconnect")
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn message_event_carries_the_channel_it_was_sent_on() {
+        let (server_addr, mut server_events, _server_shutdown, _server_handle) =
+            spawn_serve(Duration::from_secs(5), Duration::from_millis(20)).await;
+        let client_sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let (client_events_tx, mut client_events) = mpsc::unbounded_channel();
+        tokio::spawn(connect(
+            client_sock,
+            server_addr,
+            client_events_tx,
+            std::future::pending::<()>(),
+            Duration::from_secs(5),
+            Duration::from_millis(20),
+        ));
+        let Some(Event::Connected { tx, .. }) = recv_event(&mut client_events).await else {
+            panic!("expected Event::Connected");
+        };
+        expect_connected(&mut server_events).await;
+
+        let channels = [Channel::Ordered, Channel::Unordered, Channel::Unreliable, Channel::Large, Channel::Fragment];
+        for channel in channels {
+            tx.send(channel, Bytes::from(format!("{channel:?}"))).unwrap();
+        }
+        tx.flush().unwrap();
+
+        // Large는 따로 tick을 돌아 다른 채널과 도착 순서가 정해지지 않는다.
+        let mut got = std::collections::HashMap::new();
+        while got.len() < channels.len() {
+            let Some(Event::Message { channel, payload, .. }) = recv_event(&mut server_events).await else {
+                panic!("expected Event::Message");
+            };
+            got.insert(channel, payload);
+        }
+        for channel in channels {
+            assert_eq!(got[&channel], format!("{channel:?}"));
+        }
     }
 
     #[tokio::test]

@@ -67,11 +67,11 @@ impl Chan {
         }
     }
 
-    /// 앱에 올릴 payload를 out에 넣는다.
-    pub fn receive(&mut self, msg_id: u16, payload: Bytes, out: &mut Vec<Bytes>) {
+    /// 앱에 올릴 payload를 emit에 넘긴다.
+    pub fn receive(&mut self, msg_id: u16, payload: Bytes, mut emit: impl FnMut(Bytes)) {
         match self {
-            Chan::Reliable(c) => c.receive(msg_id, payload, out),
-            Chan::Unreliable(_) => out.push(payload),
+            Chan::Reliable(c) => c.receive(msg_id, payload, emit),
+            Chan::Unreliable(_) => emit(payload),
         }
     }
 }
@@ -182,9 +182,9 @@ impl Reliable {
         self.pending.contains_key(&msg_id)
     }
 
-    /// 사용자에게 전달할 payload를 out에 넣는다.
-    pub fn receive(&mut self, msg_id: u16, payload: Bytes, out: &mut Vec<Bytes>) {
-        self.window.receive(msg_id, payload, out);
+    /// 사용자에게 전달할 payload를 emit에 넘긴다.
+    pub fn receive(&mut self, msg_id: u16, payload: Bytes, emit: impl FnMut(Bytes)) {
+        self.window.receive(msg_id, payload, emit);
     }
 }
 
@@ -221,13 +221,13 @@ struct RecvWindow {
 }
 
 impl RecvWindow {
-    fn receive(&mut self, msg_id: u16, payload: Bytes, out: &mut Vec<Bytes>) {
+    fn receive(&mut self, msg_id: u16, payload: Bytes, mut emit: impl FnMut(Bytes)) {
         if msg_id == self.next {
-            out.push(payload);
+            emit(payload);
             self.next = self.next.wrapping_add(1);
             while let Some(held) = self.ahead.remove(&self.next) {
                 if self.hold {
-                    out.push(held);
+                    emit(held);
                 }
                 self.next = self.next.wrapping_add(1);
             }
@@ -237,7 +237,7 @@ impl RecvWindow {
             } else {
                 // 이미 올렸으므로 payload는 두지 않는다.
                 self.ahead.insert(msg_id, Bytes::new());
-                out.push(payload);
+                emit(payload);
             }
         }
         // 그 밖은 next보다 앞이거나 ahead에 이미 있다. 둘 다 중복이다.
@@ -380,7 +380,7 @@ mod tests {
     /// RecvWindow가 이번에 앱에 올린 payload
     fn recv(window: &mut RecvWindow, msg_id: u16, payload: Bytes) -> Vec<Bytes> {
         let mut out = Vec::new();
-        window.receive(msg_id, payload, &mut out);
+        window.receive(msg_id, payload, |p| out.push(p));
         out
     }
 

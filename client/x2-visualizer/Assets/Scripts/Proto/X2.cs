@@ -25,14 +25,17 @@ namespace X2 {
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
             "Cgh4Mi5wcm90bxICeDIiQgoGVXBkYXRlEgoKAmlkGAEgASgNEgkKAXgYAiAB",
-            "KAISCQoBeRgDIAEoAhIKCgJ2eBgEIAEoAhIKCgJ2eRgFIAEoAiIuCgZQYWNr",
-            "ZXQSHAoGdXBkYXRlGAEgASgLMgoueDIuVXBkYXRlSABCBgoEYm9keWIGcHJv",
-            "dG8z"));
+            "KAISCQoBeRgDIAEoAhIKCgJ2eBgEIAEoAhIKCgJ2eRgFIAEoAiI3CgtFbnRp",
+            "dHlTdGF0ZRIaCgZ1cGRhdGUYASABKAsyCi54Mi5VcGRhdGUSDAoEbm9kZRgC",
+            "IAEoDSJXCgZQYWNrZXQSHAoGdXBkYXRlGAEgASgLMgoueDIuVXBkYXRlSAAS",
+            "JwoMZW50aXR5X3N0YXRlGAIgASgLMg8ueDIuRW50aXR5U3RhdGVIAEIGCgRi",
+            "b2R5YgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Update), global::X2.Update.Parser, new[]{ "Id", "X", "Y", "Vx", "Vy" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Packet), global::X2.Packet.Parser, new[]{ "Update" }, new[]{ "Body" }, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.EntityState), global::X2.EntityState.Parser, new[]{ "Update", "Node" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Packet), global::X2.Packet.Parser, new[]{ "Update", "EntityState" }, new[]{ "Body" }, null, null, null)
           }));
     }
     #endregion
@@ -389,6 +392,253 @@ namespace X2 {
   }
 
   /// <summary>
+  /// hub→gw→클라이언트. 화면에 그릴 entity 상태와 권한 node. Unreliable.
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class EntityState : pb::IMessage<EntityState>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<EntityState> _parser = new pb::MessageParser<EntityState>(() => new EntityState());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<EntityState> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::X2.X2Reflection.Descriptor.MessageTypes[1]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public EntityState() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public EntityState(EntityState other) : this() {
+      update_ = other.update_ != null ? other.update_.Clone() : null;
+      node_ = other.node_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public EntityState Clone() {
+      return new EntityState(this);
+    }
+
+    /// <summary>Field number for the "update" field.</summary>
+    public const int UpdateFieldNumber = 1;
+    private global::X2.Update update_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::X2.Update Update {
+      get { return update_; }
+      set {
+        update_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "node" field.</summary>
+    public const int NodeFieldNumber = 2;
+    private uint node_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public uint Node {
+      get { return node_; }
+      set {
+        node_ = value;
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as EntityState);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(EntityState other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (!object.Equals(Update, other.Update)) return false;
+      if (Node != other.Node) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (update_ != null) hash ^= Update.GetHashCode();
+      if (Node != 0) hash ^= Node.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (update_ != null) {
+        output.WriteRawTag(10);
+        output.WriteMessage(Update);
+      }
+      if (Node != 0) {
+        output.WriteRawTag(16);
+        output.WriteUInt32(Node);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (update_ != null) {
+        output.WriteRawTag(10);
+        output.WriteMessage(Update);
+      }
+      if (Node != 0) {
+        output.WriteRawTag(16);
+        output.WriteUInt32(Node);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (update_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Update);
+      }
+      if (Node != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(Node);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(EntityState other) {
+      if (other == null) {
+        return;
+      }
+      if (other.update_ != null) {
+        if (update_ == null) {
+          Update = new global::X2.Update();
+        }
+        Update.MergeFrom(other.Update);
+      }
+      if (other.Node != 0) {
+        Node = other.Node;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 10: {
+            if (update_ == null) {
+              Update = new global::X2.Update();
+            }
+            input.ReadMessage(Update);
+            break;
+          }
+          case 16: {
+            Node = input.ReadUInt32();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 10: {
+            if (update_ == null) {
+              Update = new global::X2.Update();
+            }
+            input.ReadMessage(Update);
+            break;
+          }
+          case 16: {
+            Node = input.ReadUInt32();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  /// <summary>
   /// payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
@@ -406,7 +656,7 @@ namespace X2 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::X2.X2Reflection.Descriptor.MessageTypes[1]; }
+      get { return global::X2.X2Reflection.Descriptor.MessageTypes[2]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -429,6 +679,9 @@ namespace X2 {
       switch (other.BodyCase) {
         case BodyOneofCase.Update:
           Update = other.Update.Clone();
+          break;
+        case BodyOneofCase.EntityState:
+          EntityState = other.EntityState.Clone();
           break;
       }
 
@@ -453,11 +706,24 @@ namespace X2 {
       }
     }
 
+    /// <summary>Field number for the "entity_state" field.</summary>
+    public const int EntityStateFieldNumber = 2;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::X2.EntityState EntityState {
+      get { return bodyCase_ == BodyOneofCase.EntityState ? (global::X2.EntityState) body_ : null; }
+      set {
+        body_ = value;
+        bodyCase_ = value == null ? BodyOneofCase.None : BodyOneofCase.EntityState;
+      }
+    }
+
     private object body_;
     /// <summary>Enum of possible cases for the "body" oneof.</summary>
     public enum BodyOneofCase {
       None = 0,
       Update = 1,
+      EntityState = 2,
     }
     private BodyOneofCase bodyCase_ = BodyOneofCase.None;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -489,6 +755,7 @@ namespace X2 {
         return true;
       }
       if (!object.Equals(Update, other.Update)) return false;
+      if (!object.Equals(EntityState, other.EntityState)) return false;
       if (BodyCase != other.BodyCase) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
@@ -498,6 +765,7 @@ namespace X2 {
     public override int GetHashCode() {
       int hash = 1;
       if (bodyCase_ == BodyOneofCase.Update) hash ^= Update.GetHashCode();
+      if (bodyCase_ == BodyOneofCase.EntityState) hash ^= EntityState.GetHashCode();
       hash ^= (int) bodyCase_;
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
@@ -521,6 +789,10 @@ namespace X2 {
         output.WriteRawTag(10);
         output.WriteMessage(Update);
       }
+      if (bodyCase_ == BodyOneofCase.EntityState) {
+        output.WriteRawTag(18);
+        output.WriteMessage(EntityState);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -535,6 +807,10 @@ namespace X2 {
         output.WriteRawTag(10);
         output.WriteMessage(Update);
       }
+      if (bodyCase_ == BodyOneofCase.EntityState) {
+        output.WriteRawTag(18);
+        output.WriteMessage(EntityState);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -547,6 +823,9 @@ namespace X2 {
       int size = 0;
       if (bodyCase_ == BodyOneofCase.Update) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Update);
+      }
+      if (bodyCase_ == BodyOneofCase.EntityState) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(EntityState);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -566,6 +845,12 @@ namespace X2 {
             Update = new global::X2.Update();
           }
           Update.MergeFrom(other.Update);
+          break;
+        case BodyOneofCase.EntityState:
+          if (EntityState == null) {
+            EntityState = new global::X2.EntityState();
+          }
+          EntityState.MergeFrom(other.EntityState);
           break;
       }
 
@@ -597,6 +882,15 @@ namespace X2 {
             Update = subBuilder;
             break;
           }
+          case 18: {
+            global::X2.EntityState subBuilder = new global::X2.EntityState();
+            if (bodyCase_ == BodyOneofCase.EntityState) {
+              subBuilder.MergeFrom(EntityState);
+            }
+            input.ReadMessage(subBuilder);
+            EntityState = subBuilder;
+            break;
+          }
         }
       }
     #endif
@@ -623,6 +917,15 @@ namespace X2 {
             }
             input.ReadMessage(subBuilder);
             Update = subBuilder;
+            break;
+          }
+          case 18: {
+            global::X2.EntityState subBuilder = new global::X2.EntityState();
+            if (bodyCase_ == BodyOneofCase.EntityState) {
+              subBuilder.MergeFrom(EntityState);
+            }
+            input.ReadMessage(subBuilder);
+            EntityState = subBuilder;
             break;
           }
         }
