@@ -1,0 +1,10 @@
+[Unit]
+Description=x2 gw
+
+[Service]
+ExecStart=/opt/x2/bin/gw 0.0.0.0:9003
+DynamicUser=yes
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

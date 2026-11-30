@@ -1,0 +1,10 @@
+[Unit]
+Description=x2 hub
+
+[Service]
+ExecStart=/opt/x2/bin/hub
+DynamicUser=yes
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

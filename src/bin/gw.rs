@@ -54,11 +54,12 @@ async fn run(
 #[tokio::main]
 async fn main() -> Result<()> {
     x2::log::init();
+    let client_addr = std::env::args().nth(1).unwrap_or(CLIENT_ADDR.into());
     let hub_socket = UdpSocket::bind("127.0.0.1:0").await?;
-    let client_socket = UdpSocket::bind(CLIENT_ADDR).await?;
+    let client_socket = UdpSocket::bind(&client_addr).await?;
     let (hub_tx, hub_rx) = mpsc::unbounded_channel();
     let (client_tx, client_rx) = mpsc::unbounded_channel();
-    info!(hub = HUB_ADDR, clients = CLIENT_ADDR, "gw listening");
+    info!(hub = HUB_ADDR, clients = %client_addr, "gw listening");
     let hub_conn = tokio::spawn(udp::connect(
         hub_socket,
         HUB_ADDR.parse().unwrap(),

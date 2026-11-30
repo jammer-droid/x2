@@ -24,7 +24,7 @@ async fn main() -> Result<()> {
         .unwrap_or("127.0.0.1:9003")
         .parse()
         .expect("gw 주소 형식: 127.0.0.1:9003");
-    let socket = UdpSocket::bind("127.0.0.1:0").await?;
+    let socket = UdpSocket::bind("0.0.0.0:0").await?;
     let (events_tx, mut events) = mpsc::unbounded_channel();
     let net = tokio::spawn(udp::connect(socket, gw, events_tx, tokio::signal::ctrl_c(), GW_TIMEOUT, GW_NET_TICK));
 

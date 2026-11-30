@@ -1,0 +1,10 @@
+[Unit]
+Description=x2 node %i
+
+[Service]
+ExecStart=/opt/x2/bin/node
+DynamicUser=yes
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
