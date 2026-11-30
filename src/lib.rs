@@ -1,4 +1,5 @@
 pub mod error;
+pub mod ffi;
 pub mod log;
 pub mod net;
 pub mod util;

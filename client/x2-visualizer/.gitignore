@@ -11,3 +11,6 @@
 *.csproj
 *.sln
 *.slnx
+
+# cargo로 빌드해 복사하는 네이티브 플러그인. .meta만 커밋한다.
+/Assets/Plugins/libx2.dylib

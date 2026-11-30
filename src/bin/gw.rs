@@ -16,7 +16,10 @@ const CLIENT_NET_TICK: Duration = Duration::from_millis(50);
 
 /// hub에서 온 payload를 풀지 않고, 받은 채널 그대로 붙어 있는 모든 클라이언트에게 넘긴다.
 /// connect와 serve가 끝나 sender가 모두 drop되면 멈춘다.
-async fn run(mut hub_events: mpsc::UnboundedReceiver<Event>, mut client_events: mpsc::UnboundedReceiver<Event>) {
+async fn run(
+    mut hub_events: mpsc::UnboundedReceiver<Event>,
+    mut client_events: mpsc::UnboundedReceiver<Event>,
+) {
     let mut clients: HashMap<PeerId, PeerSender> = HashMap::new();
     loop {
         tokio::select! {
@@ -64,7 +67,13 @@ async fn main() -> Result<()> {
         HUB_TIMEOUT,
         HUB_NET_TICK,
     ));
-    let client_serve = tokio::spawn(udp::serve(client_socket, client_tx, tokio::signal::ctrl_c(), CLIENT_TIMEOUT, CLIENT_NET_TICK));
+    let client_serve = tokio::spawn(udp::serve(
+        client_socket,
+        client_tx,
+        tokio::signal::ctrl_c(),
+        CLIENT_TIMEOUT,
+        CLIENT_NET_TICK,
+    ));
     run(hub_rx, client_rx).await;
     hub_conn.await.expect("hub udp::connect panicked")?;
     client_serve.await.expect("client udp::serve panicked")

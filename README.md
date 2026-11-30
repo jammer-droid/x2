@@ -17,7 +17,11 @@ flowchart LR
 
 ### 클라이언트(`client/`)
 
-- `x2-visualizer`: Unity 기반 entity 이동 시각화 프로젝트
+- `x2-visualizer`: Unity 기반 entity 이동 시각화 프로젝트. `Assets/Scripts/X2Client.cs`가 네이티브 플러그인(`src/ffi.rs`)으로 gw에 붙는다. 플러그인은 `Cargo.toml`을 그대로 두고 따로 빌드해 복사한다. 에디터는 한 번 읽은 dylib를 붙잡으므로 바꾼 뒤에는 에디터를 다시 띄운다.
+
+  ```sh
+  cargo rustc --lib --release --crate-type cdylib && cp target/release/libx2.dylib client/x2-visualizer/Assets/Plugins/
+  ```
 
 ### 툴(`tools/`)
 
