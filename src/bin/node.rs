@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -6,7 +7,7 @@ use prost::Message;
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, MissedTickBehavior, sleep, sleep_until};
-use tracing::info;
+use tracing::{info, warn};
 use x2::SIM_TICK;
 use x2::error::Result;
 use x2::net::{Channel, Event, PeerSender, udp};
@@ -71,15 +72,17 @@ fn send_sync(hub: PeerSender, start: Instant) {
     });
 }
 
-/// TimeSync 답이면 받은 순간 기준으로 샘플을 만들고, best보다 RTT가 작으면 바꾼다.
-fn on_event(event: Event, start: Instant, best: &mut Option<Sample>) {
+/// TimeSync 답은 받은 순간 기준으로 샘플을 만들고, best보다 RTT가 작으면 바꾼다.
+/// 다른 메시지는 pending에 모아 다음 tick 시작에 반영한다. 상태가 tick 경계에서만 바뀐다.
+fn on_event(event: Event, start: Instant, best: &mut Option<Sample>, pending: &mut Vec<Body>) {
     let Event::Message { payload, .. } = event else {
         return;
     };
-    let Ok(Packet {
-        body: Some(Body::TimeSyncReply(reply)),
-    }) = Packet::decode(payload)
-    else {
+    let Ok(Packet { body: Some(body) }) = Packet::decode(payload) else {
+        return;
+    };
+    let Body::TimeSyncReply(reply) = body else {
+        pending.push(body);
         return;
     };
     let recv = micros(start);
@@ -94,13 +97,14 @@ fn on_event(event: Event, start: Instant, best: &mut Option<Sample>) {
 async fn run(hub: PeerSender, mut events: mpsc::UnboundedReceiver<Event>, start: Instant) {
     // 첫 동기화: 답이 하나라도 올 때까지 묶음을 보낸다. 그 전에는 시뮬레이션을 시작하지 않는다.
     let mut best = None;
+    let mut pending = Vec::new(); // tick 시작에 반영할 hub 메시지
     let mut offset = loop {
         send_sync(hub.clone(), start);
         let deadline = Instant::now() + SYNC_GAP * (SYNC_SAMPLES - 1) + SYNC_WAIT;
         loop {
             tokio::select! {
                 event = events.recv() => match event {
-                    Some(event) => on_event(event, start, &mut best),
+                    Some(event) => on_event(event, start, &mut best, &mut pending),
                     None => return,
                 },
                 _ = sleep_until(deadline) => break,
@@ -114,7 +118,9 @@ async fn run(hub: PeerSender, mut events: mpsc::UnboundedReceiver<Event>, start:
     let mut n = ((micros(start) as i64 + offset) / SIM_TICK.as_micros() as i64 + 1) as u64;
     info!(offset_us = offset, tick = n, "synced");
 
-    let mut e = Update { id: 1, x: 100.0, y: 500.0, vx: 200.0, vy: 0.0, tick: 0 };
+    let mut me = None; // 내 node 번호. Welcome을 반영하면 정해진다.
+    let mut entities: HashMap<u32, Update> = HashMap::new(); // 아는 entity의 최신 상태
+    let mut authority: HashMap<u32, u32> = HashMap::new(); // entity id → 권한 node 번호
     let dt = SIM_TICK.as_secs_f32();
     let mut resync = tokio::time::interval_at(Instant::now() + RESYNC_EVERY, RESYNC_EVERY);
     resync.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -122,13 +128,43 @@ async fn run(hub: PeerSender, mut events: mpsc::UnboundedReceiver<Event>, start:
         tokio::select! {
             // 기한이 지났으면 바로 돌아와, 밀린 tick을 연달아 돈다.
             _ = sleep_until(tick_start(start, n, offset)) => {
-                advance(&mut e.x, &mut e.vx, dt);
-                advance(&mut e.y, &mut e.vy, dt);
-                e.tick = n;
-                let packet = Packet { body: Some(Body::Update(e)) };
-                // 연결이 끊기면(Ctrl-C, timeout) connect가 끝나며 송신 채널이 닫힌다.
+                for body in pending.drain(..) {
+                    match body {
+                        // 자기 구역 가운데에 구 하나를 만든다. id는 node끼리 겹치지 않는다.
+                        Body::Welcome(w) => {
+                            info!(node = w.node, tick = n, "welcome");
+                            me = Some(w.node);
+                            let id = w.node + 1;
+                            entities.insert(id, Update { id, x: 250.0 + 500.0 * w.node as f32, y: 500.0, vx: 200.0, vy: 0.0, tick: 0 });
+                            authority.insert(id, w.node);
+                        }
+                        Body::Update(u) => {
+                            entities.insert(u.id, u);
+                        }
+                        Body::Authority(a) => {
+                            info!(id = a.id, node = a.node, tick = n, "authority");
+                            authority.insert(a.id, a.node);
+                        }
+                        body => warn!(?body, "unexpected packet"),
+                    }
+                }
+                // 자기 권한인 entity만 움직인다. 넘겨받은 entity는 저장된 속도로 이어서 움직인다.
+                for (id, node) in &authority {
+                    if Some(*node) == me
+                        && let Some(e) = entities.get_mut(id)
+                    {
+                        advance(&mut e.x, &mut e.vx, dt);
+                        advance(&mut e.y, &mut e.vy, dt);
+                        e.tick = n;
+                        let packet = Packet { body: Some(Body::Update(*e)) };
+                        // 연결이 끊기면(Ctrl-C, timeout) connect가 끝나며 송신 채널이 닫힌다.
+                        if hub.send(Channel::Unreliable, Bytes::from(packet.encode_to_vec())).is_err() {
+                            return;
+                        }
+                    }
+                }
                 // tick을 마치며 flush해 net tick을 기다리지 않고 보낸다.
-                if hub.send(Channel::Unreliable, Bytes::from(packet.encode_to_vec())).and_then(|()| hub.flush()).is_err() {
+                if hub.flush().is_err() {
                     return;
                 }
                 n += 1;
@@ -142,7 +178,7 @@ async fn run(hub: PeerSender, mut events: mpsc::UnboundedReceiver<Event>, start:
                 }
                 send_sync(hub.clone(), start);
             }
-            Some(event) = events.recv() => on_event(event, start, &mut best),
+            Some(event) = events.recv() => on_event(event, start, &mut best, &mut pending),
         }
     }
 }

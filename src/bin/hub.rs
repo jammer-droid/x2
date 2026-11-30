@@ -10,7 +10,7 @@ use x2::SIM_TICK;
 use x2::error::Result;
 use x2::net::{Channel, Event, PeerId, PeerSender, udp};
 use x2::proto::packet::Body;
-use x2::proto::{EntityState, Packet, TimeSyncReply, Update};
+use x2::proto::{Authority, EntityState, Packet, TimeSyncReply, Update, Welcome};
 
 const NODE_ADDR: &str = "127.0.0.1:9001";
 const NODE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -22,51 +22,83 @@ const GW_NET_TICK: Duration = Duration::from_millis(50);
 // hub의 현재 tick보다 이만큼까지 앞선 Update는 받는다. 조금 앞선 node의 tick N은 hub tick N−1에 도착하므로 1은 있어야 하고,
 // 동기화가 내는 앞섬(최악 20ms 안팎)은 1 tick 안이다. 1을 여유로 더했다.
 const MAX_LEAD_TICKS: u64 = 2;
+// x가 이보다 작으면 node 0, 아니면 node 1의 구역이다.
+const BOUNDARY_X: f32 = 500.0;
+
+/// entity table의 한 칸: 최신 상태와 권한 node 번호
+struct Entity {
+    update: Update,
+    node: u32,
+}
+
+/// packet을 보내고 바로 flush해, net tick을 기다리지 않게 한다.
+fn send_now(tx: &PeerSender, channel: Channel, packet: Packet) -> Result<()> {
+    tx.send(channel, Bytes::from(packet.encode_to_vec()))?;
+    tx.flush()
+}
 
 /// entity table을 소유하고 node 쪽과 gw 쪽 events를 하나씩 처리한다. 두 serve가 끝나 sender가 모두 drop되면 멈춘다.
 async fn run(mut node_events: mpsc::UnboundedReceiver<Event>, mut gw_events: mpsc::UnboundedReceiver<Event>) {
     let start = Instant::now(); // hub 시계의 0. tick 번호 = 흐른 시간 ÷ SIM_TICK
-    let mut entities: HashMap<u32, Update> = HashMap::new(); // entity table
-    let mut nodes: HashMap<PeerId, PeerSender> = HashMap::new();
+    let mut entities: HashMap<u32, Entity> = HashMap::new(); // entity table
+    let mut nodes: HashMap<PeerId, (u32, PeerSender)> = HashMap::new(); // peer → (node 번호, sender)
+    let mut next_node = 0;
     let mut gw: Option<PeerSender> = None;
     loop {
         tokio::select! {
             Some(event) = node_events.recv() => match event {
                 Event::Connected { peer, tx } => {
-                    info!(?peer, "node connected");
-                    nodes.insert(peer, tx);
+                    let node = next_node;
+                    next_node += 1;
+                    info!(?peer, node, "node connected");
+                    if let Err(e) = send_now(&tx, Channel::Unordered, Packet { body: Some(Body::Welcome(Welcome { node })) }) {
+                        warn!(?peer, error = %e, "send to node failed");
+                    }
+                    nodes.insert(peer, (node, tx));
                 }
                 Event::Message { peer, payload, .. } => match Packet::decode(payload) {
                     Ok(Packet {
                         body: Some(Body::TimeSync(sync)),
                     }) => {
-                        // 받는 즉시 시각을 적고 flush해, 답이 net tick을 기다리지 않게 한다.
+                        // 받는 즉시 시각을 적고 보내, 답이 net tick을 기다리지 않게 한다.
                         let reply = TimeSyncReply { node_time: sync.node_time, hub_time: start.elapsed().as_micros() as u64 };
-                        let packet = Packet { body: Some(Body::TimeSyncReply(reply)) };
-                        if let Some(node) = nodes.get(&peer)
-                            && let Err(e) = node.send(Channel::Unreliable, Bytes::from(packet.encode_to_vec())).and_then(|()| node.flush())
-                        {
+                        if let Err(e) = send_now(&nodes[&peer].1, Channel::Unreliable, Packet { body: Some(Body::TimeSyncReply(reply)) }) {
                             warn!(?peer, error = %e, "send to node failed");
                         }
                     }
                     Ok(Packet {
                         body: Some(Body::Update(u)),
                     }) => {
+                        let from = nodes[&peer].0;
                         let now_tick = (start.elapsed().as_micros() / SIM_TICK.as_micros()) as u64;
-                        // 늦게 온 것과 중복은 저장된 tick보다 새롭지 않다.
-                        let stale = entities.get(&u.id).is_some_and(|old| u.tick <= old.tick);
-                        if stale || u.tick > now_tick + MAX_LEAD_TICKS {
-                            debug!(?peer, id = u.id, tick = u.tick, now_tick, "update dropped");
+                        // 권한 node가 아닌 node가 보낸 것(권한을 잃고 Authority를 아직 못 받은 node), 늦게 온 것, 중복은 버린다.
+                        // 처음 보는 id는 보낸 node가 권한 node가 된다.
+                        let old = entities.get(&u.id);
+                        if old.is_some_and(|e| e.node != from || u.tick <= e.update.tick) || u.tick > now_tick + MAX_LEAD_TICKS {
+                            debug!(?peer, from, authority = old.map(|e| e.node), id = u.id, tick = u.tick, now_tick, "update dropped");
                             continue;
                         }
-                        entities.insert(u.id, u);
-                        info!(?peer, id = u.id, tick = u.tick, now_tick, x = u.x, y = u.y, "update");
-                        if let Some(gw) = &gw {
-                            // G4 전까지 node는 하나라 권한 node는 늘 0이다.
-                            let state = EntityState { update: Some(u), node: 0 };
-                            let packet = Packet { body: Some(Body::EntityState(state)) };
-                            if let Err(e) = gw.send(Channel::Unreliable, Bytes::from(packet.encode_to_vec())).and_then(|()| gw.flush()) {
-                                warn!(error = %e, "send to gw failed");
+                        info!(?peer, from, id = u.id, tick = u.tick, now_tick, x = u.x, y = u.y, "update");
+                        for (other, (_, tx)) in &nodes {
+                            if *other != peer
+                                && let Err(e) = send_now(tx, Channel::Unreliable, Packet { body: Some(Body::Update(u)) })
+                            {
+                                warn!(peer = ?other, error = %e, "send to node failed");
+                            }
+                        }
+                        if let Some(gw) = &gw
+                            && let Err(e) = send_now(gw, Channel::Unreliable, Packet { body: Some(Body::EntityState(EntityState { update: Some(u), node: from })) })
+                        {
+                            warn!(error = %e, "send to gw failed");
+                        }
+                        let zone = if u.x < BOUNDARY_X { 0 } else { 1 };
+                        entities.insert(u.id, Entity { update: u, node: zone });
+                        if zone != from {
+                            info!(id = u.id, from, to = zone, tick = u.tick, "authority moved");
+                            for (other, (_, tx)) in &nodes {
+                                if let Err(e) = send_now(tx, Channel::Ordered, Packet { body: Some(Body::Authority(Authority { id: u.id, node: zone })) }) {
+                                    warn!(peer = ?other, error = %e, "send to node failed");
+                                }
                             }
                         }
                     }

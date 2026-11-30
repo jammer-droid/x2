@@ -29,11 +29,14 @@ namespace X2 {
             "GAYgASgEIjcKC0VudGl0eVN0YXRlEhoKBnVwZGF0ZRgBIAEoCzIKLngyLlVw",
             "ZGF0ZRIMCgRub2RlGAIgASgNIh0KCFRpbWVTeW5jEhEKCW5vZGVfdGltZRgB",
             "IAEoBCI0Cg1UaW1lU3luY1JlcGx5EhEKCW5vZGVfdGltZRgBIAEoBBIQCgho",
-            "dWJfdGltZRgCIAEoBCKoAQoGUGFja2V0EhwKBnVwZGF0ZRgBIAEoCzIKLngy",
-            "LlVwZGF0ZUgAEicKDGVudGl0eV9zdGF0ZRgCIAEoCzIPLngyLkVudGl0eVN0",
-            "YXRlSAASIQoJdGltZV9zeW5jGAMgASgLMgwueDIuVGltZVN5bmNIABIsCg90",
-            "aW1lX3N5bmNfcmVwbHkYBCABKAsyES54Mi5UaW1lU3luY1JlcGx5SABCBgoE",
-            "Ym9keWIGcHJvdG8z"));
+            "dWJfdGltZRgCIAEoBCIXCgdXZWxjb21lEgwKBG5vZGUYASABKA0iJQoJQXV0",
+            "aG9yaXR5EgoKAmlkGAEgASgNEgwKBG5vZGUYAiABKA0i7AEKBlBhY2tldBIc",
+            "CgZ1cGRhdGUYASABKAsyCi54Mi5VcGRhdGVIABInCgxlbnRpdHlfc3RhdGUY",
+            "AiABKAsyDy54Mi5FbnRpdHlTdGF0ZUgAEiEKCXRpbWVfc3luYxgDIAEoCzIM",
+            "LngyLlRpbWVTeW5jSAASLAoPdGltZV9zeW5jX3JlcGx5GAQgASgLMhEueDIu",
+            "VGltZVN5bmNSZXBseUgAEh4KB3dlbGNvbWUYBSABKAsyCy54Mi5XZWxjb21l",
+            "SAASIgoJYXV0aG9yaXR5GAYgASgLMg0ueDIuQXV0aG9yaXR5SABCBgoEYm9k",
+            "eWIGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -41,7 +44,9 @@ namespace X2 {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.EntityState), global::X2.EntityState.Parser, new[]{ "Update", "Node" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.TimeSync), global::X2.TimeSync.Parser, new[]{ "NodeTime" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.TimeSyncReply), global::X2.TimeSyncReply.Parser, new[]{ "NodeTime", "HubTime" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Packet), global::X2.Packet.Parser, new[]{ "Update", "EntityState", "TimeSync", "TimeSyncReply" }, new[]{ "Body" }, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Welcome), global::X2.Welcome.Parser, new[]{ "Node" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Authority), global::X2.Authority.Parser, new[]{ "Id", "Node" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Packet), global::X2.Packet.Parser, new[]{ "Update", "EntityState", "TimeSync", "TimeSyncReply", "Welcome", "Authority" }, new[]{ "Body" }, null, null, null)
           }));
     }
     #endregion
@@ -1124,6 +1129,445 @@ namespace X2 {
   }
 
   /// <summary>
+  /// hub→node. Unordered. 가상 연결 뒤 hub가 한 번 보낸다. node 번호는 hub가 접속 순서로 0부터 매긴다.
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class Welcome : pb::IMessage<Welcome>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<Welcome> _parser = new pb::MessageParser<Welcome>(() => new Welcome());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<Welcome> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::X2.X2Reflection.Descriptor.MessageTypes[4]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public Welcome() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public Welcome(Welcome other) : this() {
+      node_ = other.node_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public Welcome Clone() {
+      return new Welcome(this);
+    }
+
+    /// <summary>Field number for the "node" field.</summary>
+    public const int NodeFieldNumber = 1;
+    private uint node_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public uint Node {
+      get { return node_; }
+      set {
+        node_ = value;
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as Welcome);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(Welcome other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (Node != other.Node) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (Node != 0) hash ^= Node.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (Node != 0) {
+        output.WriteRawTag(8);
+        output.WriteUInt32(Node);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (Node != 0) {
+        output.WriteRawTag(8);
+        output.WriteUInt32(Node);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (Node != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(Node);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(Welcome other) {
+      if (other == null) {
+        return;
+      }
+      if (other.Node != 0) {
+        Node = other.Node;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 8: {
+            Node = input.ReadUInt32();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 8: {
+            Node = input.ReadUInt32();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  /// <summary>
+  /// hub→모든 node. Ordered. entity id의 권한 node가 node로 바뀌었다.
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class Authority : pb::IMessage<Authority>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<Authority> _parser = new pb::MessageParser<Authority>(() => new Authority());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<Authority> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::X2.X2Reflection.Descriptor.MessageTypes[5]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public Authority() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public Authority(Authority other) : this() {
+      id_ = other.id_;
+      node_ = other.node_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public Authority Clone() {
+      return new Authority(this);
+    }
+
+    /// <summary>Field number for the "id" field.</summary>
+    public const int IdFieldNumber = 1;
+    private uint id_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public uint Id {
+      get { return id_; }
+      set {
+        id_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "node" field.</summary>
+    public const int NodeFieldNumber = 2;
+    private uint node_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public uint Node {
+      get { return node_; }
+      set {
+        node_ = value;
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as Authority);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(Authority other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (Id != other.Id) return false;
+      if (Node != other.Node) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (Id != 0) hash ^= Id.GetHashCode();
+      if (Node != 0) hash ^= Node.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (Id != 0) {
+        output.WriteRawTag(8);
+        output.WriteUInt32(Id);
+      }
+      if (Node != 0) {
+        output.WriteRawTag(16);
+        output.WriteUInt32(Node);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (Id != 0) {
+        output.WriteRawTag(8);
+        output.WriteUInt32(Id);
+      }
+      if (Node != 0) {
+        output.WriteRawTag(16);
+        output.WriteUInt32(Node);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (Id != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(Id);
+      }
+      if (Node != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(Node);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(Authority other) {
+      if (other == null) {
+        return;
+      }
+      if (other.Id != 0) {
+        Id = other.Id;
+      }
+      if (other.Node != 0) {
+        Node = other.Node;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 8: {
+            Id = input.ReadUInt32();
+            break;
+          }
+          case 16: {
+            Node = input.ReadUInt32();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 8: {
+            Id = input.ReadUInt32();
+            break;
+          }
+          case 16: {
+            Node = input.ReadUInt32();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  /// <summary>
   /// payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
@@ -1141,7 +1585,7 @@ namespace X2 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::X2.X2Reflection.Descriptor.MessageTypes[4]; }
+      get { return global::X2.X2Reflection.Descriptor.MessageTypes[6]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -1173,6 +1617,12 @@ namespace X2 {
           break;
         case BodyOneofCase.TimeSyncReply:
           TimeSyncReply = other.TimeSyncReply.Clone();
+          break;
+        case BodyOneofCase.Welcome:
+          Welcome = other.Welcome.Clone();
+          break;
+        case BodyOneofCase.Authority:
+          Authority = other.Authority.Clone();
           break;
       }
 
@@ -1233,6 +1683,30 @@ namespace X2 {
       }
     }
 
+    /// <summary>Field number for the "welcome" field.</summary>
+    public const int WelcomeFieldNumber = 5;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::X2.Welcome Welcome {
+      get { return bodyCase_ == BodyOneofCase.Welcome ? (global::X2.Welcome) body_ : null; }
+      set {
+        body_ = value;
+        bodyCase_ = value == null ? BodyOneofCase.None : BodyOneofCase.Welcome;
+      }
+    }
+
+    /// <summary>Field number for the "authority" field.</summary>
+    public const int AuthorityFieldNumber = 6;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::X2.Authority Authority {
+      get { return bodyCase_ == BodyOneofCase.Authority ? (global::X2.Authority) body_ : null; }
+      set {
+        body_ = value;
+        bodyCase_ = value == null ? BodyOneofCase.None : BodyOneofCase.Authority;
+      }
+    }
+
     private object body_;
     /// <summary>Enum of possible cases for the "body" oneof.</summary>
     public enum BodyOneofCase {
@@ -1241,6 +1715,8 @@ namespace X2 {
       EntityState = 2,
       TimeSync = 3,
       TimeSyncReply = 4,
+      Welcome = 5,
+      Authority = 6,
     }
     private BodyOneofCase bodyCase_ = BodyOneofCase.None;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -1275,6 +1751,8 @@ namespace X2 {
       if (!object.Equals(EntityState, other.EntityState)) return false;
       if (!object.Equals(TimeSync, other.TimeSync)) return false;
       if (!object.Equals(TimeSyncReply, other.TimeSyncReply)) return false;
+      if (!object.Equals(Welcome, other.Welcome)) return false;
+      if (!object.Equals(Authority, other.Authority)) return false;
       if (BodyCase != other.BodyCase) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
@@ -1287,6 +1765,8 @@ namespace X2 {
       if (bodyCase_ == BodyOneofCase.EntityState) hash ^= EntityState.GetHashCode();
       if (bodyCase_ == BodyOneofCase.TimeSync) hash ^= TimeSync.GetHashCode();
       if (bodyCase_ == BodyOneofCase.TimeSyncReply) hash ^= TimeSyncReply.GetHashCode();
+      if (bodyCase_ == BodyOneofCase.Welcome) hash ^= Welcome.GetHashCode();
+      if (bodyCase_ == BodyOneofCase.Authority) hash ^= Authority.GetHashCode();
       hash ^= (int) bodyCase_;
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
@@ -1322,6 +1802,14 @@ namespace X2 {
         output.WriteRawTag(34);
         output.WriteMessage(TimeSyncReply);
       }
+      if (bodyCase_ == BodyOneofCase.Welcome) {
+        output.WriteRawTag(42);
+        output.WriteMessage(Welcome);
+      }
+      if (bodyCase_ == BodyOneofCase.Authority) {
+        output.WriteRawTag(50);
+        output.WriteMessage(Authority);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1348,6 +1836,14 @@ namespace X2 {
         output.WriteRawTag(34);
         output.WriteMessage(TimeSyncReply);
       }
+      if (bodyCase_ == BodyOneofCase.Welcome) {
+        output.WriteRawTag(42);
+        output.WriteMessage(Welcome);
+      }
+      if (bodyCase_ == BodyOneofCase.Authority) {
+        output.WriteRawTag(50);
+        output.WriteMessage(Authority);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1369,6 +1865,12 @@ namespace X2 {
       }
       if (bodyCase_ == BodyOneofCase.TimeSyncReply) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(TimeSyncReply);
+      }
+      if (bodyCase_ == BodyOneofCase.Welcome) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Welcome);
+      }
+      if (bodyCase_ == BodyOneofCase.Authority) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Authority);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -1406,6 +1908,18 @@ namespace X2 {
             TimeSyncReply = new global::X2.TimeSyncReply();
           }
           TimeSyncReply.MergeFrom(other.TimeSyncReply);
+          break;
+        case BodyOneofCase.Welcome:
+          if (Welcome == null) {
+            Welcome = new global::X2.Welcome();
+          }
+          Welcome.MergeFrom(other.Welcome);
+          break;
+        case BodyOneofCase.Authority:
+          if (Authority == null) {
+            Authority = new global::X2.Authority();
+          }
+          Authority.MergeFrom(other.Authority);
           break;
       }
 
@@ -1464,6 +1978,24 @@ namespace X2 {
             TimeSyncReply = subBuilder;
             break;
           }
+          case 42: {
+            global::X2.Welcome subBuilder = new global::X2.Welcome();
+            if (bodyCase_ == BodyOneofCase.Welcome) {
+              subBuilder.MergeFrom(Welcome);
+            }
+            input.ReadMessage(subBuilder);
+            Welcome = subBuilder;
+            break;
+          }
+          case 50: {
+            global::X2.Authority subBuilder = new global::X2.Authority();
+            if (bodyCase_ == BodyOneofCase.Authority) {
+              subBuilder.MergeFrom(Authority);
+            }
+            input.ReadMessage(subBuilder);
+            Authority = subBuilder;
+            break;
+          }
         }
       }
     #endif
@@ -1517,6 +2049,24 @@ namespace X2 {
             }
             input.ReadMessage(subBuilder);
             TimeSyncReply = subBuilder;
+            break;
+          }
+          case 42: {
+            global::X2.Welcome subBuilder = new global::X2.Welcome();
+            if (bodyCase_ == BodyOneofCase.Welcome) {
+              subBuilder.MergeFrom(Welcome);
+            }
+            input.ReadMessage(subBuilder);
+            Welcome = subBuilder;
+            break;
+          }
+          case 50: {
+            global::X2.Authority subBuilder = new global::X2.Authority();
+            if (bodyCase_ == BodyOneofCase.Authority) {
+              subBuilder.MergeFrom(Authority);
+            }
+            input.ReadMessage(subBuilder);
+            Authority = subBuilder;
             break;
           }
         }

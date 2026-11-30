@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using UnityEngine;
 using X2;
 
-/// gw에 붙어 받은 EntityState로 entity마다 구를 그린다. 서버 좌표 (x, y)는 바닥 평면 (x, 0, z)에 놓는다.
+/// gw에 붙어 받은 EntityState로 entity마다 구를 그린다. 서버 좌표 (x, y)는 바닥 평면 (x, 0, z)에 놓고, 권한 node 번호로 색을 칠한다.
 public class X2Client : MonoBehaviour
 {
     [SerializeField] string gwAddress = "127.0.0.1:9003";
@@ -16,7 +16,8 @@ public class X2Client : MonoBehaviour
 
     // net의 MAX_LARGE_LEN. 어느 채널로 온 메시지든 담긴다.
     readonly byte[] buf = new byte[1024 * 1024];
-    readonly Dictionary<uint, Transform> spheres = new();
+    readonly Dictionary<uint, Renderer> spheres = new();
+    static readonly Color[] nodeColors = { Color.red, Color.blue };
     IntPtr client;
 
     void Start()
@@ -36,15 +37,17 @@ public class X2Client : MonoBehaviour
             var packet = Packet.Parser.ParseFrom(buf, 0, n);
             if (packet.BodyCase != Packet.BodyOneofCase.EntityState)
                 continue;
-            var u = packet.EntityState.Update;
+            var state = packet.EntityState;
+            var u = state.Update;
             if (!spheres.TryGetValue(u.Id, out var sphere))
             {
-                sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere).transform;
+                sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere).GetComponent<Renderer>();
                 sphere.name = $"entity {u.Id}";
-                sphere.localScale = Vector3.one * sphereSize;
+                sphere.transform.localScale = Vector3.one * sphereSize;
                 spheres.Add(u.Id, sphere);
             }
-            sphere.position = new Vector3(u.X, 0, u.Y);
+            sphere.transform.position = new Vector3(u.X, 0, u.Y);
+            sphere.material.color = nodeColors[state.Node % nodeColors.Length];
         }
         if (n < 0)
         {

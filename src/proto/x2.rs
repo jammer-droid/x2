@@ -38,10 +38,24 @@ pub struct TimeSyncReply {
     #[prost(uint64, tag = "2")]
     pub hub_time: u64,
 }
+/// hub→node. Unordered. 가상 연결 뒤 hub가 한 번 보낸다. node 번호는 hub가 접속 순서로 0부터 매긴다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Welcome {
+    #[prost(uint32, tag = "1")]
+    pub node: u32,
+}
+/// hub→모든 node. Ordered. entity id의 권한 node가 node로 바뀌었다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Authority {
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+    #[prost(uint32, tag = "2")]
+    pub node: u32,
+}
 /// payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct Packet {
-    #[prost(oneof = "packet::Body", tags = "1, 2, 3, 4")]
+    #[prost(oneof = "packet::Body", tags = "1, 2, 3, 4, 5, 6")]
     pub body: ::core::option::Option<packet::Body>,
 }
 /// Nested message and enum types in `Packet`.
@@ -56,5 +70,9 @@ pub mod packet {
         TimeSync(super::TimeSync),
         #[prost(message, tag = "4")]
         TimeSyncReply(super::TimeSyncReply),
+        #[prost(message, tag = "5")]
+        Welcome(super::Welcome),
+        #[prost(message, tag = "6")]
+        Authority(super::Authority),
     }
 }
