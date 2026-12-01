@@ -81,7 +81,7 @@ async fn run(
                             debug!(?peer, from, authority = old.map(|e| e.node), id = u.id, tick = u.tick, now_tick, "update dropped");
                             continue;
                         }
-                        info!(?peer, from, id = u.id, tick = u.tick, now_tick, x = u.x, y = u.y, "update");
+                        debug!(?peer, from, id = u.id, tick = u.tick, now_tick, x = u.x, y = u.y, "update");
                         for (other, (_, tx)) in &nodes {
                             if *other != peer
                                 && let Err(e) = send_now(tx, Channel::Unreliable, Packet { body: Some(Body::Update(u)) })

@@ -39,3 +39,14 @@ flowchart LR
 ```sh
 process-compose up
 ```
+
+## x2 서버
+
+- systemd 유닛 `x2`가 process-compose를 헤드리스로 실행한다. `deploy/process-compose.server.yaml`이 바이너리 경로와 gw 주소를 덮어쓴다.
+- 로그는 journald에 남는다. 명령은 `deploy/JOURNALD.md`에 있고, 배포하면 x2의 `~/x2`에도 놓인다.
+
+```sh
+deploy/build.sh    # aarch64 Linux 바이너리 빌드
+deploy/ship.sh     # 바이너리·설정 설치, x2.service 재시작
+deploy/attach.sh   # ssh 터널로 x2의 TUI에 붙기
+```
