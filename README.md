@@ -26,3 +26,14 @@ flowchart LR
 ### 툴(`tools/`)
 
 - `tools/protogen`: 메시지 스키마(`proto/x2.proto`)를 바탕으로 패킷 코드를 생성한다. `cargo run -p protogen`으로 실행한다.
+
+## 로컬 실행
+
+[process-compose](https://f1bonacc1.github.io/process-compose/)가 `process-compose.yaml`대로 서버를 빌드하고, hub가 `hub listening`을 찍으면 gw와 node 2개를 띄운다. 비정상으로 끝난 프로세스는 다시 띄운다.
+
+```sh
+brew install f1bonacc1/tap/process-compose
+process-compose up
+```
+
+클라이언트는 `127.0.0.1:9003`의 gw에 붙는다(Unity 또는 `cargo run --example gw_client`). TUI에서 Stop으로 멈춘 프로세스는 다시 띄우지 않는다.

@@ -1,0 +1,29 @@
+processes:
+  build:
+    command: cargo build --bin hub --bin gw --bin node
+
+  hub:
+    command: ./target/debug/hub
+    depends_on:
+      build:
+        condition: process_completed_successfully
+    ready_log_line: "hub listening"
+    availability:
+      restart: on_failure
+
+  gw:
+    command: ./target/debug/gw
+    depends_on:
+      hub:
+        condition: process_log_ready
+    availability:
+      restart: on_failure
+
+  node:
+    command: ./target/debug/node
+    replicas: 2
+    depends_on:
+      hub:
+        condition: process_log_ready
+    availability:
+      restart: on_failure
