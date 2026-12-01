@@ -22,3 +22,15 @@ process-compose process start node-1
 # 종료
 process-compose down
 ```
+
+## 로그
+
+- process-compose의 로그는 `up`으로 실행했을 때 기본적으로 TUI의 로그 윈도우에서 확인할 수 있다.
+- `up -t=false`로 실행하면 TUI 없이 stdou으로 터미널에서 로그를 확인할 수 있다.
+- yaml 파일에 `log_location`을 지정하면 지정한 파일에 로그를 작성한다.
+
+### x2 VM에서
+
+VM에서는 systemd로 process-compose를 서비스로 실행한다. systemd에 등록한 서비스는 별도의 터미널이 없기 때문에 systemd는 서비스의 stdout을 journald에 연결한다.(`StandardOutput=journal`)
+
+그래서 서버 VM에서는 `log_location`을 따로 작성하지 않고, `journald`에 있는 로그를 사용한다.

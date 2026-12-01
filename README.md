@@ -43,7 +43,7 @@ process-compose up
 ## x2 서버
 
 - systemd 유닛 `x2`가 process-compose를 헤드리스로 실행한다. `deploy/process-compose.server.yaml`이 바이너리 경로와 gw 주소를 덮어쓴다.
-- 로그는 journald에 남는다. 명령은 `deploy/JOURNALD.md`에 있고, 배포하면 x2의 `~/x2`에도 놓인다.
+- 로그는 journald에 남는다. 명령은 `deploy/JOURNALD.md`에 있고, 배포하면 x2의 `~/x2`에도 복사된다.
 
 ```sh
 deploy/build.sh    # aarch64 Linux 바이너리 빌드
