@@ -1,0 +1,55 @@
+# release 브랜치에 push하면 hub·gw·node를 aarch64로 빌드해 x2에 배포한다.
+name: deploy
+
+on:
+  push:
+    branches: [release]
+  workflow_dispatch:
+
+concurrency: deploy
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --bin hub --bin gw --bin node
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin
+          path: |
+            target/release/hub
+            target/release/gw
+            target/release/node
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      id-token: write # Tailscale workload identity federation
+    env:
+      HOST: x2.tail16e0fc.ts.net
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: bin
+          path: target/linux-aarch64
+      - uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ vars.TS_CLIENT_ID }}
+          audience: ${{ vars.TS_AUDIENCE }}
+          tags: tag:ci
+          ping: ${{ env.HOST }}
+      - env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" >~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -t ed25519 "$HOST" >~/.ssh/known_hosts
+          printf 'Host %s\n  User ubuntu\n' "$HOST" >~/.ssh/config
+      - run: deploy/ship.sh
