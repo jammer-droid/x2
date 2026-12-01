@@ -1,6 +1,6 @@
 # monitoring
 
-x2 VM의 로그와 지표는 Grafana Cloud(Free)에 모아서 본다.
+x2 VM의 로그와 지표는 Grafana Cloud(Free)에서 확인한다.
 
 ## 구성
 
@@ -10,13 +10,14 @@ x2 VM ── Alloy ──▶ Grafana Cloud ─┬─ Loki       (로그)
                                   └─ Grafana    (화면: x2.grafana.net)
 ```
 
-- **Alloy**: x2에서 도는 수집 에이전트. journald의 로그와 `/proc`의 지표를 모아 Grafana Cloud로 보낸다. 밖으로 보내기만 하므로 x2에 새로 연 포트는 없다.
-- **토큰**: Alloy가 보낼 때 쓰는 비밀번호. 쓰기 권한만 있어서, 새어도 데이터를 읽을 수는 없다. 원본은 x2의 `/etc/x2/grafana-cloud-token`에 있다.
+- **Alloy**: x2에서 실행되는 로그/지표 수집기. journald의 로그와 `/proc`의 지표를 모아 Grafana Cloud로 보낸다.(outbound only, Grafana Cloud Access Policy 적용된 토큰 사용)
 - **설정 파일**: `deploy/alloy/config.alloy`. `release` 브랜치에 push하면 `deploy/ship.sh`가 x2에 설치한다.
+- **토큰**: Alloy가 Grafana Cloud에 쓰기 작업을 할 때 쓰는 토큰이다. 쓰기 권한만 있으며, 토큰은 발급할 때 한 번만 값을 보여주기 때문에 잃어버리면 access policy에서 새로 발급해 사용한다.
 
 ## Loki: 로그
 
 - 로그 저장소. journald의 `x2` 유닛 로그(hub, gw, node)를 받는다.
+- 현재 로그는 새로운 라인이 추가될 때마다 로그를 Loki에 쓴다.
 - 로그 본문에는 색인을 만들지 않고 라벨에만 만든다. 그래서 조회할 때 라벨(`{instance="x2"}`)을 꼭 지정해야 결과가 나온다.
 - 라벨은 두 개다.
   - `instance`: 어느 VM인지
@@ -24,7 +25,7 @@ x2 VM ── Alloy ──▶ Grafana Cloud ─┬─ Loki       (로그)
 
 ## Prometheus: 지표
 
-- 숫자 시계열 저장소. Alloy가 60초마다 값을 모아 보낸다.
+- Alloy가 60초마다 값을 모아 보낸다.
 - 호스트 지표(`node_*`): x2 전체의 CPU, 메모리, 디스크, 네트워크
 - 프로세스 지표(`namedprocess_namegroup_*`): hub, gw, node 묶음별 CPU, 메모리, 프로세스 수. node 두 개는 한 묶음으로 센다.
 
@@ -38,7 +39,14 @@ x2 VM ── Alloy ──▶ Grafana Cloud ─┬─ Loki       (로그)
 
 ## Free 한도
 
-- 지표: 동시에 값이 들어오는 시계열 1만 개. 시계열마다 1분에 값 1개가 기준이라, 대략 1분에 1만 개까지 보낼 수 있다. 지금 x2는 약 600개다.
+- 지표: 동시에 값이 들어오는 시계열 1만 개. 시계열마다 1분에 값 1개가 기준이라, 대략 1분에 1만 개까지 보낼 수 있다.
   - PID처럼 계속 바뀌는 값을 라벨로 쓰면 시계열이 끝없이 늘어나므로 쓰지 않는다.
 - 로그: 한 달 누적 50 GB. 지금 x2는 한 달에 약 0.5 GB로 예상한다.
 - 보존 기간은 둘 다 14일이다.
+
+Grafana Cloud Free의 지표 한도는 활성 시계열 10,000개이다.
+한도는 최근 20분을 기준으로 활성 시계열(윈도우) 내부에 서로 다른 라벨 조합의 개수를 의미한다.
+
+- 윈도우 안에 등장하는 서로 다른 조합: 활성 시계열 수
+- 같은 조합으로 보낸 값: 몇 번 보내든 1번이다. 대신 1분 1개 주기를 넘어가면 별도 DPM으로 계산된다.
+- 20분을 지나간 값: 활성 시계열에서 빠진다. 기록은 14일 동안 남는다.
