@@ -461,7 +461,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 49d85f65ba7584eb394ccfc14a14b339, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::X2Client
-  gwAddress: 127.0.0.1:9003
+  gwAddress: 100.83.56.70:9003
   sphereSize: 20
 --- !u!4 &1940297242
 Transform:
