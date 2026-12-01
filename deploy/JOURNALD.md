@@ -24,4 +24,4 @@ journalctl --disk-usage                   # 저널 용량
 ## 이 디렉터리
 
 `~/x2`의 `process-compose*.yaml`과 `x2.service`는 실제로 실행 중인 파일(`/opt/x2`, `/etc/systemd/system`)을 가리키는 링크다.
-root 소유라 여기서 고치지 않는다. 레포를 고치고 `deploy/ship.sh`로 다시 배포한다.
+root 소유라 여기서 고치지 않는다. 레포를 고치고 `release` 브랜치에 push해 다시 배포한다.
