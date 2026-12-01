@@ -50,6 +50,7 @@ process-compose up
 gh run download -n bin -D target/linux-aarch64   # CI가 빌드한 바이너리 받기(하루 보관)
 deploy/ship.sh     # 바이너리·설정 설치, x2.service·alloy.service 재시작
 deploy/attach.sh   # ssh 터널로 x2의 TUI에 붙기
+deploy/grafana/push.sh   # 대시보드(deploy/grafana/*.json)를 x2.grafana.net에 올리기
 ```
 
 ### 모니터링

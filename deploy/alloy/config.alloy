@@ -8,7 +8,13 @@ loki.source.journal "x2" {
 }
 
 // "[hub\t] ..."의 hub를 process 라벨로 옮기고, 줄에서는 떼어 낸다. tracing이 넣는 ANSI 색 코드도 지운다.
+// process-compose가 시작할 때 첫 줄 앞에 찍는 터미널 제목(OSC "\x1b]0;...\a")은 decolorize가 못 지우므로 먼저 지운다.
 loki.process "x2" {
+  stage.replace {
+    expression = "(\\x1b\\][^\\x07]*\\x07)"
+    replace    = ""
+  }
+
   stage.decolorize {}
 
   stage.regex {

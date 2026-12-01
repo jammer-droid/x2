@@ -1,0 +1,94 @@
+{
+  "uid": "x2",
+  "title": "x2",
+  "time": { "from": "now-6h", "to": "now" },
+  "refresh": "1m",
+  "templating": {
+    "list": [
+      {
+        "name": "process",
+        "label": "process",
+        "type": "query",
+        "datasource": { "type": "loki", "uid": "grafanacloud-logs" },
+        "query": { "type": 1, "label": "process", "stream": "{instance=\"x2\"}" },
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".+",
+        "current": { "text": "All", "value": "$__all" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "프로세스 수 (정상: hub 1, gw 1, node 2)",
+      "gridPos": { "x": 0, "y": 0, "w": 8, "h": 6 },
+      "datasource": { "type": "prometheus", "uid": "grafanacloud-prom" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "namedprocess_namegroup_num_procs{instance=\"x2\"}",
+          "legendFormat": "{{groupname}}",
+          "instant": true
+        }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "none" },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 1 } ] }
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "시작 횟수 (process별, 로그 기준)",
+      "gridPos": { "x": 8, "y": 0, "w": 16, "h": 6 },
+      "datasource": { "type": "loki", "uid": "grafanacloud-logs" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (process) (count_over_time({instance=\"x2\", process=~\"$process\"} |~ \"(hub|gw) listening|node: connected to hub\" [$__auto]))",
+          "legendFormat": "{{process}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 80 }, "decimals": 0 } }
+    },
+    {
+      "type": "timeseries",
+      "title": "CPU (코어 1개 = 100%)",
+      "gridPos": { "x": 0, "y": 6, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "grafanacloud-prom" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (groupname) (rate(namedprocess_namegroup_cpu_seconds_total{instance=\"x2\"}[$__rate_interval]))",
+          "legendFormat": "{{groupname}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit" } }
+    },
+    {
+      "type": "timeseries",
+      "title": "메모리 (상주)",
+      "gridPos": { "x": 12, "y": 6, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "grafanacloud-prom" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "namedprocess_namegroup_memory_bytes{instance=\"x2\", memtype=\"resident\"}",
+          "legendFormat": "{{groupname}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "bytes" } }
+    },
+    {
+      "type": "logs",
+      "title": "로그",
+      "gridPos": { "x": 0, "y": 14, "w": 24, "h": 14 },
+      "datasource": { "type": "loki", "uid": "grafanacloud-logs" },
+      "targets": [ { "refId": "A", "expr": "{instance=\"x2\", process=~\"$process\"}" } ],
+      "options": { "showLabels": true, "sortOrder": "Descending", "wrapLogMessage": true }
+    }
+  ]
+}
