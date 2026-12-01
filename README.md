@@ -29,11 +29,13 @@ flowchart LR
 
 ## 로컬 실행
 
-[process-compose](https://f1bonacc1.github.io/process-compose/)가 `process-compose.yaml`대로 서버를 빌드하고, hub가 `hub listening`을 찍으면 gw와 node 2개를 띄운다. 비정상으로 끝난 프로세스는 다시 띄운다.
+[process-compose](https://f1bonacc1.github.io/process-compose/)를 사용해 빌드하고 실행한다.
+
+- `process-compose.yaml`에 작성된 절차대로 빌드 후에 hub, gw, node를 실행한다.
+- 비정상으로 종료된 프로세스(종료 코드가 0이 아닌 경우)는 다시 실행한다.
+- 클라이언트는 gw의 `127.0.0.1:9003`에 붙는다.
+- `cargo run --example gw_client`로 간단한 연결 확인
 
 ```sh
-brew install f1bonacc1/tap/process-compose
 process-compose up
 ```
-
-클라이언트는 `127.0.0.1:9003`의 gw에 붙는다(Unity 또는 `cargo run --example gw_client`). TUI에서 Stop으로 멈춘 프로세스는 다시 띄우지 않는다.

@@ -1,4 +1,6 @@
-processes:
+# command는 셸 명령어와 같다.
+# build는 한 번 실행하고 끝나는 작업이다.
+processes: # processes에 작성한 build, hub, gw, node가 TUI에 표시된다.
   build:
     command: cargo build --bin hub --bin gw --bin node
 
@@ -6,24 +8,25 @@ processes:
     command: ./target/debug/hub
     depends_on:
       build:
-        condition: process_completed_successfully
+        condition: process_completed_successfully # build가 종료 코드 0으로 끝나야 한다.
+    # hub 출력에 'hub listening'이 들어간 라인이 포함되면 hub를 ready 상태로 표시
     ready_log_line: "hub listening"
     availability:
-      restart: on_failure
+      restart: on_failure # 종료 코드가 0이 아니면 재실행
 
   gw:
     command: ./target/debug/gw
     depends_on:
       hub:
-        condition: process_log_ready
+        condition: process_log_ready # ready_log_line 출력을 기다린다.
     availability:
       restart: on_failure
 
   node:
     command: ./target/debug/node
-    replicas: 2
+    replicas: 2 # 같은 명령을 두 번 실행한다.
     depends_on:
       hub:
-        condition: process_log_ready
+        condition: process_log_ready # ready_log_line 출력을 기다린다.
     availability:
       restart: on_failure
