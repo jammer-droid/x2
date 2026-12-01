@@ -46,6 +46,7 @@ process-compose up
 - `release` 브랜치에 push하면 GitHub Actions(`.github/workflows/deploy.yml`)가 aarch64로 빌드하고 tailnet을 거쳐 `deploy/ship.sh`로 배포한다. Actions 탭에서 수동 실행(`workflow_dispatch`)도 된다.
 - 로그는 journald에 남는다. 명령은 `deploy/JOURNALD.md`에 있고, 배포하면 x2의 `~/x2`에도 복사된다.
 - Alloy(`deploy/alloy/config.alloy`)가 journald의 `x2` 유닛 로그를 Grafana Cloud Loki로 보낸다. 라벨은 `instance="x2"`, `process`(hub, gw, node-N).
+- 같은 Alloy가 60초마다 호스트 지표(`node_*`)와 프로세스 그룹 지표(`namedprocess_namegroup_*`, `groupname`은 hub, gw, node)를 Grafana Cloud Prometheus로 보낸다.
 
 ```sh
 gh run download -n bin -D target/linux-aarch64   # CI가 빌드한 바이너리 받기(하루 보관)

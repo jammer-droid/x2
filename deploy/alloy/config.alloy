@@ -1,4 +1,4 @@
-// x2의 Alloy 설정. journald의 x2 유닛 로그를 Grafana Cloud Loki로 보낸다.
+// x2의 Alloy 설정. journald의 x2 유닛 로그는 Grafana Cloud Loki로, 호스트와 hub·gw·node 지표는 Prometheus로 보낸다.
 // 토큰은 alloy.service.d/token.conf의 LoadCredential이 $CREDENTIALS_DIRECTORY에 넣어 준다.
 
 loki.source.journal "x2" {
@@ -32,6 +32,38 @@ loki.write "grafana_cloud" {
 
     basic_auth {
       username      = "1904673"
+      password_file = sys.env("CREDENTIALS_DIRECTORY") + "/grafana-cloud-token"
+    }
+  }
+}
+
+prometheus.exporter.unix "host" {}
+
+// hub·gw·node를 실행 파일 이름으로 묶는다. node 두 개는 한 그룹이다.
+// x2 프로세스는 다른 사용자라 smaps·io는 읽을 수 없다. CPU·메모리는 stat에서 읽는다.
+prometheus.exporter.process "x2" {
+  gather_smaps  = false
+  track_threads = false
+
+  matcher {
+    comm = ["hub", "gw", "node"]
+    name = "{{.Comm}}"
+  }
+}
+
+// Free 한도는 시계열마다 분당 값 1개 기준이라 60초마다 모은다.
+prometheus.scrape "x2" {
+  targets         = array.concat(prometheus.exporter.unix.host.targets, prometheus.exporter.process.x2.targets)
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = "https://prometheus-prod-49-prod-ap-northeast-0.grafana.net/api/prom/push"
+
+    basic_auth {
+      username      = "3818013"
       password_file = sys.env("CREDENTIALS_DIRECTORY") + "/grafana-cloud-token"
     }
   }
