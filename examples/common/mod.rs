@@ -1,6 +1,7 @@
-//! 손실 프록시를 사이에 둔 udp::serve와 udp::connect. UDP 확인 예제들이 같이 쓴다.
+//! UDP 확인 예제들이 같이 쓰는 연결. 손실 프록시를 사이에 둔 udp::serve와 udp::connect, 또는 원격 echo에 connect.
 //!
 //! 클라이언트는 서버 대신 중계 프록시에 connect한다. 프록시는 방향마다 LOSS 설정으로 datagram을 버리고, 복제하고, 늦춘다.
+//! X2_ECHO=ip:port를 주면 로컬 서버 대신 그 주소의 echo(examples/echo.rs)에 connect한다. 프록시는 X2_PROXY를 줄 때만 앞에 둔다.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -29,15 +30,22 @@ const LOSS: LossyConfig = LossyConfig {
 
 /// 한 프로세스에서 udp::serve, 프록시, udp::connect를 띄운다.
 /// 클라이언트의 PeerSender와 서버의 events를 돌려준다.
+/// X2_ECHO가 있으면 클라이언트의 PeerSender와, echo가 되돌린 것을 받는 클라이언트의 events를 돌려준다.
 pub async fn start() -> Result<(PeerSender, mpsc::UnboundedReceiver<Event>)> {
+    if let Ok(echo) = std::env::var("X2_ECHO") {
+        let echo: SocketAddr = echo.parse().expect("X2_ECHO must be ip:port");
+        // 원격으로 내보내야 하므로 loopback이 아닌 주소에 bind한다.
+        let server = if std::env::var_os("X2_PROXY").is_some() {
+            spawn_proxy("0.0.0.0:0", echo).await?
+        } else {
+            echo
+        };
+        return connect("0.0.0.0:0", server).await;
+    }
+
     let server_sock = UdpSocket::bind("127.0.0.1:0").await?;
     let server_addr = server_sock.local_addr()?;
-    let proxy_sock = UdpSocket::bind("127.0.0.1:0").await?;
-    let proxy_addr = proxy_sock.local_addr()?;
-    let client_sock = UdpSocket::bind("127.0.0.1:0").await?;
     let (server_events_tx, server_events) = mpsc::unbounded_channel();
-    let (client_events_tx, mut client_events) = mpsc::unbounded_channel();
-
     tokio::spawn(udp::serve(
         server_sock,
         server_events_tx,
@@ -45,21 +53,37 @@ pub async fn start() -> Result<(PeerSender, mpsc::UnboundedReceiver<Event>)> {
         IDLE,
         TICK,
     ));
-    tokio::spawn(proxy(proxy_sock, server_addr)); // 프록시한테는 서버 주소를 알려줌
+    let proxy_addr = spawn_proxy("127.0.0.1:0", server_addr).await?;
+    let (tx, _) = connect("127.0.0.1:0", proxy_addr).await?;
+    Ok((tx, server_events))
+}
+
+/// bind에 프록시를 띄우고, 같은 프로세스의 클라이언트가 connect할 loopback 주소를 돌려준다.
+async fn spawn_proxy(bind: &str, server: SocketAddr) -> Result<SocketAddr> {
+    let socket = UdpSocket::bind(bind).await?;
+    let addr = SocketAddr::from(([127, 0, 0, 1], socket.local_addr()?.port()));
+    tokio::spawn(proxy(socket, server));
+    Ok(addr)
+}
+
+/// bind에서 server에 udp::connect하고, 연결되면 클라이언트의 PeerSender와 events를 돌려준다.
+async fn connect(bind: &str, server: SocketAddr) -> Result<(PeerSender, mpsc::UnboundedReceiver<Event>)> {
+    let socket = UdpSocket::bind(bind).await?;
+    let (events_tx, mut events) = mpsc::unbounded_channel();
     tokio::spawn(udp::connect(
-        client_sock,
-        proxy_addr, // 클라이언트는 프록시 주소에 connect
-        client_events_tx,
+        socket,
+        server,
+        events_tx,
         std::future::pending::<()>(),
         IDLE,
         TICK,
     ));
 
     // connect가 accept를 받지 못하고 끝나면 events가 닫힌다.
-    let Some(Event::Connected { tx, .. }) = client_events.recv().await else {
+    let Some(Event::Connected { tx, .. }) = events.recv().await else {
         return Err(Error::Timeout);
     };
-    Ok((tx, server_events))
+    Ok((tx, events))
 }
 
 /// 소켓 하나로 클라이언트와 서버 사이를 중계한다. 보낸 주소가 서버면 클라이언트로, 아니면 서버로 넘긴다.

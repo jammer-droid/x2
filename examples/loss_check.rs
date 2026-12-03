@@ -1,6 +1,6 @@
 //! UDP 신뢰 계층 전달 검증.
 //!
-//! 손실 프록시를 사이에 둔 연결은 common::start가 띄운다.
+//! 손실 프록시를 사이에 둔 연결은 common::start가 띄운다. 보내는 수는 환경변수 TOTAL로 바꾼다(기본 1000).
 //! 정상: Ordered와 Unordered는 1000/1000(아니면 exit 1). Unreliable은 중복 제외 700/1000 안팎이고,
 //! 걸린 시간은 5초 남짓이다.
 
@@ -14,7 +14,8 @@ use x2::net::{Channel, Event};
 
 const TOTAL: u32 = 1000;
 const SEND_EVERY: Duration = Duration::from_millis(5);
-const DEADLINE: Duration = Duration::from_secs(60);
+/// 다 보낸 뒤 신뢰 메시지가 마저 오기를 기다리는 시간.
+const DEADLINE_AFTER_SEND: Duration = Duration::from_secs(10);
 
 const CHANNELS: [Channel; 3] = [Channel::Ordered, Channel::Unordered, Channel::Unreliable];
 
@@ -25,10 +26,11 @@ const CHANNELS: [Channel; 3] = [Channel::Ordered, Channel::Unordered, Channel::U
 #[tokio::main]
 async fn main() -> Result<()> {
     x2::log::init();
+    let total: u32 = std::env::var("TOTAL").map_or(TOTAL, |v| v.parse().expect("TOTAL must be u32"));
     let (tx, mut server_events) = common::start().await?;
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(SEND_EVERY);
-        for i in 0..TOTAL {
+        for i in 0..total {
             interval.tick().await;
             for (tag, channel) in CHANNELS.into_iter().enumerate() {
                 let mut payload = BytesMut::with_capacity(5);
@@ -40,11 +42,12 @@ async fn main() -> Result<()> {
     });
 
     let mut received: [Vec<u32>; 3] = Default::default();
-    let deadline = tokio::time::sleep(DEADLINE);
+    let deadline_after = SEND_EVERY * total + DEADLINE_AFTER_SEND;
+    let deadline = tokio::time::sleep(deadline_after);
     tokio::pin!(deadline);
     let started = tokio::time::Instant::now();
 
-    while received[0].len() < TOTAL as usize || received[1].len() < TOTAL as usize {
+    while received[0].len() < total as usize || received[1].len() < total as usize {
         tokio::select! {
             event = server_events.recv() => match event {
                 Some(Event::Message { payload, .. }) => record(&mut received, payload),
@@ -55,7 +58,7 @@ async fn main() -> Result<()> {
                 }
             },
             _ = &mut deadline => {
-                println!("deadline {DEADLINE:?} passed");
+                println!("deadline {deadline_after:?} passed");
                 break;
             }
         }
@@ -70,7 +73,7 @@ async fn main() -> Result<()> {
         record(&mut received, payload);
     }
 
-    let expected: Vec<u32> = (0..TOTAL).collect();
+    let expected: Vec<u32> = (0..total).collect();
     let ordered_ok = received[0] == expected;
     let mut unordered = received[1].clone();
     unordered.sort_unstable();
@@ -78,18 +81,18 @@ async fn main() -> Result<()> {
 
     println!("elapsed {elapsed:?}");
     println!(
-        "Ordered    received {:>5}/{TOTAL} in order: {ordered_ok}",
+        "Ordered    received {:>5}/{total} in order: {ordered_ok}",
         received[0].len()
     );
     println!(
-        "Unordered  received {:>5}/{TOTAL} each once: {unordered_ok}",
+        "Unordered  received {:>5}/{total} each once: {unordered_ok}",
         received[1].len()
     );
     let mut unreliable = received[2].clone();
     unreliable.sort_unstable();
     unreliable.dedup();
     println!(
-        "Unreliable received {:>5}/{TOTAL} unique, {} total",
+        "Unreliable received {:>5}/{total} unique, {} total",
         unreliable.len(),
         received[2].len()
     );
