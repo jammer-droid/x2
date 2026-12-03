@@ -2,6 +2,38 @@
 
 ## Language
 
+**월드 계층**:
+구역, 권한, tick 번호, 전달을 맡는 계층. entity에 대해 id, tick 번호, 위치만 알고 나머지 상태는 풀지 않는다.
+_Avoid_: 인프라, 엔진, 프레임워크
+
+**게임 계층**:
+월드 계층 위에서 entity가 무엇이고 한 sim tick에 무엇을 하는지 정하는 계층.
+_Avoid_: 게임 로직(계층을 가리킬 때), 콘텐츠
+
+**구역**:
+월드를 나눈 한 조각. node 하나가 맡고, entity의 위치가 어느 구역에 있는지로 권한 node가 정해진다.
+_Avoid_: 영역, zone, 셀, 파티션
+
+**구역 번호**:
+구역을 가리키는 0부터의 번호. node는 맡을 구역을 이 번호로 밝힌다.
+_Avoid_: node 번호
+
+**구역 배치**:
+hub가 맡는 구역들과 각 구역의 범위. hub가 하나일 때는 빈틈과 겹침 없이 월드 전체를 덮는다.
+_Avoid_: 구역 설정, 맵, 레이아웃
+
+**소유 node**:
+어느 tick 번호부터 구역을 맡는 node. 구역마다 한 시점에 하나다.
+_Avoid_: 담당 node, 구역 주인
+
+**권한 node**:
+entity를 움직이고 그 상태를 보낼 수 있는 유일한 node. 그 tick에 entity 위치를 담은 구역의 소유 node다.
+_Avoid_: owner, 주인, master
+
+**이양**:
+구역의 소유 node를 정해 둔 tick 번호에서 다른 node로 바꾸는 일. 그 구역의 entity는 멈추지 않는다.
+_Avoid_: 마이그레이션, failover, 인계
+
 **entity table**:
 hub가 보관하는 entity 상태의 모음. entity마다 최신 상태와 권한을 가진 node를 담는다.
 _Avoid_: 표, 상태 표, entity 목록, world state
