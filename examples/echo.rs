@@ -1,7 +1,8 @@
 //! 받은 메시지를 같은 채널로 되돌리는 UDP echo 서버. check 예제를 X2_ECHO로 여기에 붙인다.
 //!
 //! 사용: `cargo run --example echo -- 0.0.0.0:9003`
-//! 연결이 끝나면 받은 Unreliable 수를 찍는다. 클라이언트가 돌려받은 수와 견주면 올라가는 방향과 내려오는 방향의 유실이 나뉜다.
+//! 연결이 끝나면 받은 메시지 수를 찍는다. check는 한 run에 채널 하나만 보내므로, 클라이언트가 돌려받은 수와 견주면
+//! 올라가는 방향과 내려오는 방향의 유실이 나뉜다.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -10,7 +11,7 @@ use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tracing::info;
 use x2::error::Result;
-use x2::net::{Channel, Event, PeerId, PeerSender, udp};
+use x2::net::{Event, PeerId, PeerSender, udp};
 
 const IDLE: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_millis(20);
@@ -30,7 +31,7 @@ async fn main() -> Result<()> {
         TICK,
     ));
 
-    // peer마다 되돌릴 PeerSender와 받은 Unreliable 수
+    // peer마다 되돌릴 PeerSender와 받은 메시지 수
     let mut peers = HashMap::new();
     while let Some(event) = events.recv().await {
         handle(&mut peers, event)?;
@@ -56,15 +57,13 @@ fn handle(peers: &mut HashMap<PeerId, (PeerSender, u32)>, event: Event) -> Resul
             channel,
             payload,
         } => {
-            let (tx, unreliable) = peers.get_mut(&peer).expect("message before connected");
-            if channel == Channel::Unreliable {
-                *unreliable += 1;
-            }
+            let (tx, received) = peers.get_mut(&peer).expect("message before connected");
+            *received += 1;
             tx.send(channel, payload)?;
         }
         Event::Disconnected { peer, reason } => {
-            let (_, unreliable) = peers.remove(&peer).expect("disconnect before connected");
-            info!(?peer, ?reason, unreliable, "disconnected");
+            let (_, received) = peers.remove(&peer).expect("disconnect before connected");
+            info!(?peer, ?reason, received, "disconnected");
         }
     }
     Ok(())
