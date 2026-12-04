@@ -1,8 +1,8 @@
 [Unit]
-Description=x2 (process-compose: hub, gw, node)
+Description=x2 (process-compose: deploy/hosts/<호스트>/process-compose.yaml)
 
 [Service]
-ExecStart=/opt/x2/bin/process-compose up -t=false -f /opt/x2/process-compose.yaml -f /opt/x2/process-compose.server.yaml
+ExecStart=/opt/x2/bin/process-compose up -t=false -f /opt/x2/process-compose.yaml
 DynamicUser=yes
 # 토큰 원본은 root만 읽는다. systemd가 시작할 때 이 서비스만 읽는 곳(%d)에 복사해 준다.
 LoadCredential=pc-token:/etc/x2/pc-token

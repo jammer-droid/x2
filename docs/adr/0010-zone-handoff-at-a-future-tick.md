@@ -21,4 +21,4 @@ node를 무중단으로 교체하려면 구역 z를 맡은 node A가 돌고 있�
 - 구역 소유와 그 변경 절차는 hub의 `Zones`(`src/bin/hub/zones.rs`)가, node의 단계는 `world.rs`의 `Phase`가 맡는다.
 - 맡은 구역이 모두 넘어간 node는 스스로 종료한다.
 - 판정 기준: 이양 구간에서 hub가 받은 z의 각 entity `Update`의 tick 번호에 2를 넘는 빈칸이 없고, 위치가 step 한 번의 거리 안에서 이어진다.
-- 서버의 node 교체는 hub를 재시작하지 않고 node만 바꾼다. 지금의 `ship.sh`는 `x2.service`를 통째로 재시작해 hub도 끊긴다.
+- 서버의 node 교체는 hub를 재시작하지 않고 node만 바꾼다. x2에서는 `deploy/hosts/x2/process-compose.yaml`의 `node-spare`를 시작한다.

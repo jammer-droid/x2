@@ -1,0 +1,32 @@
+# x2 호스트의 프로세스. ship.sh가 바이너리를 /opt/x2/bin에, 이 파일을 /opt/x2에, 옆의 *.toml을 /opt/x2/config에 설치한다.
+
+processes:
+  hub:
+    command: /opt/x2/bin/hub --config /opt/x2/config/hub.toml
+    ready_log_line: "hub listening"
+    availability:
+      restart: on_failure
+
+  gw:
+    command: /opt/x2/bin/gw --config /opt/x2/config/gw.toml
+    depends_on:
+      hub:
+        condition: process_log_ready
+    availability:
+      restart: on_failure
+
+  node:
+    command: /opt/x2/bin/node --config /opt/x2/config/node-$${PC_REPLICA_NUM}.toml
+    replicas: 2 # hub.toml의 구역 수
+    depends_on:
+      hub:
+        condition: process_log_ready
+    availability:
+      restart: on_failure
+
+  # node 증설. 도는 중에 TUI(deploy/attach.sh)에서 시작하면 구역 0을 이양받고, 구역을 모두 넘긴 node-0은 스스로 끝난다(ADR 0010).
+  node-spare:
+    command: /opt/x2/bin/node --config /opt/x2/config/node-spare.toml
+    disabled: true
+    availability:
+      restart: on_failure

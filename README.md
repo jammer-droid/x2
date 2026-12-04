@@ -42,22 +42,25 @@ git config core.hooksPath .githooks
 - `process-compose.yaml`에 작성된 절차대로 빌드 후에 hub, gw, node를 실행한다.
 - 비정상으로 종료된 프로세스(종료 코드가 0이 아닌 경우)는 다시 실행한다.
 - 클라이언트는 gw의 `127.0.0.1:9003`에 붙는다.
-- 프로세스마다 `--config <path>`로 TOML 설정을 읽는다. 로컬은 `config/`의 `hub.toml`, `gw.toml`, `node-<replica>.toml`을, 서버는 `deploy/config/`의 `hub.toml`, `gw.toml`, `node-<replica>.toml`을 쓴다. replica를 늘리면 파일도 더한다. 파일이 없으면 `127.0.0.1` 기본 주소로 돈다. 키는 각 `src/bin/*.rs`의 `Config`에 있다.
+- 프로세스마다 `--config <path>`로 TOML 설정을 읽는다. 로컬은 `config/`의 `hub.toml`, `gw.toml`, `node-<replica>.toml`을, 서버는 `deploy/hosts/<호스트>/`의 TOML을 쓴다. replica를 늘리면 파일도 더한다. 파일이 없으면 `127.0.0.1` 기본 주소로 돈다. 키는 각 `src/bin/*.rs`의 `Config`에 있다.
 - `cargo run --example gw_client`로 간단한 연결 확인
 
 ```sh
 process-compose up
 ```
 
-## x2 서버
+## 서버
 
-- systemd 유닛 `x2`가 process-compose를 헤드리스로 실행한다. `deploy/process-compose.server.yaml`이 바이너리 경로와 설정 경로(`/opt/x2/config`, 원본은 `deploy/config/`)를 덮어쓴다.
-- `release` 브랜치에 push하면 GitHub Actions(`.github/workflows/deploy.yml`)가 aarch64로 빌드하고 tailnet을 거쳐 `deploy/ship.sh`로 배포한다. Actions 탭에서 수동 실행(`workflow_dispatch`)도 된다.
-- 로그는 journald에 남는다. 명령은 `deploy/JOURNALD.md`에 있고, 배포하면 x2의 `~/x2`에도 복사된다.
+- 호스트 목록은 `deploy/hosts/<Tailscale 이름>/` 디렉터리들이다. 디렉터리마다 그 호스트의 `process-compose.yaml`과 프로세스 설정 TOML을 둔다. x2는 hub·gw·node를, x2-gw(E2.1.Micro)는 gw만 띄운다.
+- 호스트마다 systemd 유닛 `x2`가 process-compose를 헤드리스로 실행한다.
+- `release` 브랜치에 push하면 GitHub Actions(`.github/workflows/deploy.yml`)가 aarch64와 x86_64로 빌드하고 tailnet을 거쳐 `deploy/ship.sh`로 모든 호스트에 배포한다. 버전을 올리면 모든 프로세스를 다시 띄운다(ADR 0011). Actions 탭에서 수동 실행(`workflow_dispatch`)도 된다.
+- node 증설: `deploy/attach.sh`로 x2의 TUI에 붙어 `node-spare`를 시작하면 구역 0을 이양받고 node-0은 스스로 끝난다. hub는 재시작하지 않는다.
+- 로그는 journald에 남는다. 명령은 `deploy/JOURNALD.md`에 있고, 배포하면 각 호스트의 `~/x2`에도 복사된다.
 
 ```sh
-gh run download -n bin -D target/linux-aarch64   # CI가 빌드한 바이너리 받기(하루 보관)
-deploy/ship.sh     # 바이너리·설정 설치, x2.service·alloy.service 재시작
+gh run download -n linux-aarch64 -D target/linux-aarch64   # CI가 빌드한 바이너리 받기(하루 보관)
+gh run download -n linux-x86_64 -D target/linux-x86_64
+deploy/ship.sh     # 호스트마다 바이너리·설정 설치, x2.service·alloy.service 재시작
 deploy/attach.sh   # ssh 터널로 x2의 TUI에 붙기
 deploy/grafana/push.sh   # 대시보드(deploy/grafana/*.json)를 x2.grafana.net에 올리기
 ```

@@ -1,4 +1,4 @@
-# release 브랜치에 push하면 hub·gw·node를 aarch64로 빌드해 x2에 배포한다.
+# release 브랜치에 push하면 hub·gw·node를 aarch64와 x86_64로 빌드해 deploy/hosts의 호스트들에 배포한다.
 name: deploy
 
 on:
@@ -10,14 +10,19 @@ concurrency: deploy
 
 jobs:
   build:
-    runs-on: ubuntu-24.04-arm
+    strategy:
+      matrix:
+        include: # arch는 호스트의 uname -m. ship.sh가 target/linux-<arch>에서 고른다.
+          - { runner: ubuntu-24.04-arm, arch: aarch64 }
+          - { runner: ubuntu-24.04, arch: x86_64 }
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --bin hub --bin gw --bin node
       - uses: actions/upload-artifact@v7
         with:
-          name: bin
+          name: linux-${{ matrix.arch }}
           path: |
             target/release/hub
             target/release/gw
@@ -31,25 +36,26 @@ jobs:
       contents: read
       id-token: write # Tailscale workload identity federation
     env:
-      HOST: x2.tail16e0fc.ts.net
+      DOMAIN: .tail16e0fc.ts.net
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: bin
-          path: target/linux-aarch64
+          pattern: linux-*
+          path: target # 아티팩트마다 target/<이름>
+      - run: echo "HOSTS=$(ls deploy/hosts | sed "s/\$/$DOMAIN/" | paste -sd, -)" >>"$GITHUB_ENV"
       - uses: tailscale/github-action@v4
         with:
           oauth-client-id: ${{ vars.TS_CLIENT_ID }}
           audience: ${{ vars.TS_AUDIENCE }}
           tags: tag:ci
-          ping: ${{ env.HOST }}
+          ping: ${{ env.HOSTS }}
       - env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
           install -d -m 700 ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" >~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan -t ed25519 "$HOST" >~/.ssh/known_hosts
-          printf 'Host %s\n  User ubuntu\n' "$HOST" >~/.ssh/config
+          ssh-keyscan -t ed25519 ${HOSTS//,/ } >~/.ssh/known_hosts
+          printf 'Host *\n  User ubuntu\n' >~/.ssh/config
       - run: deploy/ship.sh

@@ -1,0 +1,7 @@
+# x2-gw 호스트의 프로세스. gw만 띄우고 x2의 hub에 VCN으로 붙는다. 설치 위치는 deploy/hosts/x2/process-compose.yaml과 같다.
+
+processes:
+  gw:
+    command: /opt/x2/bin/gw --config /opt/x2/config/gw.toml
+    availability:
+      restart: on_failure

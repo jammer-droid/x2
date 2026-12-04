@@ -1,3 +1,3 @@
-# x2 서버(ship.sh가 /opt/x2/config에 설치) gw 설정. 키는 src/bin/gw.rs의 Config
+# x2 호스트 gw 설정. 키는 src/bin/gw.rs의 Config
 hubs = ["127.0.0.1:9002"]     # 붙을 hub 주소들
 client_addr = "0.0.0.0:9003" # 클라이언트가 붙는 bind 주소
