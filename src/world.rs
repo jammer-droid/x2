@@ -71,11 +71,7 @@ fn send_sync(hub: PeerSender, start: Instant) {
                     node_time: micros(start),
                 })),
             };
-            if hub
-                .send(Channel::Unreliable, Bytes::from(packet.encode_to_vec()))
-                .and_then(|()| hub.flush())
-                .is_err()
-            {
+            if hub.send_now(Channel::Unreliable, Bytes::from(packet.encode_to_vec())).is_err() {
                 return;
             }
             sleep(SYNC_GAP).await;

@@ -27,7 +27,8 @@ const CHUNK: usize = 64 * 1024;
 
 /// 앱이 PeerSender로 net에 넘기는 것. 메시지와 flush가 한 채널로 와서 순서가 지켜진다.
 pub(crate) enum Out {
-    Send(Channel, Bytes),
+    /// flush가 true면 메시지를 넣고 그 자리에서 flush한다(send_now).
+    Send { channel: Channel, payload: Bytes, flush: bool },
     Flush,
 }
 
@@ -191,12 +192,18 @@ pub async fn serve<F: Future>(
                 let Some(peer) = table.peers.get_mut(&addr).filter(|peer| peer.token == token) else {
                     continue;
                 };
-                match out {
-                    Out::Send(channel, payload) => peer.send(channel, payload),
-                    Out::Flush => match peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets) {
+                let flush = match out {
+                    Out::Send { channel, payload, flush } => {
+                        peer.send(channel, payload);
+                        flush
+                    }
+                    Out::Flush => true,
+                };
+                if flush {
+                    match peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets) {
                         Ok(()) => send_packets(&socket, addr, packets.drain(..)).await,
                         Err(reason) => failed.push((addr, reason)),
-                    },
+                    }
                 }
             }
             _ = interval.tick() => {
@@ -381,13 +388,21 @@ pub async fn connect<F: Future>(
                     }
                 }
             }
-            Some((_, _, out)) = out_rx.recv() => match out {
-                Out::Send(channel, payload) => peer.send(channel, payload),
-                Out::Flush => match peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets) {
-                    Ok(()) => send_packets(&socket, server, packets.drain(..)).await,
-                    Err(reason) => break reason,
-                },
-            },
+            Some((_, _, out)) = out_rx.recv() => {
+                let flush = match out {
+                    Out::Send { channel, payload, flush } => {
+                        peer.send(channel, payload);
+                        flush
+                    }
+                    Out::Flush => true,
+                };
+                if flush {
+                    match peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets) {
+                        Ok(()) => send_packets(&socket, server, packets.drain(..)).await,
+                        Err(reason) => break reason,
+                    }
+                }
+            }
             _ = interval.tick() => {
                 let now = Instant::now();
                 if peer.is_expired(now, timeout) {
@@ -651,6 +666,28 @@ mod tests {
             .expect("flush did not send before the next tick");
         let payloads: Vec<_> = msgs.iter().map(|m| &m.payload[..]).collect();
         assert_eq!(payloads, [b"a", b"b"]);
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn serve_send_now_sends_before_tick() {
+        // tick이 테스트보다 길어서, 첫 tick의 heartbeat 뒤로는 send_now만 보낼 수 있다.
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
+            spawn_serve(Duration::from_secs(10), Duration::from_secs(10)).await;
+
+        let client = client_socket(server_addr).await;
+        handshake(&client, 7).await;
+        let tx = expect_connected(&mut events_rx).await;
+
+        tx.send_now(Channel::Unreliable, Bytes::from_static(b"a")).unwrap();
+
+        let (_, msgs) = recv_msgs(&client, Duration::from_millis(200))
+            .await
+            .expect("send_now did not send before the next tick");
+        let payloads: Vec<_> = msgs.iter().map(|m| &m.payload[..]).collect();
+        assert_eq!(payloads, [b"a"]);
 
         let _ = shutdown_tx.send(());
         handle.await.unwrap().unwrap();

@@ -96,6 +96,15 @@ impl PeerSender {
 
     /// 크기 상한은 채널이 정한다. TCP는 channel을 무시하지만 같은 상한으로 검사한다 (ADR 0002).
     pub fn send(&self, channel: Channel, payload: Bytes) -> Result<()> {
+        self.push(channel, payload, false)
+    }
+
+    /// send와 flush를 net에 한 번에 넘긴다. 여러 메시지를 한 패킷에 묶으려면 send 뒤에 flush를 부른다.
+    pub fn send_now(&self, channel: Channel, payload: Bytes) -> Result<()> {
+        self.push(channel, payload, true)
+    }
+
+    fn push(&self, channel: Channel, payload: Bytes, flush: bool) -> Result<()> {
         let max = match channel {
             Channel::Ordered | Channel::Unordered | Channel::Unreliable => MAX_MESSAGE_LEN,
             Channel::Large => MAX_LARGE_LEN,
@@ -106,7 +115,7 @@ impl PeerSender {
         }
         let sent = match &self.0 {
             Route::Tcp(tx) => tx.send(payload).is_ok(),
-            Route::Udp { addr, token, tx } => tx.send((*addr, *token, udp::Out::Send(channel, payload))).is_ok(),
+            Route::Udp { addr, token, tx } => tx.send((*addr, *token, udp::Out::Send { channel, payload, flush })).is_ok(),
         };
         if sent { Ok(()) } else { Err(Error::Closed) }
     }

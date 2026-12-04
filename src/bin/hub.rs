@@ -44,12 +44,6 @@ struct Entity {
     node: u32,
 }
 
-/// packet을 보내고 바로 flush해, net tick을 기다리지 않게 한다.
-fn send_now(tx: &PeerSender, channel: Channel, packet: Packet) -> Result<()> {
-    tx.send(channel, Bytes::from(packet.encode_to_vec()))?;
-    tx.flush()
-}
-
 /// entity table을 소유하고 node 쪽과 gw 쪽 events를 하나씩 처리한다. 두 serve가 끝나 sender가 모두 drop되면 멈춘다.
 async fn run(
     mut node_events: mpsc::UnboundedReceiver<Event>,
@@ -67,7 +61,7 @@ async fn run(
                     let node = next_node;
                     next_node += 1;
                     info!(?peer, node, "node connected");
-                    if let Err(e) = send_now(&tx, Channel::Unordered, Packet { body: Some(Body::Welcome(Welcome { node })) }) {
+                    if let Err(e) = tx.send_now(Channel::Unordered, Bytes::from(Packet { body: Some(Body::Welcome(Welcome { node })) }.encode_to_vec())) {
                         warn!(?peer, error = %e, "send to node failed");
                     }
                     nodes.insert(peer, (node, tx));
@@ -79,7 +73,7 @@ async fn run(
                     }) => {
                         // 받는 즉시 시각을 적고 보내, 답이 net tick을 기다리지 않게 한다.
                         let reply = TimeSyncReply { node_time: sync.node_time, hub_time: start.elapsed().as_micros() as u64 };
-                        if let Err(e) = send_now(&nodes[&peer].1, Channel::Unreliable, Packet { body: Some(Body::TimeSyncReply(reply)) }) {
+                        if let Err(e) = nodes[&peer].1.send_now(Channel::Unreliable, Bytes::from(Packet { body: Some(Body::TimeSyncReply(reply)) }.encode_to_vec())) {
                             warn!(?peer, error = %e, "send to node failed");
                         }
                     }
@@ -99,7 +93,7 @@ async fn run(
                         // 받은 바이트를 다시 인코딩하지 않고 그대로 넘긴다.
                         for (other, (_, tx)) in &nodes {
                             if *other != peer
-                                && let Err(e) = tx.send(Channel::Unreliable, payload.clone()).and_then(|()| tx.flush())
+                                && let Err(e) = tx.send_now(Channel::Unreliable, payload.clone())
                             {
                                 warn!(peer = ?other, error = %e, "send to node failed");
                             }
@@ -108,7 +102,7 @@ async fn run(
                         // gw 메시지 전송(권환 확인 전에)
                         let state = Bytes::from(Packet { body: Some(Body::EntityState(EntityState { update: Some(u.clone()), node: from })) }.encode_to_vec());
                         for (gw, tx) in &gws {
-                            if let Err(e) = tx.send(Channel::Unreliable, state.clone()).and_then(|()| tx.flush()) {
+                            if let Err(e) = tx.send_now(Channel::Unreliable, state.clone()) {
                                 warn!(peer = ?gw, error = %e, "send to gw failed");
                             }
                         }
@@ -119,7 +113,7 @@ async fn run(
                             info!(id = u.id, from, to = zone, tick = u.tick, "authority moved");
                             let authority = Bytes::from(Packet { body: Some(Body::Authority(Authority { id: u.id, node: zone })) }.encode_to_vec());
                             for (other, (_, tx)) in &nodes {
-                                if let Err(e) = tx.send(Channel::Ordered, authority.clone()).and_then(|()| tx.flush()) {
+                                if let Err(e) = tx.send_now(Channel::Ordered, authority.clone()) {
                                     warn!(peer = ?other, error = %e, "send to node failed");
                                 }
                             }

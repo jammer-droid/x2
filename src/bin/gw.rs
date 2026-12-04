@@ -41,7 +41,7 @@ async fn run(
                 Event::Message { channel, payload, .. } => {
                     for (peer, tx) in &clients {
                         // Bytes clone은 참조 카운트만 늘린다.
-                        if let Err(e) = tx.send(channel, payload.clone()).and_then(|()| tx.flush()) {
+                        if let Err(e) = tx.send_now(channel, payload.clone()) {
                             warn!(?peer, error = %e, "send to client failed");
                         }
                     }
