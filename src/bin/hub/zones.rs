@@ -92,6 +92,11 @@ impl Zones {
         }
     }
 
+    /// 구역 zone에 가장 최근에 정해진 소유 node. from_tick 전이어도 돌려준다.
+    pub fn owner(&self, zone: usize) -> Option<PeerId> {
+        self.owners[zone].node
+    }
+
     /// node가 구역 zone으로 join했다. Welcome에 실을 범위를 돌려준다. 없는 구역이면 None이다.
     pub fn join(&mut self, node: PeerId, zone: u32) -> Option<[f32; 2]> {
         let range = self.zones.get(zone as usize)?.x;
@@ -182,5 +187,48 @@ impl Zones {
                 *slot = None;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::SocketAddr;
+
+    const TICK: u64 = SIM_TICK.as_micros() as u64;
+
+    fn peer(port: u16) -> PeerId {
+        PeerId::Udp(SocketAddr::from(([127, 0, 0, 1], port)))
+    }
+
+    fn one_zone() -> Zones {
+        Zones::new(vec![Zone {
+            x: [0.0, WORLD_MAX],
+        }])
+        .unwrap()
+    }
+
+    /// node가 구역 0으로 join해 Welcome을 모두 받고, Probe를 받은 node가 모두 now(µs)에 회신한다. 그렇게 정해진 소유 변경을 돌려준다.
+    fn handoff(zones: &mut Zones, node: PeerId, now: u64) -> Handoff {
+        zones.join(node, 0).unwrap();
+        let waiting = zones.large_acked(node).to_vec();
+        waiting
+            .into_iter()
+            .filter_map(|p| zones.probe_returned(p, now, now))
+            .last()
+            .unwrap()
+    }
+
+    #[test]
+    fn owner_is_the_new_node_before_from_tick() {
+        let mut zones = one_zone();
+        let (a, b) = (peer(1), peer(2));
+        let first = handoff(&mut zones, a, 0);
+        let h = handoff(&mut zones, b, first.from_tick * TICK);
+
+        // 이양이 정해졌고 from_tick 전이다. 움직이는 것은 옛 소유 node, spawn을 받는 것은 새 소유 node다.
+        assert_eq!(zones.authority(0, h.from_tick - 1), Some(a));
+        assert_eq!(zones.authority(0, h.from_tick), Some(b));
+        assert_eq!(zones.owner(0), Some(b));
     }
 }

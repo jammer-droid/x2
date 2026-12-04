@@ -56,6 +56,13 @@ struct Entity {
     client: (PeerId, u32),
 }
 
+/// 쥐고 있는 spawn 요청: 요청한 클라이언트(gw, gw가 매긴 클라이언트 번호)와 위치
+struct SpawnRequest {
+    client: (PeerId, u32),
+    x: f32,
+    y: f32,
+}
+
 /// gone이 고른 entity를 table에서 지우고 Despawn을 모든 node와 gw에 보낸다.
 fn despawn(
     entities: &mut HashMap<u32, Entity>,
@@ -83,6 +90,61 @@ fn despawn(
     });
 }
 
+/// 요청에 id를 매겨 entity table에 적고, 요청한 클라이언트에 Spawned를, 구역 zone의 소유 node에 Spawn을 보낸다.
+fn spawn(
+    entities: &mut HashMap<u32, Entity>,
+    next_id: &mut u32,
+    SpawnRequest {
+        client: (gw, client),
+        x,
+        y,
+    }: SpawnRequest,
+    zone: usize,
+    gws: &HashMap<PeerId, PeerSender>,
+    (node, tx): &(u32, PeerSender),
+) {
+    let id = *next_id;
+    *next_id += 1;
+    info!(peer = ?gw, client, id, x, y, zone, node, "spawn");
+    entities.insert(
+        id,
+        Entity {
+            update: Update {
+                id,
+                tick: 0,
+                x,
+                y,
+                state: Bytes::new(),
+            },
+            client: (gw, client),
+        },
+    );
+    let spawned = Packet {
+        body: Some(Body::Spawned(Spawned { id })),
+    }
+    .encode_to_vec();
+    let reply = Packet {
+        body: Some(Body::ToClient(ToClient {
+            client,
+            payload: Bytes::from(spawned),
+        })),
+    };
+    if let Err(e) = gws[&gw].send_now(Channel::Ordered, Bytes::from(reply.encode_to_vec())) {
+        warn!(peer = ?gw, error = %e, "send to gw failed");
+    }
+    if let Err(e) = tx.send_now(
+        Channel::Ordered,
+        Bytes::from(
+            Packet {
+                body: Some(Body::Spawn(Spawn { id, x, y })),
+            }
+            .encode_to_vec(),
+        ),
+    ) {
+        warn!(node, error = %e, "send to node failed");
+    }
+}
+
 /// entity table을 소유하고 node 쪽과 gw 쪽 events를 하나씩 처리한다. 구역 소유와 그 변경 절차는 zones가 맡는다.
 /// 두 serve가 끝나 sender가 모두 drop되면 멈춘다.
 async fn run(
@@ -95,6 +157,7 @@ async fn run(
     let now_tick = || micros() / SIM_TICK.as_micros() as u64;
     let mut entities: HashMap<u32, Entity> = HashMap::new(); // entity table, entity id → Entity
     let mut next_id = 0; // 다음 spawn에 매길 entity id
+    let mut held: Vec<SpawnRequest> = Vec::new(); // 소유 node가 없는 구역으로 온 spawn 요청. 온 순서대로다.
     let mut nodes: HashMap<PeerId, (u32, PeerSender)> = HashMap::new(); // peer → (node id, sender)
     let mut next_node = 0; // 다음 접속에 매길 node id
     let mut gws: HashMap<PeerId, PeerSender> = HashMap::new(); // peer → sender
@@ -160,6 +223,10 @@ async fn run(
                                 warn!(peer = ?other, error = %e, "send to node failed");
                             }
                         }
+                        // 이 구역으로 온 spawn을 쥐고 있었으면 새 소유 node에 넘긴다. ZoneOwner와 같은 Ordered라 그 뒤에 닿고, node는 from_tick부터 움직인다.
+                        for request in held.extract_if(.., |r| zones.zone_of(r.x) == h.zone as usize) {
+                            spawn(&mut entities, &mut next_id, request, h.zone as usize, &gws, &nodes[&h.to]);
+                        }
                     }
                     Ok(Packet {
                         body: Some(Body::Update(u)),
@@ -222,21 +289,15 @@ async fn run(
                             body: Some(Body::Spawn(Spawn { x, y, .. })),
                         }) => {
                             let zone = zones.zone_of(x);
-                            let Some((node, tx)) = zones.authority(zone, now_tick()).and_then(|owner| nodes.get(&owner)) else {
-                                warn!(?peer, client, x, y, zone, "spawn dropped: no node owns the zone");
-                                continue;
-                            };
-                            let id = next_id;
-                            next_id += 1;
-                            info!(?peer, client, id, x, y, zone, node, "spawn");
-                            entities.insert(id, Entity { update: Update { id, tick: 0, x, y, state: Bytes::new() }, client: (peer, client) });
-                            let spawned = Packet { body: Some(Body::Spawned(Spawned { id })) }.encode_to_vec();
-                            let reply = Packet { body: Some(Body::ToClient(ToClient { client, payload: Bytes::from(spawned) })) };
-                            if let Err(e) = gws[&peer].send_now(Channel::Ordered, Bytes::from(reply.encode_to_vec())) {
-                                warn!(?peer, error = %e, "send to gw failed");
-                            }
-                            if let Err(e) = tx.send_now(Channel::Ordered, Bytes::from(Packet { body: Some(Body::Spawn(Spawn { id, x, y })) }.encode_to_vec())) {
-                                warn!(node, error = %e, "send to node failed");
+                            let request = SpawnRequest { client: (peer, client), x, y };
+                            // 그 tick의 권한 node가 아니라 가장 최근에 정해진 소유 node에 넘긴다. 이양이 정해진 구역의 옛 소유 node는 마지막 tick 뒤에 받은 spawn을 움직이지 않고 끝난다.
+                            // 소유 node가 없으면 쥐고 있는다. hub는 게임 상태를 만들 수 없어 id도 넘길 때 매긴다(docs/adr/0012).
+                            match zones.owner(zone) {
+                                Some(owner) => spawn(&mut entities, &mut next_id, request, zone, &gws, &nodes[&owner]),
+                                None => {
+                                    info!(?peer, client, x, y, zone, "spawn held: no node owns the zone");
+                                    held.push(request);
+                                }
                             }
                         }
                         Ok(packet) => warn!(?peer, client, ?packet, "unexpected packet from client"),
@@ -247,6 +308,7 @@ async fn run(
                     }) => {
                         info!(?peer, client, "client left");
                         despawn(&mut entities, |e| e.client == (peer, client), &nodes, &gws);
+                        held.retain(|r| r.client != (peer, client));
                     }
                     Ok(packet) => warn!(?peer, ?packet, "unexpected packet"),
                     Err(e) => warn!(?peer, error = %e, "bad packet"),
@@ -255,6 +317,7 @@ async fn run(
                     gws.remove(&peer);
                     info!(?peer, ?reason, total = gws.len(), "gw disconnected");
                     despawn(&mut entities, |e| e.client.0 == peer, &nodes, &gws);
+                    held.retain(|r| r.client.0 != peer);
                 }
             },
             else => break,
