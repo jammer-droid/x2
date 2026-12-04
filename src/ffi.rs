@@ -18,6 +18,22 @@ use crate::net::{Channel, Event, PeerSender, udp};
 const GW_TIMEOUT: Duration = Duration::from_secs(10);
 const GW_NET_TICK: Duration = Duration::from_millis(50);
 
+// FFI 함수가 돌려주는 상태. 음수는 어느 함수에서나 같은 뜻이다. Unity의 X2Client.cs가 같은 이름과 값으로 옮겨 쓴다.
+/// x2_send: 보냄
+pub const X2_OK: i32 = 0;
+/// x2_poll: 받은 것 없음. 양수는 받은 메시지의 길이다.
+pub const X2_EMPTY: i32 = 0;
+/// 연결이 끊겼다. x2_poll은 이후 계속 이 값을 돌려준다.
+pub const X2_DISCONNECTED: i32 = -1;
+/// x2_poll: cap이 메시지보다 작다. 그 메시지는 버린다.
+pub const X2_BUF_TOO_SMALL: i32 = -2;
+/// x2_send: 아직 연결 안 됨. x2_poll이 Connected를 꺼내기 전이다.
+pub const X2_NOT_CONNECTED: i32 = -3;
+/// x2_send: 메시지가 채널의 크기 상한을 넘는다.
+pub const X2_TOO_LARGE: i32 = -4;
+/// x2_send: 없는 channel 번호
+pub const X2_BAD_CHANNEL: i32 = -5;
+
 pub struct Client {
     runtime: Runtime,
     events: mpsc::UnboundedReceiver<Event>,
@@ -59,7 +75,7 @@ pub unsafe extern "C" fn x2_connect(addr: *const c_char) -> *mut Client {
 }
 
 /// 받은 메시지 하나를 buf에 복사하고 길이를 돌려준다. 기다리지 않는다.
-/// 0: 받은 것 없음, -1: 끊김(이후 계속 -1), -2: cap이 메시지보다 작음(그 메시지는 버린다).
+/// 받은 것이 없으면 `X2_EMPTY`, 끊겼으면 `X2_DISCONNECTED`, cap이 모자라면 `X2_BUF_TOO_SMALL`.
 ///
 /// # Safety
 /// `c`는 `x2_connect`가 돌려준 값이고 아직 닫지 않았어야 한다. `buf`는 `cap` 바이트를 쓸 수 있어야 한다.
@@ -70,20 +86,20 @@ pub unsafe extern "C" fn x2_poll(c: *mut Client, buf: *mut u8, cap: usize) -> i3
         match c.events.try_recv() {
             Ok(Event::Message { payload, .. }) => {
                 if payload.len() > cap {
-                    return -2;
+                    return X2_BUF_TOO_SMALL;
                 }
                 unsafe { std::ptr::copy_nonoverlapping(payload.as_ptr(), buf, payload.len()) };
                 return payload.len() as i32;
             }
             Ok(Event::Connected { tx, .. }) => c.tx = Some(tx),
-            Ok(Event::Disconnected { .. }) | Err(TryRecvError::Disconnected) => return -1,
-            Err(TryRecvError::Empty) => return 0,
+            Ok(Event::Disconnected { .. }) | Err(TryRecvError::Disconnected) => return X2_DISCONNECTED,
+            Err(TryRecvError::Empty) => return X2_EMPTY,
         }
     }
 }
 
 /// buf의 len 바이트를 메시지 하나로 보낸다. channel은 `Channel` 선언 순서(0 Ordered, 1 Unordered, 2 Unreliable, 3 Large, 4 Fragment)다.
-/// 0: 보냄, -1: 끊김, -2: 없는 channel, -3: 아직 연결 안 됨(`x2_poll`이 Connected를 꺼내기 전), -4: 채널의 크기 상한 초과.
+/// `X2_OK`, `X2_DISCONNECTED`, `X2_BAD_CHANNEL`, `X2_NOT_CONNECTED`, `X2_TOO_LARGE` 가운데 하나를 돌려준다.
 ///
 /// # Safety
 /// `c`는 `x2_connect`가 돌려준 값이고 아직 닫지 않았어야 한다. `buf`는 `len` 바이트를 읽을 수 있어야 한다.
@@ -96,16 +112,16 @@ pub unsafe extern "C" fn x2_send(c: *mut Client, channel: u32, buf: *const u8, l
         2 => Channel::Unreliable,
         3 => Channel::Large,
         4 => Channel::Fragment,
-        _ => return -2,
+        _ => return X2_BAD_CHANNEL,
     };
     let Some(tx) = &c.tx else {
-        return -3;
+        return X2_NOT_CONNECTED;
     };
     let payload = Bytes::copy_from_slice(unsafe { std::slice::from_raw_parts(buf, len) });
     match tx.send_now(channel, payload) {
-        Ok(()) => 0,
-        Err(Error::TooLarge) => -4,
-        Err(_) => -1,
+        Ok(()) => X2_OK,
+        Err(Error::TooLarge) => X2_TOO_LARGE,
+        Err(_) => X2_DISCONNECTED,
     }
 }
 

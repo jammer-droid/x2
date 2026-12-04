@@ -18,6 +18,15 @@ public class X2Client : MonoBehaviour
     [DllImport("x2")] static extern int x2_send(IntPtr c, uint channel, byte[] buf, UIntPtr len);
     [DllImport("x2")] static extern void x2_close(IntPtr c);
 
+    // src/ffi.rs의 반환 상태. 이름과 값을 그대로 옮긴다.
+    const int X2_OK = 0;
+    const int X2_EMPTY = 0;
+    const int X2_DISCONNECTED = -1;
+    const int X2_BUF_TOO_SMALL = -2;
+    const int X2_NOT_CONNECTED = -3;
+    const int X2_TOO_LARGE = -4;
+    const int X2_BAD_CHANNEL = -5;
+
     // net의 Channel 선언 순서
     const uint Ordered = 0;
     const float MineScale = 2f;
@@ -42,7 +51,7 @@ public class X2Client : MonoBehaviour
         if (client == IntPtr.Zero)
             return;
         int n;
-        while ((n = x2_poll(client, buf, (UIntPtr)buf.Length)) > 0)
+        while ((n = x2_poll(client, buf, (UIntPtr)buf.Length)) > X2_EMPTY)
         {
             var packet = Packet.Parser.ParseFrom(buf, 0, n);
             switch (packet.BodyCase)
@@ -61,18 +70,18 @@ public class X2Client : MonoBehaviour
                     break;
             }
         }
-        if (n < 0)
+        if (n == X2_DISCONNECTED)
         {
             Debug.LogWarning($"x2_poll: {n}, disconnected from {gwAddress}");
             x2_close(client);
             client = IntPtr.Zero;
             return;
         }
-        // 연결되기 전(x2_poll이 Connected를 꺼내기 전)에는 -3이 오므로 보낼 때까지 frame마다 다시 시도한다.
+        // 연결되기 전(x2_poll이 Connected를 꺼내기 전)에는 X2_NOT_CONNECTED가 오므로 보낼 때까지 frame마다 다시 시도한다.
         if (!spawnSent)
         {
             var spawn = new Packet { Spawn = new Spawn { X = spawnPosition.x, Y = spawnPosition.y } }.ToByteArray();
-            spawnSent = x2_send(client, Ordered, spawn, (UIntPtr)spawn.Length) == 0;
+            spawnSent = x2_send(client, Ordered, spawn, (UIntPtr)spawn.Length) == X2_OK;
         }
     }
 
