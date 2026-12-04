@@ -1,12 +1,16 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use bytes::Bytes;
+use prost::Message;
 use serde::Deserialize;
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 use x2::error::Result;
-use x2::net::{Event, PeerId, PeerSender, udp};
+use x2::net::{Channel, Event, PeerId, PeerSender, udp};
+use x2::proto::packet::Body;
+use x2::proto::{ClientLeft, FromClient, Packet, ToClient};
 
 const HUB_TIMEOUT: Duration = Duration::from_secs(10);
 const HUB_NET_TICK: Duration = Duration::from_millis(50);
@@ -27,36 +31,75 @@ impl Default for Config {
     }
 }
 
-/// hub에서 온 payload를 풀지 않고, 받은 채널 그대로 붙어 있는 모든 클라이언트에게 넘긴다.
+/// packet을 한 번 인코딩해 모든 hub에 보낸다. hub가 하나인 지금은 고를 hub가 없다. 샤딩할 때 고른다(0008).
+fn to_hubs(hubs: &HashMap<PeerId, PeerSender>, channel: Channel, packet: Packet) {
+    let payload = Bytes::from(packet.encode_to_vec());
+    for (peer, tx) in hubs {
+        if let Err(e) = tx.send_now(channel, payload.clone()) {
+            warn!(?peer, error = %e, "send to hub failed");
+        }
+    }
+}
+
+/// hub에서 온 Packet은 엔벨로프를 보려고 풀되 다시 인코딩하지 않는다. `ToClient`면 payload를 그 클라이언트에, 나머지는 받은 bytes 그대로 붙어 있는 모든 클라이언트에 받은 채널로 넘긴다.
+/// 클라이언트 메시지는 `FromClient`로 감싸 hub에 넘기고, 끊기면 `ClientLeft`를 보낸다.
 /// connect와 serve가 끝나 sender가 모두 drop되면 멈춘다.
 async fn run(
     mut hub_events: mpsc::UnboundedReceiver<Event>,
     mut client_events: mpsc::UnboundedReceiver<Event>,
 ) {
-    let mut clients: HashMap<PeerId, PeerSender> = HashMap::new();
+    let mut hubs: HashMap<PeerId, PeerSender> = HashMap::new();
+    let mut clients: HashMap<u32, PeerSender> = HashMap::new(); // 클라이언트 번호 → sender
+    let mut client_of: HashMap<PeerId, u32> = HashMap::new(); // peer → 클라이언트 번호
+    let mut next_client = 0;
     loop {
         tokio::select! {
             Some(event) = hub_events.recv() => match event {
-                Event::Connected { peer, .. } => info!(?peer, "connected to hub"),
-                Event::Message { channel, payload, .. } => {
-                    for (peer, tx) in &clients {
-                        // Bytes clone은 참조 카운트만 늘린다.
-                        if let Err(e) = tx.send_now(channel, payload.clone()) {
-                            warn!(?peer, error = %e, "send to client failed");
+                Event::Connected { peer, tx } => {
+                    hubs.insert(peer, tx);
+                    info!(?peer, "connected to hub");
+                }
+                Event::Message { channel, payload, .. } => match Packet::decode(payload.clone()) {
+                    Ok(Packet {
+                        body: Some(Body::ToClient(ToClient { client, payload })),
+                    }) => {
+                        if let Some(tx) = clients.get(&client)
+                            && let Err(e) = tx.send_now(channel, payload)
+                        {
+                            warn!(client, error = %e, "send to client failed");
                         }
                     }
+                    _ => {
+                        for (client, tx) in &clients {
+                            // Bytes clone은 참조 카운트만 늘린다.
+                            if let Err(e) = tx.send_now(channel, payload.clone()) {
+                                warn!(client, error = %e, "send to client failed");
+                            }
+                        }
+                    }
+                },
+                Event::Disconnected { peer, reason } => {
+                    hubs.remove(&peer);
+                    info!(?peer, ?reason, "hub disconnected");
                 }
-                Event::Disconnected { peer, reason } => info!(?peer, ?reason, "hub disconnected"),
             },
             Some(event) = client_events.recv() => match event {
                 Event::Connected { peer, tx } => {
-                    clients.insert(peer, tx);
-                    info!(?peer, total = clients.len(), "client connected");
+                    let client = next_client;
+                    next_client += 1;
+                    clients.insert(client, tx);
+                    client_of.insert(peer, client);
+                    info!(?peer, client, total = clients.len(), "client connected");
                 }
-                Event::Message { peer, .. } => warn!(?peer, "unexpected message from client"),
+                Event::Message { peer, channel, payload } => {
+                    let client = client_of[&peer];
+                    to_hubs(&hubs, channel, Packet { body: Some(Body::FromClient(FromClient { client, payload })) });
+                }
                 Event::Disconnected { peer, reason } => {
-                    clients.remove(&peer);
-                    info!(?peer, ?reason, total = clients.len(), "client disconnected");
+                    let client = client_of.remove(&peer).expect("connected peer");
+                    clients.remove(&client);
+                    info!(?peer, client, ?reason, total = clients.len(), "client disconnected");
+                    to_hubs(&hubs, Channel::Ordered, Packet { body: Some(Body::ClientLeft(ClientLeft { client })) });
                 }
             },
             else => break,

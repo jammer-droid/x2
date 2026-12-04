@@ -36,7 +36,8 @@ pub struct TimeSyncReply {
     #[prost(uint64, tag = "2")]
     pub hub_time: u64,
 }
-/// hub→node. Unordered. 가상 연결 뒤 hub가 한 번 보낸다. node 번호는 hub가 접속 순서로 0부터 매긴다.
+/// hub→node. Ordered. 가상 연결 뒤 hub가 한 번 보낸다. node 번호는 hub가 접속 순서로 0부터 매긴다.
+/// Spawn과 같은 채널로 보내 Spawn보다 먼저 도착한다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Welcome {
     #[prost(uint32, tag = "1")]
@@ -50,10 +51,54 @@ pub struct Authority {
     #[prost(uint32, tag = "2")]
     pub node: u32,
 }
+/// 클라이언트→hub, hub→소유 node. Ordered. 클라이언트는 id를 비우고 hub가 매겨 채운다(0012).
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct Spawn {
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+    #[prost(float, tag = "2")]
+    pub x: f32,
+    #[prost(float, tag = "3")]
+    pub y: f32,
+}
+/// hub→spawn한 클라이언트. Ordered. 클라이언트의 Spawn으로 만든 entity의 id다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Spawned {
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+}
+/// hub→모든 node와 gw. Ordered. entity를 spawn한 클라이언트나 gw가 끊겨 지웠다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Despawn {
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+}
+/// gw→hub. 클라이언트가 보낸 채널 그대로. client는 gw가 매긴 클라이언트 번호다.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FromClient {
+    #[prost(uint32, tag = "1")]
+    pub client: u32,
+    #[prost(bytes = "bytes", tag = "2")]
+    pub payload: ::prost::bytes::Bytes,
+}
+/// gw→hub. Ordered. 클라이언트가 끊겼다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ClientLeft {
+    #[prost(uint32, tag = "1")]
+    pub client: u32,
+}
+/// hub→gw. gw는 이 엔벨로프만 풀어 payload를 받은 채널 그대로 그 클라이언트에만 보낸다.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ToClient {
+    #[prost(uint32, tag = "1")]
+    pub client: u32,
+    #[prost(bytes = "bytes", tag = "2")]
+    pub payload: ::prost::bytes::Bytes,
+}
 /// payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Packet {
-    #[prost(oneof = "packet::Body", tags = "1, 2, 3, 4, 5, 6")]
+    #[prost(oneof = "packet::Body", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12")]
     pub body: ::core::option::Option<packet::Body>,
 }
 /// Nested message and enum types in `Packet`.
@@ -72,5 +117,17 @@ pub mod packet {
         Welcome(super::Welcome),
         #[prost(message, tag = "6")]
         Authority(super::Authority),
+        #[prost(message, tag = "7")]
+        Spawn(super::Spawn),
+        #[prost(message, tag = "8")]
+        Spawned(super::Spawned),
+        #[prost(message, tag = "9")]
+        Despawn(super::Despawn),
+        #[prost(message, tag = "10")]
+        FromClient(super::FromClient),
+        #[prost(message, tag = "11")]
+        ClientLeft(super::ClientLeft),
+        #[prost(message, tag = "12")]
+        ToClient(super::ToClient),
     }
 }

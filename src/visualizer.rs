@@ -1,4 +1,4 @@
-//! visualizer 게임: 구역마다 공 하나가 월드 끝에서 튕기며 움직인다.
+//! visualizer 게임: 공이 월드 끝에서 튕기며 움직인다.
 
 use crate::proto::visualizer::Ball;
 use crate::world::{Game, WORLD_MAX};
@@ -8,9 +8,9 @@ pub struct Visualizer;
 impl Game for Visualizer {
     type State = Ball;
 
-    /// 구역 가운데에 공 하나를 만든다.
-    fn spawn(&mut self, zone: u32) -> (f32, f32, Ball) {
-        (250.0 + 500.0 * zone as f32, 500.0, Ball { vx: 200.0, vy: 0.0 })
+    /// 오른쪽으로 가는 공 하나를 만든다.
+    fn spawn(&mut self, _x: f32, _y: f32) -> Ball {
+        Ball { vx: 200.0, vy: 0.0 }
     }
 
     fn step(&mut self, x: &mut f32, y: &mut f32, ball: &mut Ball, dt: f32) {

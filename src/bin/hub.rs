@@ -11,7 +11,7 @@ use x2::SIM_TICK;
 use x2::error::Result;
 use x2::net::{Channel, Event, PeerId, PeerSender, udp};
 use x2::proto::packet::Body;
-use x2::proto::{Authority, EntityState, Packet, TimeSyncReply, Update, Welcome};
+use x2::proto::{Authority, ClientLeft, Despawn, EntityState, FromClient, Packet, Spawn, Spawned, TimeSyncReply, ToClient, Update, Welcome};
 
 const NODE_TIMEOUT: Duration = Duration::from_secs(10);
 // net의 재전송·heartbeat 주기. node의 시뮬레이션 tick과는 뜻이 다르다.
@@ -38,10 +38,38 @@ impl Default for Config {
     }
 }
 
-/// entity table의 한 칸: 최신 상태와 권한 node 번호
+/// entity table의 한 칸: 최신 상태, 권한 node 번호, spawn한 클라이언트(gw, gw가 매긴 클라이언트 번호)
 struct Entity {
     update: Update,
     node: u32,
+    client: (PeerId, u32),
+}
+
+/// x를 담은 구역의 소유 node 번호
+fn zone_node(x: f32) -> u32 {
+    if x < BOUNDARY_X { 0 } else { 1 }
+}
+
+/// gone이 고른 entity를 table에서 지우고 Despawn을 모든 node와 gw에 보낸다.
+fn despawn(
+    entities: &mut HashMap<u32, Entity>,
+    gone: impl Fn(&Entity) -> bool,
+    nodes: &HashMap<PeerId, (u32, PeerSender)>,
+    gws: &HashMap<PeerId, PeerSender>,
+) {
+    entities.retain(|&id, e| {
+        if !gone(e) {
+            return true;
+        }
+        info!(id, "despawn");
+        let packet = Bytes::from(Packet { body: Some(Body::Despawn(Despawn { id })) }.encode_to_vec());
+        for (peer, tx) in nodes.iter().map(|(peer, (_, tx))| (peer, tx)).chain(gws) {
+            if let Err(e) = tx.send_now(Channel::Ordered, packet.clone()) {
+                warn!(?peer, error = %e, "send despawn failed");
+            }
+        }
+        false
+    });
 }
 
 /// entity table을 소유하고 node 쪽과 gw 쪽 events를 하나씩 처리한다. 두 serve가 끝나 sender가 모두 drop되면 멈춘다.
@@ -50,7 +78,8 @@ async fn run(
     mut gw_events: mpsc::UnboundedReceiver<Event>,
 ) {
     let start = Instant::now(); // hub 시계의 0. tick 번호 = 흐른 시간 ÷ SIM_TICK
-    let mut entities: HashMap<u32, Entity> = HashMap::new(); // entity table, node 번호 → Entity
+    let mut entities: HashMap<u32, Entity> = HashMap::new(); // entity table, entity id → Entity
+    let mut next_id = 0; // 다음 spawn에 매길 entity id
     let mut nodes: HashMap<PeerId, (u32, PeerSender)> = HashMap::new(); // peer → (node 번호, sender)
     let mut next_node = 0;
     let mut gws: HashMap<PeerId, PeerSender> = HashMap::new(); // peer → sender
@@ -61,7 +90,7 @@ async fn run(
                     let node = next_node;
                     next_node += 1;
                     info!(?peer, node, "node connected");
-                    if let Err(e) = tx.send_now(Channel::Unordered, Bytes::from(Packet { body: Some(Body::Welcome(Welcome { node })) }.encode_to_vec())) {
+                    if let Err(e) = tx.send_now(Channel::Ordered, Bytes::from(Packet { body: Some(Body::Welcome(Welcome { node })) }.encode_to_vec())) {
                         warn!(?peer, error = %e, "send to node failed");
                     }
                     nodes.insert(peer, (node, tx));
@@ -82,11 +111,14 @@ async fn run(
                     }) => {
                         let from = nodes[&peer].0;
                         let now_tick = (start.elapsed().as_micros() / SIM_TICK.as_micros()) as u64;
-                        // 권한 node가 아닌 node가 보낸 것(권한을 잃고 Authority를 아직 못 받은 node), 늦게 온 것, 중복은 버린다.
-                        // 처음 보는 id는 보낸 node가 권한 node가 된다.
-                        let old = entities.get(&u.id);
-                        if old.is_some_and(|e| e.node != from || u.tick <= e.update.tick) || u.tick > now_tick + MAX_LEAD_TICKS {
-                            debug!(?peer, from, authority = old.map(|e| e.node), id = u.id, tick = u.tick, now_tick, "update dropped");
+                        // table에 없는 id(despawn된 entity의 늦은 Update 포함), 권한 node가 아닌 node가 보낸 것(권한을 잃고 Authority를 아직 못 받은 node),
+                        // 늦게 온 것, 중복은 버린다.
+                        let Some(e) = entities.get_mut(&u.id) else {
+                            debug!(?peer, from, id = u.id, tick = u.tick, "update dropped: unknown id");
+                            continue;
+                        };
+                        if e.node != from || u.tick <= e.update.tick || u.tick > now_tick + MAX_LEAD_TICKS {
+                            debug!(?peer, from, authority = e.node, id = u.id, tick = u.tick, now_tick, "update dropped");
                             continue;
                         }
                         debug!(?peer, from, id = u.id, tick = u.tick, now_tick, x = u.x, y = u.y, "update");
@@ -108,7 +140,7 @@ async fn run(
                         }
 
                         // 영역 이동 확인
-                        let zone = if u.x < BOUNDARY_X { 0 } else { 1 };
+                        let zone = zone_node(u.x);
                         if zone != from {
                             info!(id = u.id, from, to = zone, tick = u.tick, "authority moved");
                             let authority = Bytes::from(Packet { body: Some(Body::Authority(Authority { id: u.id, node: zone })) }.encode_to_vec());
@@ -118,7 +150,8 @@ async fn run(
                                 }
                             }
                         }
-                        entities.insert(u.id, Entity { update: u, node: zone }); // insert or update
+                        e.update = u;
+                        e.node = zone;
                     }
                     Ok(packet) => warn!(?peer, ?packet, "unexpected packet"),
                     Err(e) => warn!(?peer, error = %e, "bad packet"),
@@ -133,10 +166,47 @@ async fn run(
                     gws.insert(peer, tx);
                     info!(?peer, total = gws.len(), "gw connected");
                 }
-                Event::Message { peer, .. } => warn!(?peer, "unexpected message from gw"),
+                Event::Message { peer, payload, .. } => match Packet::decode(payload) {
+                    Ok(Packet {
+                        body: Some(Body::FromClient(FromClient { client, payload })),
+                    }) => match Packet::decode(payload) {
+                        Ok(Packet {
+                            body: Some(Body::Spawn(Spawn { x, y, .. })),
+                        }) => {
+                            let node = zone_node(x);
+                            let Some((_, tx)) = nodes.values().find(|(n, _)| *n == node) else {
+                                warn!(?peer, client, x, y, node, "spawn dropped: no node owns the zone");
+                                continue;
+                            };
+                            let id = next_id;
+                            next_id += 1;
+                            info!(?peer, client, id, x, y, node, "spawn");
+                            entities.insert(id, Entity { update: Update { id, tick: 0, x, y, state: Bytes::new() }, node, client: (peer, client) });
+                            let spawned = Packet { body: Some(Body::Spawned(Spawned { id })) }.encode_to_vec();
+                            let reply = Packet { body: Some(Body::ToClient(ToClient { client, payload: Bytes::from(spawned) })) };
+                            if let Err(e) = gws[&peer].send_now(Channel::Ordered, Bytes::from(reply.encode_to_vec())) {
+                                warn!(?peer, error = %e, "send to gw failed");
+                            }
+                            if let Err(e) = tx.send_now(Channel::Ordered, Bytes::from(Packet { body: Some(Body::Spawn(Spawn { id, x, y })) }.encode_to_vec())) {
+                                warn!(node, error = %e, "send to node failed");
+                            }
+                        }
+                        Ok(packet) => warn!(?peer, client, ?packet, "unexpected packet from client"),
+                        Err(e) => warn!(?peer, client, error = %e, "bad packet from client"),
+                    },
+                    Ok(Packet {
+                        body: Some(Body::ClientLeft(ClientLeft { client })),
+                    }) => {
+                        info!(?peer, client, "client left");
+                        despawn(&mut entities, |e| e.client == (peer, client), &nodes, &gws);
+                    }
+                    Ok(packet) => warn!(?peer, ?packet, "unexpected packet"),
+                    Err(e) => warn!(?peer, error = %e, "bad packet"),
+                },
                 Event::Disconnected { peer, reason } => {
                     gws.remove(&peer);
                     info!(?peer, ?reason, total = gws.len(), "gw disconnected");
+                    despawn(&mut entities, |e| e.client.0 == peer, &nodes, &gws);
                 }
             },
             else => break,

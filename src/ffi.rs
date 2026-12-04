@@ -5,14 +5,15 @@ use std::ffi::{CStr, c_char};
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use bytes::Bytes;
 use tokio::net::UdpSocket;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
-use crate::error::Result;
-use crate::net::{Event, udp};
+use crate::error::{Error, Result};
+use crate::net::{Channel, Event, PeerSender, udp};
 
 const GW_TIMEOUT: Duration = Duration::from_secs(10);
 const GW_NET_TICK: Duration = Duration::from_millis(50);
@@ -20,6 +21,7 @@ const GW_NET_TICK: Duration = Duration::from_millis(50);
 pub struct Client {
     runtime: Runtime,
     events: mpsc::UnboundedReceiver<Event>,
+    tx: Option<PeerSender>, // x2_poll이 Connected를 꺼내면 생긴다.
     stop: oneshot::Sender<()>,
     conn: JoinHandle<Result<()>>,
 }
@@ -53,7 +55,7 @@ pub unsafe extern "C" fn x2_connect(addr: *const c_char) -> *mut Client {
         GW_TIMEOUT,
         GW_NET_TICK,
     ));
-    Box::into_raw(Box::new(Client { runtime, events, stop, conn }))
+    Box::into_raw(Box::new(Client { runtime, events, tx: None, stop, conn }))
 }
 
 /// 받은 메시지 하나를 buf에 복사하고 길이를 돌려준다. 기다리지 않는다.
@@ -73,11 +75,37 @@ pub unsafe extern "C" fn x2_poll(c: *mut Client, buf: *mut u8, cap: usize) -> i3
                 unsafe { std::ptr::copy_nonoverlapping(payload.as_ptr(), buf, payload.len()) };
                 return payload.len() as i32;
             }
-            // 클라이언트는 아직 보내는 것이 없어 sender를 두지 않는다.
-            Ok(Event::Connected { .. }) => {}
+            Ok(Event::Connected { tx, .. }) => c.tx = Some(tx),
             Ok(Event::Disconnected { .. }) | Err(TryRecvError::Disconnected) => return -1,
             Err(TryRecvError::Empty) => return 0,
         }
+    }
+}
+
+/// buf의 len 바이트를 메시지 하나로 보낸다. channel은 `Channel` 선언 순서(0 Ordered, 1 Unordered, 2 Unreliable, 3 Large, 4 Fragment)다.
+/// 0: 보냄, -1: 끊김, -2: 없는 channel, -3: 아직 연결 안 됨(`x2_poll`이 Connected를 꺼내기 전), -4: 채널의 크기 상한 초과.
+///
+/// # Safety
+/// `c`는 `x2_connect`가 돌려준 값이고 아직 닫지 않았어야 한다. `buf`는 `len` 바이트를 읽을 수 있어야 한다.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn x2_send(c: *mut Client, channel: u32, buf: *const u8, len: usize) -> i32 {
+    let c = unsafe { &*c };
+    let channel = match channel {
+        0 => Channel::Ordered,
+        1 => Channel::Unordered,
+        2 => Channel::Unreliable,
+        3 => Channel::Large,
+        4 => Channel::Fragment,
+        _ => return -2,
+    };
+    let Some(tx) = &c.tx else {
+        return -3;
+    };
+    let payload = Bytes::copy_from_slice(unsafe { std::slice::from_raw_parts(buf, len) });
+    match tx.send_now(channel, payload) {
+        Ok(()) => 0,
+        Err(Error::TooLarge) => -4,
+        Err(_) => -1,
     }
 }
 

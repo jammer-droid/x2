@@ -1,4 +1,4 @@
-//! 월드 계층의 node 쪽: hub 시계 동기화, sim tick 루프, entity id 발급. 게임은 `Game`으로 꽂는다(docs/adr/0009).
+//! 월드 계층의 node 쪽: hub 시계 동기화, sim tick 루프. 게임은 `Game`으로 꽂는다(docs/adr/0009).
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -25,15 +25,13 @@ const SYNC_WAIT: Duration = Duration::from_millis(200);
 const RESYNC_EVERY: Duration = Duration::from_secs(5);
 // 새 offset이 쓰는 offset과 이만큼 넘게 다를 때만 바꾼다. 측정 잡음(localhost 1ms 미만)은 따르지 않는다.
 const RESYNC_THRESHOLD_US: i64 = 2_000;
-// entity id의 아래 비트에 구역 안 순번, 위 비트에 구역 번호를 담는다.
-const ZONE_SHIFT: u32 = 24;
 
 /// 게임 계층. entity가 무엇이고 한 sim tick에 무엇을 하는지 정한다.
 pub trait Game {
     /// `Update.state`에 싣는 게임 상태
     type State: Message + Default;
-    /// 구역에 entity 하나를 만든다. 위치와 게임 상태를 돌려주고, id는 월드 계층이 매긴다.
-    fn spawn(&mut self, zone: u32) -> (f32, f32, Self::State);
+    /// (x, y)에 만들 entity 하나의 게임 상태를 돌려준다. id와 위치는 월드 계층이 정한다.
+    fn spawn(&mut self, x: f32, y: f32) -> Self::State;
     /// entity 하나를 dt초만큼 움직인다.
     fn step(&mut self, x: &mut f32, y: &mut f32, state: &mut Self::State, dt: f32);
 }
@@ -126,7 +124,6 @@ pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<E
     info!(offset_us = offset, tick = n, "synced");
 
     let mut me = None; // 내 node 번호. Welcome을 반영하면 정해진다. 지금은 구역 번호와 같다.
-    let mut next_seq = 0; // 내 구역에서 다음에 매길 순번
     let mut entities: HashMap<u32, Entity<G::State>> = HashMap::new(); // 아는 entity의 최신 상태
     let mut authority: HashMap<u32, u32> = HashMap::new(); // entity id → 권한 node 번호
     let dt = SIM_TICK.as_secs_f32();
@@ -142,11 +139,17 @@ pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<E
                         Body::Welcome(w) => {
                             info!(node = w.node, tick = n, "welcome");
                             me = Some(w.node);
-                            let (x, y, state) = game.spawn(w.node);
-                            let id = w.node << ZONE_SHIFT | next_seq;
-                            next_seq += 1;
-                            entities.insert(id, Entity { x, y, state });
-                            authority.insert(id, w.node);
+                        }
+                        Body::Spawn(s) => {
+                            info!(id = s.id, x = s.x, y = s.y, tick = n, "spawn");
+                            entities.insert(s.id, Entity { x: s.x, y: s.y, state: game.spawn(s.x, s.y) });
+                            // hub는 소유 node에만 Spawn을 보낸다. Welcome과 Spawn은 둘 다 Ordered라 Welcome이 먼저 온다.
+                            authority.insert(s.id, me.expect("Welcome before Spawn"));
+                        }
+                        Body::Despawn(d) => {
+                            info!(id = d.id, tick = n, "despawn");
+                            entities.remove(&d.id);
+                            authority.remove(&d.id);
                         }
                         Body::Update(u) => match G::State::decode(u.state) {
                             Ok(state) => {

@@ -28,7 +28,8 @@ message TimeSyncReply {
   uint64 hub_time = 2;
 }
 
-// hub→node. Unordered. 가상 연결 뒤 hub가 한 번 보낸다. node 번호는 hub가 접속 순서로 0부터 매긴다.
+// hub→node. Ordered. 가상 연결 뒤 hub가 한 번 보낸다. node 번호는 hub가 접속 순서로 0부터 매긴다.
+// Spawn과 같은 채널로 보내 Spawn보다 먼저 도착한다.
 message Welcome {
   uint32 node = 1;
 }
@@ -37,6 +38,40 @@ message Welcome {
 message Authority {
   uint32 id = 1;
   uint32 node = 2;
+}
+
+// 클라이언트→hub, hub→소유 node. Ordered. 클라이언트는 id를 비우고 hub가 매겨 채운다(0012).
+message Spawn {
+  uint32 id = 1;
+  float x = 2;
+  float y = 3;
+}
+
+// hub→spawn한 클라이언트. Ordered. 클라이언트의 Spawn으로 만든 entity의 id다.
+message Spawned {
+  uint32 id = 1;
+}
+
+// hub→모든 node와 gw. Ordered. entity를 spawn한 클라이언트나 gw가 끊겨 지웠다.
+message Despawn {
+  uint32 id = 1;
+}
+
+// gw→hub. 클라이언트가 보낸 채널 그대로. client는 gw가 매긴 클라이언트 번호다.
+message FromClient {
+  uint32 client = 1;
+  bytes payload = 2;
+}
+
+// gw→hub. Ordered. 클라이언트가 끊겼다.
+message ClientLeft {
+  uint32 client = 1;
+}
+
+// hub→gw. gw는 이 엔벨로프만 풀어 payload를 받은 채널 그대로 그 클라이언트에만 보낸다.
+message ToClient {
+  uint32 client = 1;
+  bytes payload = 2;
 }
 
 // payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
@@ -48,5 +83,11 @@ message Packet {
     TimeSyncReply time_sync_reply = 4;
     Welcome welcome = 5;
     Authority authority = 6;
+    Spawn spawn = 7;
+    Spawned spawned = 8;
+    Despawn despawn = 9;
+    FromClient from_client = 10;
+    ClientLeft client_left = 11;
+    ToClient to_client = 12;
   }
 }
