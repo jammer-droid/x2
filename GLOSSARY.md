@@ -30,6 +30,10 @@ _Avoid_: 구역 설정, 맵, 레이아웃
 어느 tick 번호부터 구역을 맡는 node. 구역마다 한 시점에 하나다.
 _Avoid_: 담당 node, 구역 주인
 
+**node id**:
+hub가 붙은 node마다 매기는 번호. 구역과 상관없고, 소유 node가 어느 node인지 가리킬 때 쓴다.
+_Avoid_: node 번호, peer
+
 **권한 node**:
 entity를 움직이고 그 상태를 보낼 수 있는 유일한 node. 그 tick에 entity 위치를 담은 구역의 소유 node다.
 _Avoid_: owner, 주인, master
@@ -38,8 +42,16 @@ _Avoid_: owner, 주인, master
 구역의 소유 node를 정해 둔 tick 번호에서 다른 node로 바꾸는 일. 그 구역의 entity는 멈추지 않는다.
 _Avoid_: 마이그레이션, failover, 인계
 
+**spawn**:
+클라이언트의 요청으로 entity를 월드에 새로 만드는 일. 위치는 요청이 정하고, 그 위치를 담은 구역의 소유 node가 게임 상태를 만든다.
+_Avoid_: 로그인, 생성 요청
+
+**despawn**:
+spawn한 entity를 월드에서 지우는 일. 그 entity를 spawn한 클라이언트가 끊기면 일어난다.
+_Avoid_: 삭제, 제거, destroy
+
 **entity table**:
-hub가 보관하는 entity 상태의 모음. entity마다 최신 상태와 권한을 가진 node를 담는다.
+hub가 보관하는 entity 상태의 모음. entity마다 최신 상태를 담는다. 권한 node는 담지 않고 그때의 위치로 정한다.
 _Avoid_: 표, 상태 표, entity 목록, world state
 
 **sim tick**:

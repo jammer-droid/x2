@@ -13,7 +13,7 @@
 ## Consequences
 
 - proto의 `Update`는 월드 계층의 엔벨로프(`id`, `tick`, `x`, `y`, `bytes state`)가 된다. 게임 상태는 게임마다 따로 둔 proto 파일(비주얼라이저는 `visualizer.proto`의 `Ball`)에 정의해 `state`에 싣는다. Unity 클라이언트(`X2Client.cs`)도 함께 바뀐다.
-- entity id는 월드 계층이 `구역 번호 << 24 | 구역 안 순번`으로 매긴다. `spawn`은 상태만 돌려준다.
-- node가 붙으면 hub는 Large 채널의 `Welcome`에 맡을 구역의 entity 스냅샷을 실어 보낸다. 재시작한 node나 다른 머신에서 다시 뜬 node는 이 스냅샷에서 이어 가고, 구역 순번은 받은 id의 다음부터 매긴다. `spawn`은 hub가 그 구역의 entity를 처음 볼 때만 돈다.
+- entity id는 entity를 가리키기만 하고 구역 정보를 담지 않는다. entity는 구역을 자유롭게 오가고, 어느 구역에 있는지는 위치로 정한다. id는 hub가 spawn할 때 매긴다(0012). `spawn`은 받은 위치에서 게임 상태만 만든다.
+- node가 붙으면 hub는 Large 채널의 `Welcome`에 맡을 구역의 entity 스냅샷을 실어 보낸다. 스냅샷은 위치가 그 구역 안인 entity다. 재시작한 node나 다른 머신에서 다시 뜬 node는 이 스냅샷에서 이어 가고, 붙을 때 spawn하지 않는다.
 - hub는 모든 `Update`를 모든 node에 보낸다. 관심 영역별로 골라 보내는 방식은 트래픽이 문제가 될 때 다룬다.
 - 소유 node가 없는 구역의 entity는 멈춘다. 다른 entity가 그 구역에 들어와도 멈춘다. failover는 Nomad를 도입할 때 다룬다.
