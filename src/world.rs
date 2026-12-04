@@ -104,18 +104,20 @@ fn send_sync(hub: PeerSender, start: Instant) {
 
 /// TimeSyncReploy는 받는 즉시 동기화 샘플을 만들고, 가장 작은 RTT를 best로 갱신한다.
 /// Probe는 받는 즉시 그대로 돌려보낸다. tick 시작까지 미루면 그 대기가 hub가 재는 RTT에 섞인다.
-/// 다른 메시지는 pending에 추가한다. hub 연결이 끝났으면 그 이유를 돌려준다.
+/// 다른 메시지는 pending에 추가한다. hub 연결이 끝났으면 그 이유를 돌려준다. event가 None이면 connect가 끝나 events가 닫힌 것이다.
 fn on_event(
-    event: Event,
+    event: Option<Event>,
     hub: &PeerSender,
     start: Instant,
     best: &mut Option<Sample>,
     pending: &mut Vec<Body>,
 ) -> Option<DisconnectReason> {
     let payload = match event {
-        Event::Message { payload, .. } => payload,
-        Event::Disconnected { reason, .. } => return Some(reason),
-        _ => return None,
+        Some(Event::Message { payload, .. }) => payload,
+        Some(Event::Disconnected { reason, .. }) => return Some(reason),
+        // connect가 Disconnected 없이 끝났다(소켓 I/O 오류). 그 오류는 connect의 Err로 돌아온다.
+        None => return Some(DisconnectReason::Error),
+        Some(_) => return None,
     };
     let Ok(Packet { body: Some(body) }) = Packet::decode(payload.clone()) else {
         return None;
@@ -161,7 +163,7 @@ fn decode<S: Message + Default>(u: Update) -> Option<Entity<S>> {
 pub enum End {
     /// 다른 node가 구역을 맡는 tick이 왔다.
     HandedOff,
-    /// hub 연결이 끝났다. Ctrl-C로 끝냈으면 `Shutdown`이다.
+    /// hub 연결이 끝났다. Ctrl-C로 끝냈으면 `Shutdown`, connect가 소켓 I/O 오류로 끝났으면 `Error`다.
     Disconnected(DisconnectReason),
 }
 
@@ -183,7 +185,7 @@ pub async fn run<G: Game>(
         let deadline = Instant::now() + SYNC_GAP * (SYNC_SAMPLES - 1) + SYNC_WAIT;
         loop {
             tokio::select! {
-                Some(event) = events.recv() => if let Some(reason) = on_event(event, &hub, start, &mut best, &mut pending) {
+                event = events.recv() => if let Some(reason) = on_event(event, &hub, start, &mut best, &mut pending) {
                     return End::Disconnected(reason);
                 },
                 _ = sleep_until(deadline) => break,
@@ -200,7 +202,7 @@ pub async fn run<G: Game>(
     let join = Packet {
         body: Some(Body::Join(Join { zone })),
     };
-    // 송신이 실패하면 connect가 끝난 것이다. 끝난 이유는 events의 Disconnected로 온다.
+    // 송신이 실패하면 connect가 끝난 것이다. 끝난 이유는 events(Disconnected 또는 닫힘)로 온다.
     let _ = hub.send_now(Channel::Ordered, Bytes::from(join.encode_to_vec()));
 
     let mut me = None; // Welcome이 알려 준 내 node id
@@ -294,7 +296,7 @@ pub async fn run<G: Game>(
                 }
                 send_sync(hub.clone(), start);
             }
-            Some(event) = events.recv() => if let Some(reason) = on_event(event, &hub, start, &mut best, &mut pending) {
+            event = events.recv() => if let Some(reason) = on_event(event, &hub, start, &mut best, &mut pending) {
                 return End::Disconnected(reason);
             },
         }
