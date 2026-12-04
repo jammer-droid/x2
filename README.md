@@ -34,7 +34,7 @@ flowchart LR
 - `process-compose.yaml`에 작성된 절차대로 빌드 후에 hub, gw, node를 실행한다.
 - 비정상으로 종료된 프로세스(종료 코드가 0이 아닌 경우)는 다시 실행한다.
 - 클라이언트는 gw의 `127.0.0.1:9003`에 붙는다.
-- 프로세스마다 `--config <path>`로 TOML 설정을 읽는다(`config/hub.toml`, `config/gw.toml`, `config/node-<replica>.toml`). 파일이 없으면 `127.0.0.1` 기본 주소로 돈다. 키는 각 `src/bin/*.rs`의 `Config`에 있다.
+- 프로세스마다 `--config <path>`로 TOML 설정을 읽는다. 로컬은 `config/`, 서버는 `deploy/config/`의 `hub.toml`, `gw.toml`, `node-<replica>.toml`을 쓴다. node replica를 늘리면 파일도 더한다. 파일이 없으면 `127.0.0.1` 기본 주소로 돈다. 키는 각 `src/bin/*.rs`의 `Config`에 있다.
 - `cargo run --example gw_client`로 간단한 연결 확인
 
 ```sh

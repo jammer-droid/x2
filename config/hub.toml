@@ -1,0 +1,3 @@
+# 로컬 hub 설정. 키는 src/bin/hub.rs의 Config
+node_addr = "127.0.0.1:9001" # node가 붙는 bind 주소
+gw_addr = "127.0.0.1:9002"   # gw가 붙는 bind 주소

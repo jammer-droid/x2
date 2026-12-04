@@ -1,0 +1,2 @@
+# x2 서버(ship.sh가 /opt/x2/config에 설치) node replica 0 설정. 키는 src/bin/node.rs의 Config
+hub_addr = "127.0.0.1:9001" # 붙을 hub 주소
