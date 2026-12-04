@@ -38,8 +38,8 @@ async fn main() -> Result<()> {
             }
             Event::Message { channel, payload, .. } => match Packet::decode(payload) {
                 Ok(Packet {
-                    body: Some(Body::EntityState(EntityState { update: Some(u), node })),
-                }) => info!(?channel, id = u.id, x = u.x, y = u.y, node, "state"),
+                    body: Some(Body::EntityState(EntityState { update: Some(u), zone })),
+                }) => info!(?channel, id = u.id, x = u.x, y = u.y, zone, "state"),
                 Ok(Packet { body: Some(Body::Spawned(s)) }) => info!(id = s.id, "spawned"),
                 Ok(Packet { body: Some(Body::Despawn(d)) }) => info!(id = d.id, "despawn"),
                 Ok(packet) => warn!(?packet, "unexpected packet"),

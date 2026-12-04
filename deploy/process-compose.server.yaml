@@ -13,3 +13,4 @@ processes:
     command: /opt/x2/bin/gw --config /opt/x2/config/gw.toml
   node:
     command: /opt/x2/bin/node --config /opt/x2/config/node-$${PC_REPLICA_NUM}.toml
+    replicas: 2 # deploy/config/hub.toml의 구역 수

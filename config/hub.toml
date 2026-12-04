@@ -1,3 +1,13 @@
 # 로컬 hub 설정. 키는 src/bin/hub.rs의 Config
 node_addr = "127.0.0.1:9001" # node가 붙는 bind 주소
 gw_addr = "127.0.0.1:9002"   # gw가 붙는 bind 주소
+
+# 구역 배치. 항목 하나가 구역 하나이고 목록 순서가 구역 번호다. x = [a, b]는 a 이상 b 미만, 마지막 구역만 WORLD_MAX(1000)를 포함한다.
+[[zones]]
+x = [0, 250]
+[[zones]]
+x = [250, 500]
+[[zones]]
+x = [500, 750]
+[[zones]]
+x = [750, 1000]

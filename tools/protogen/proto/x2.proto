@@ -1,7 +1,7 @@
 syntax = "proto3";
 package x2;
 
-// node→hub, hub→다른 node. Unreliable. 월드 계층의 엔벨로프다. 게임 상태는 state에 싣고 월드 계층은 풀지 않는다.
+// node→hub, hub→다른 node. Unreliable, 구역을 넘은 것은 Ordered. 월드 계층의 엔벨로프다. 게임 상태는 state에 싣고 월드 계층은 풀지 않는다.
 message Update {
   uint32 id = 1;
   // 이 상태를 만든 sim tick의 번호. hub 시계로 센다.
@@ -11,10 +11,10 @@ message Update {
   bytes state = 5;
 }
 
-// hub→gw→클라이언트. 화면에 그릴 entity 상태와 권한 node. Unreliable.
+// hub→gw→클라이언트. 화면에 그릴 entity 상태와 위치를 담은 구역 번호. Unreliable.
 message EntityState {
   Update update = 1;
-  uint32 node = 2;
+  uint32 zone = 2;
 }
 
 // node→hub. Unreliable. 시각은 µs이고 보낸 쪽 프로세스가 시작한 때부터 센다.
@@ -28,15 +28,23 @@ message TimeSyncReply {
   uint64 hub_time = 2;
 }
 
-// hub→node. Ordered. 가상 연결 뒤 hub가 한 번 보낸다. node 번호는 hub가 접속 순서로 0부터 매긴다.
-// Spawn과 같은 채널로 보내 Spawn보다 먼저 도착한다.
-message Welcome {
-  uint32 node = 1;
+// node→hub. Ordered. 연결 직후 한 번, 설정의 구역 번호로 보낸다.
+message Join {
+  uint32 zone = 1;
 }
 
-// hub→모든 node. Ordered. entity id의 권한 node가 node로 바뀌었다.
-message Authority {
-  uint32 id = 1;
+// hub→node. Large. Join의 답. node id는 hub가 접속마다 매긴다. 맡은 구역은 x_min 이상 x_max 미만이고, x_max가 WORLD_MAX면 그것도 포함한다.
+// entities는 위치가 그 구역 안인 entity다. Spawn·Update와 채널이 달라 그것들보다 늦게 올 수 있다.
+message Welcome {
+  uint32 node = 1;
+  float x_min = 2;
+  float x_max = 3;
+  repeated Update entities = 4;
+}
+
+// hub→다른 node. Ordered. 구역 zone의 소유 node가 node id node로 바뀌었다.
+message ZoneOwner {
+  uint32 zone = 1;
   uint32 node = 2;
 }
 
@@ -82,12 +90,13 @@ message Packet {
     TimeSync time_sync = 3;
     TimeSyncReply time_sync_reply = 4;
     Welcome welcome = 5;
-    Authority authority = 6;
+    ZoneOwner zone_owner = 6;
     Spawn spawn = 7;
     Spawned spawned = 8;
     Despawn despawn = 9;
     FromClient from_client = 10;
     ClientLeft client_left = 11;
     ToClient to_client = 12;
+    Join join = 13;
   }
 }

@@ -5,7 +5,7 @@ using Google.Protobuf;
 using UnityEngine;
 using X2;
 
-/// gw에 붙어 entity 하나를 spawn하고, 받은 EntityState로 entity마다 구를 그린다. 서버 좌표 (x, y)는 바닥 평면 (x, 0, z)에 놓고, 권한 node 번호로 색을 칠한다.
+/// gw에 붙어 entity 하나를 spawn하고, 받은 EntityState로 entity마다 구를 그린다. 서버 좌표 (x, y)는 바닥 평면 (x, 0, z)에 놓고, 위치를 담은 구역 번호로 색을 칠한다.
 /// 내가 spawn한 entity는 크게 그린다.
 public class X2Client : MonoBehaviour
 {
@@ -34,7 +34,7 @@ public class X2Client : MonoBehaviour
     // net의 MAX_LARGE_LEN. 어느 채널로 온 메시지든 담긴다.
     readonly byte[] buf = new byte[1024 * 1024];
     readonly Dictionary<uint, Renderer> spheres = new();
-    static readonly Color[] nodeColors = { Color.red, Color.blue };
+    static readonly Color[] zoneColors = { Color.red, Color.blue };
     IntPtr client;
     bool spawnSent;
     uint? mine; // Spawned로 받은 내 entity id
@@ -96,7 +96,7 @@ public class X2Client : MonoBehaviour
             spheres.Add(u.Id, sphere);
         }
         sphere.transform.position = new Vector3(u.X, 0, u.Y);
-        sphere.material.color = nodeColors[state.Node % nodeColors.Length];
+        sphere.material.color = zoneColors[state.Zone % zoneColors.Length];
     }
 
     void OnDestroy()

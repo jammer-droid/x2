@@ -25,7 +25,7 @@ processes: # processes에 작성한 build, hub, gw, node가 TUI에 표시된다.
 
   node:
     command: ./target/debug/node --config config/node-$${PC_REPLICA_NUM}.toml # replica마다 파일 하나
-    replicas: 2 # 같은 명령을 두 번 실행한다.
+    replicas: 4 # config/hub.toml의 구역 수만큼 같은 명령을 실행한다.
     depends_on:
       hub:
         condition: process_log_ready # ready_log_line 출력을 기다린다.

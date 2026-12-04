@@ -1,6 +1,7 @@
 //! 월드 계층의 node 쪽: hub 시계 동기화, sim tick 루프. 게임은 `Game`으로 꽂는다(docs/adr/0009).
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -12,7 +13,7 @@ use tracing::{info, warn};
 use crate::SIM_TICK;
 use crate::net::{Channel, Event, PeerSender};
 use crate::proto::packet::Body;
-use crate::proto::{Packet, TimeSync, Update};
+use crate::proto::{Join, Packet, TimeSync, Update};
 
 /// 월드의 한 변. 좌표는 x, y 모두 0 이상 WORLD_MAX 이하다.
 pub const WORLD_MAX: f32 = 1000.0;
@@ -98,8 +99,24 @@ fn on_event(event: Event, start: Instant, best: &mut Option<Sample>, pending: &m
     }
 }
 
-/// 첫 동기화를 마치고 hub 시계에 맞춰 tick을 돌며, 권한을 가진 entity를 game으로 움직인다. 연결이 끊기면 돌아온다.
-pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<Event>, start: Instant, mut game: G) {
+/// Update에서 entity를 푼다. 게임 상태를 풀지 못하면 warn을 남기고 None이다.
+fn decode<S: Message + Default>(u: Update) -> Option<Entity<S>> {
+    match S::decode(u.state) {
+        Ok(state) => Some(Entity { x: u.x, y: u.y, state }),
+        Err(e) => {
+            warn!(id = u.id, error = %e, "bad game state");
+            None
+        }
+    }
+}
+
+/// 구역 zone으로 join하고, 첫 동기화를 마치고 hub 시계에 맞춰 tick을 돌며, 위치가 맡은 구역 안인 entity를 game으로 움직인다.
+/// 연결이 끊기거나 다른 node가 구역을 맡으면 돌아온다.
+pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<Event>, start: Instant, zone: u32, mut game: G) {
+    let join = Packet { body: Some(Body::Join(Join { zone })) };
+    if hub.send_now(Channel::Ordered, Bytes::from(join.encode_to_vec())).is_err() {
+        return;
+    }
     // 첫 동기화: 답이 하나라도 올 때까지 묶음을 보낸다. 그 전에는 시뮬레이션을 시작하지 않는다.
     let mut best = None;
     let mut pending = Vec::new(); // tick 시작에 반영할 hub 메시지
@@ -123,9 +140,8 @@ pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<E
     let mut n = ((micros(start) as i64 + offset) / SIM_TICK.as_micros() as i64 + 1) as u64;
     info!(offset_us = offset, tick = n, "synced");
 
-    let mut me = None; // 내 node 번호. Welcome을 반영하면 정해진다. 지금은 구역 번호와 같다.
+    let mut range = None; // 맡은 구역의 (x_min, x_max). Welcome을 반영하면 정해진다.
     let mut entities: HashMap<u32, Entity<G::State>> = HashMap::new(); // 아는 entity의 최신 상태
-    let mut authority: HashMap<u32, u32> = HashMap::new(); // entity id → 권한 node 번호
     let dt = SIM_TICK.as_secs_f32();
     let mut resync = tokio::time::interval_at(Instant::now() + RESYNC_EVERY, RESYNC_EVERY);
     // 매번 tick이 깨어나는 순간을 기점으로 다시 interval만큼 대기
@@ -137,43 +153,54 @@ pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<E
                 for body in pending.drain(..) {
                     match body {
                         Body::Welcome(w) => {
-                            info!(node = w.node, tick = n, "welcome");
-                            me = Some(w.node);
+                            info!(node = w.node, zone, x_min = w.x_min, x_max = w.x_max, entities = w.entities.len(), tick = n, "welcome");
+                            range = Some((w.x_min, w.x_max));
+                            // Welcome은 Large라 뒤에 보낸 Spawn·Update가 먼저 와 있을 수 있다. 그쪽이 더 새 상태다.
+                            for u in w.entities {
+                                if let Entry::Vacant(slot) = entities.entry(u.id)
+                                    && let Some(e) = decode(u)
+                                {
+                                    slot.insert(e);
+                                }
+                            }
                         }
                         Body::Spawn(s) => {
                             info!(id = s.id, x = s.x, y = s.y, tick = n, "spawn");
                             entities.insert(s.id, Entity { x: s.x, y: s.y, state: game.spawn(s.x, s.y) });
-                            // hub는 소유 node에만 Spawn을 보낸다. Welcome과 Spawn은 둘 다 Ordered라 Welcome이 먼저 온다.
-                            authority.insert(s.id, me.expect("Welcome before Spawn"));
                         }
                         Body::Despawn(d) => {
                             info!(id = d.id, tick = n, "despawn");
                             entities.remove(&d.id);
-                            authority.remove(&d.id);
                         }
-                        Body::Update(u) => match G::State::decode(u.state) {
-                            Ok(state) => {
-                                entities.insert(u.id, Entity { x: u.x, y: u.y, state });
+                        Body::Update(u) => {
+                            let id = u.id;
+                            if let Some(e) = decode(u) {
+                                entities.insert(id, e);
                             }
-                            Err(e) => warn!(id = u.id, error = %e, "bad game state"),
-                        },
-                        Body::Authority(a) => {
-                            info!(id = a.id, node = a.node, tick = n, "authority");
-                            authority.insert(a.id, a.node);
                         }
+                        // hub는 새 소유 node에는 ZoneOwner를 보내지 않는다. 내 구역이 오면 다른 node가 맡은 것이다.
+                        Body::ZoneOwner(o) if o.zone == zone => {
+                            info!(zone, node = o.node, tick = n, "zone taken over");
+                            return;
+                        }
+                        Body::ZoneOwner(_) => {}
                         body => warn!(?body, "unexpected packet"),
                     }
                 }
-                // 자기 권한인 entity만 움직인다. 넘겨받은 entity는 받은 게임 상태에서 이어서 움직인다.
-                for (id, node) in &authority {
-                    if Some(*node) == me
-                        && let Some(e) = entities.get_mut(id)
-                    {
+                // 위치가 맡은 구역 안인 entity만 움직인다. 넘겨받은 entity는 받은 게임 상태에서 이어서 움직인다.
+                if let Some((x_min, x_max)) = range {
+                    let inside = |x: f32| x >= x_min && (x < x_max || x_max == WORLD_MAX);
+                    for (id, e) in &mut entities {
+                        if !inside(e.x) {
+                            continue;
+                        }
                         game.step(&mut e.x, &mut e.y, &mut e.state, dt);
+                        // 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 보낸다.
+                        let channel = if inside(e.x) { Channel::Unreliable } else { Channel::Ordered };
                         let update = Update { id: *id, tick: n, x: e.x, y: e.y, state: Bytes::from(e.state.encode_to_vec()) };
                         let packet = Packet { body: Some(Body::Update(update)) };
                         // 연결이 끊기면(Ctrl-C, timeout) connect가 끝나며 송신 채널이 닫힌다.
-                        if hub.send(Channel::Unreliable, Bytes::from(packet.encode_to_vec())).is_err() {
+                        if hub.send(channel, Bytes::from(packet.encode_to_vec())).is_err() {
                             return;
                         }
                     }
