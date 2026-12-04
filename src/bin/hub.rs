@@ -72,7 +72,8 @@ async fn run(
                     }
                     nodes.insert(peer, (node, tx));
                 }
-                Event::Message { peer, payload, .. } => match Packet::decode(payload) {
+                // payload는 Update를 그대로 다른 node에 넘길 때 다시 쓴다. Bytes clone은 참조 카운트만 늘린다.
+                Event::Message { peer, payload, .. } => match Packet::decode(payload.clone()) {
                     Ok(Packet {
                         body: Some(Body::TimeSync(sync)),
                     }) => {
@@ -95,9 +96,10 @@ async fn run(
                             continue;
                         }
                         debug!(?peer, from, id = u.id, tick = u.tick, now_tick, x = u.x, y = u.y, "update");
+                        // 받은 바이트를 다시 인코딩하지 않고 그대로 넘긴다.
                         for (other, (_, tx)) in &nodes {
                             if *other != peer
-                                && let Err(e) = send_now(tx, Channel::Unreliable, Packet { body: Some(Body::Update(u.clone())) })
+                                && let Err(e) = tx.send(Channel::Unreliable, payload.clone()).and_then(|()| tx.flush())
                             {
                                 warn!(peer = ?other, error = %e, "send to node failed");
                             }
