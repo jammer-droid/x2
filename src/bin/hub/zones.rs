@@ -149,7 +149,7 @@ impl Zones {
 
         // probe 회신이 모두 모였으면 T를 계산해 handoff 반환
         let (to, rtt) = (j.node, j.max_rtt);
-        self.joining[zone] = None;  // probe 완료 이후 joining을 None으로
+        self.joining[zone] = None; // probe 완료 이후 joining을 None으로
         let tick = SIM_TICK.as_micros() as u64;
         let from_tick = now / tick + 1 + (RTT_FACTOR * rtt.max(MIN_RTT)).div_ceil(tick);
         let owner = &mut self.owners[zone];
