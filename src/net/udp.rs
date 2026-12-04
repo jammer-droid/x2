@@ -28,7 +28,11 @@ const CHUNK: usize = 64 * 1024;
 /// 앱이 PeerSender로 net에 넘기는 것. 메시지와 flush가 한 채널로 와서 순서가 지켜진다.
 pub(crate) enum Out {
     /// flush가 true면 메시지를 넣고 그 자리에서 flush한다(send_now).
-    Send { channel: Channel, payload: Bytes, flush: bool },
+    Send {
+        channel: Channel,
+        payload: Bytes,
+        flush: bool,
+    },
     Flush,
 }
 
@@ -663,8 +667,10 @@ mod tests {
         handshake(&client, 7).await;
         let tx = expect_connected(&mut events_rx).await;
 
-        tx.send(Channel::Unreliable, Bytes::from_static(b"a")).unwrap();
-        tx.send(Channel::Unreliable, Bytes::from_static(b"b")).unwrap();
+        tx.send(Channel::Unreliable, Bytes::from_static(b"a"))
+            .unwrap();
+        tx.send(Channel::Unreliable, Bytes::from_static(b"b"))
+            .unwrap();
         tx.flush().unwrap();
 
         let (_, msgs) = recv_msgs(&client, Duration::from_millis(200))
@@ -687,7 +693,8 @@ mod tests {
         handshake(&client, 7).await;
         let tx = expect_connected(&mut events_rx).await;
 
-        tx.send_now(Channel::Unreliable, Bytes::from_static(b"a")).unwrap();
+        tx.send_now(Channel::Unreliable, Bytes::from_static(b"a"))
+            .unwrap();
 
         let (_, msgs) = recv_msgs(&client, Duration::from_millis(200))
             .await
@@ -1315,16 +1322,26 @@ mod tests {
         };
         expect_connected(&mut server_events).await;
 
-        let channels = [Channel::Ordered, Channel::Unordered, Channel::Unreliable, Channel::Large, Channel::Fragment];
+        let channels = [
+            Channel::Ordered,
+            Channel::Unordered,
+            Channel::Unreliable,
+            Channel::Large,
+            Channel::Fragment,
+        ];
         for channel in channels {
-            tx.send(channel, Bytes::from(format!("{channel:?}"))).unwrap();
+            tx.send(channel, Bytes::from(format!("{channel:?}")))
+                .unwrap();
         }
         tx.flush().unwrap();
 
         // Large는 따로 tick을 돌아 다른 채널과 도착 순서가 정해지지 않는다.
         let mut got = std::collections::HashMap::new();
         while got.len() < channels.len() {
-            let Some(Event::Message { channel, payload, .. }) = recv_event(&mut server_events).await else {
+            let Some(Event::Message {
+                channel, payload, ..
+            }) = recv_event(&mut server_events).await
+            else {
                 panic!("expected Event::Message");
             };
             got.insert(channel, payload);

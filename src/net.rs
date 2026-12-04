@@ -120,7 +120,17 @@ impl PeerSender {
         }
         let sent = match &self.0 {
             Route::Tcp(tx) => tx.send(payload).is_ok(),
-            Route::Udp { addr, token, tx } => tx.send((*addr, *token, udp::Out::Send { channel, payload, flush })).is_ok(),
+            Route::Udp { addr, token, tx } => tx
+                .send((
+                    *addr,
+                    *token,
+                    udp::Out::Send {
+                        channel,
+                        payload,
+                        flush,
+                    },
+                ))
+                .is_ok(),
         };
         if sent { Ok(()) } else { Err(Error::Closed) }
     }

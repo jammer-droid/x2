@@ -50,10 +50,18 @@ pub struct Client {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn x2_connect(addr: *const c_char) -> *mut Client {
     // extern "C"에서 panic하면 프로세스(Unity 에디터)가 abort되므로 실패는 null로 알린다.
-    let Some(gw) = unsafe { CStr::from_ptr(addr) }.to_str().ok().and_then(|s| s.parse::<SocketAddr>().ok()) else {
+    let Some(gw) = unsafe { CStr::from_ptr(addr) }
+        .to_str()
+        .ok()
+        .and_then(|s| s.parse::<SocketAddr>().ok())
+    else {
         return std::ptr::null_mut();
     };
-    let Ok(runtime) = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build() else {
+    let Ok(runtime) = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+    else {
         return std::ptr::null_mut();
     };
     let Ok(socket) = runtime.block_on(UdpSocket::bind("0.0.0.0:0")) else {
@@ -71,7 +79,13 @@ pub unsafe extern "C" fn x2_connect(addr: *const c_char) -> *mut Client {
         GW_TIMEOUT,
         GW_NET_TICK,
     ));
-    Box::into_raw(Box::new(Client { runtime, events, tx: None, stop, conn }))
+    Box::into_raw(Box::new(Client {
+        runtime,
+        events,
+        tx: None,
+        stop,
+        conn,
+    }))
 }
 
 /// 받은 메시지 하나를 buf에 복사하고 길이를 돌려준다. 기다리지 않는다.
@@ -93,7 +107,9 @@ pub unsafe extern "C" fn x2_poll(c: *mut Client, buf: *mut u8, cap: usize) -> i3
             }
             Ok(Event::Connected { tx, .. }) => c.tx = Some(tx),
             Ok(Event::LargeAcked { .. }) => {}
-            Ok(Event::Disconnected { .. }) | Err(TryRecvError::Disconnected) => return X2_DISCONNECTED,
+            Ok(Event::Disconnected { .. }) | Err(TryRecvError::Disconnected) => {
+                return X2_DISCONNECTED;
+            }
             Err(TryRecvError::Empty) => return X2_EMPTY,
         }
     }
@@ -132,7 +148,12 @@ pub unsafe extern "C" fn x2_send(c: *mut Client, channel: u32, buf: *const u8, l
 /// `c`는 `x2_connect`가 돌려준 값이고, 한 번만 닫는다.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn x2_close(c: *mut Client) {
-    let Client { runtime, stop, conn, .. } = *unsafe { Box::from_raw(c) };
+    let Client {
+        runtime,
+        stop,
+        conn,
+        ..
+    } = *unsafe { Box::from_raw(c) };
     let _ = stop.send(());
     let _ = runtime.block_on(conn);
 }

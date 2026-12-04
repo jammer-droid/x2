@@ -21,13 +21,16 @@ const CLIENT_NET_TICK: Duration = Duration::from_millis(50);
 #[derive(Deserialize)]
 #[serde(default)]
 struct Config {
-    hubs: Vec<String>,   // 붙을 hub 주소들. hub 샤딩의 이음매로, 지금은 1개다(ADR 0008).
+    hubs: Vec<String>, // 붙을 hub 주소들. hub 샤딩의 이음매로, 지금은 1개다(ADR 0008).
     client_addr: String, // 클라이언트가 붙는 bind 주소
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { hubs: vec!["127.0.0.1:9002".into()], client_addr: "127.0.0.1:9003".into() }
+        Self {
+            hubs: vec!["127.0.0.1:9002".into()],
+            client_addr: "127.0.0.1:9003".into(),
+        }
     }
 }
 

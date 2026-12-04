@@ -29,7 +29,8 @@ async fn main() -> Result<()> {
         Some("unreliable") => Channel::Unreliable,
         _ => panic!("usage: loss_check <ordered|unordered|unreliable>"),
     };
-    let total: u32 = std::env::var("TOTAL").map_or(TOTAL, |v| v.parse().expect("TOTAL must be u32"));
+    let total: u32 =
+        std::env::var("TOTAL").map_or(TOTAL, |v| v.parse().expect("TOTAL must be u32"));
     let (tx, mut events) = common::start().await?;
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(SEND_EVERY);

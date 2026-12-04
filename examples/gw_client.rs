@@ -26,22 +26,45 @@ async fn main() -> Result<()> {
         .expect("gw 주소 형식: 127.0.0.1:9003");
     let socket = UdpSocket::bind("0.0.0.0:0").await?;
     let (events_tx, mut events) = mpsc::unbounded_channel();
-    let net = tokio::spawn(udp::connect(socket, gw, events_tx, tokio::signal::ctrl_c(), GW_TIMEOUT, GW_NET_TICK));
+    let net = tokio::spawn(udp::connect(
+        socket,
+        gw,
+        events_tx,
+        tokio::signal::ctrl_c(),
+        GW_TIMEOUT,
+        GW_NET_TICK,
+    ));
 
     // connect가 끝나면(Ctrl-C, timeout) events가 닫혀 None을 받는다.
     while let Some(event) = events.recv().await {
         match event {
             Event::Connected { peer, tx } => {
                 info!(?peer, "connected to gw");
-                let spawn = Packet { body: Some(Body::Spawn(Spawn { id: 0, x: 250.0, y: 500.0 })) };
+                let spawn = Packet {
+                    body: Some(Body::Spawn(Spawn {
+                        id: 0,
+                        x: 250.0,
+                        y: 500.0,
+                    })),
+                };
                 tx.send_now(Channel::Ordered, spawn.encode_to_vec().into())?;
             }
-            Event::Message { channel, payload, .. } => match Packet::decode(payload) {
+            Event::Message {
+                channel, payload, ..
+            } => match Packet::decode(payload) {
                 Ok(Packet {
-                    body: Some(Body::EntityState(EntityState { update: Some(u), zone })),
+                    body:
+                        Some(Body::EntityState(EntityState {
+                            update: Some(u),
+                            zone,
+                        })),
                 }) => info!(?channel, id = u.id, x = u.x, y = u.y, zone, "state"),
-                Ok(Packet { body: Some(Body::Spawned(s)) }) => info!(id = s.id, "spawned"),
-                Ok(Packet { body: Some(Body::Despawn(d)) }) => info!(id = d.id, "despawn"),
+                Ok(Packet {
+                    body: Some(Body::Spawned(s)),
+                }) => info!(id = s.id, "spawned"),
+                Ok(Packet {
+                    body: Some(Body::Despawn(d)),
+                }) => info!(id = d.id, "despawn"),
                 Ok(packet) => warn!(?packet, "unexpected packet"),
                 Err(e) => warn!(error = %e, "bad packet"),
             },

@@ -42,7 +42,7 @@ pub struct Handoff {
 
 pub struct Zones {
     zones: Vec<Zone>,
-    owners: Vec<Owner>,             // 구역 번호 → 소유
+    owners: Vec<Owner>,            // 구역 번호 → 소유
     joining: Vec<Option<Joining>>, // 구역 번호 → 진행 중인 join
 }
 
@@ -52,12 +52,17 @@ impl Zones {
         let mut a = 0.0;
         for (i, zone) in zones.iter().enumerate() {
             if zone.x[0] != a || zone.x[1] <= a {
-                return Err(Error::Config(format!("zones[{i}].x = {:?}: must start at {a} and end after it", zone.x)));
+                return Err(Error::Config(format!(
+                    "zones[{i}].x = {:?}: must start at {a} and end after it",
+                    zone.x
+                )));
             }
             a = zone.x[1];
         }
         if a != WORLD_MAX {
-            return Err(Error::Config(format!("zones end at {a}, not WORLD_MAX {WORLD_MAX}")));
+            return Err(Error::Config(format!(
+                "zones end at {a}, not WORLD_MAX {WORLD_MAX}"
+            )));
         }
         Ok(Self {
             owners: zones.iter().map(|_| Owner::default()).collect(),
@@ -68,25 +73,46 @@ impl Zones {
 
     /// x를 담은 구역 번호
     pub fn zone_of(&self, x: f32) -> usize {
-        self.zones.iter().position(|z| x < z.x[1]).unwrap_or(self.zones.len() - 1)
+        self.zones
+            .iter()
+            .position(|z| x < z.x[1])
+            .unwrap_or(self.zones.len() - 1)
     }
 
     /// tick에 구역 zone의 entity를 움직이는 node
     pub fn authority(&self, zone: usize, tick: u64) -> Option<PeerId> {
         let owner = &self.owners[zone];
-        if tick >= owner.from_tick { owner.node } else { owner.prev }
+        if tick >= owner.from_tick {
+            owner.node
+        } else {
+            owner.prev
+        }
     }
 
     /// node가 구역 zone으로 join했다. Welcome에 실을 범위를 돌려준다. 없는 구역이면 None이다.
     pub fn join(&mut self, node: PeerId, zone: u32) -> Option<[f32; 2]> {
         let range = self.zones.get(zone as usize)?.x;
-        self.joining[zone as usize] = Some(Joining { node, waiting: Vec::new(), max_rtt: 0 });
+        self.joining[zone as usize] = Some(Joining {
+            node,
+            waiting: Vec::new(),
+            max_rtt: 0,
+        });
         Some(range)
     }
 
     /// node가 Welcome을 모두 받았다. Probe를 보낼 node(새 node와 옛 소유 node)를 돌려준다.
     pub fn large_acked(&mut self, node: PeerId) -> &[PeerId] {
-        let found = self.joining.iter_mut().zip(&self.owners).find_map(|(j, owner)| Some((j.as_mut().filter(|j| j.node == node && j.waiting.is_empty())?, owner)));
+        let found = self
+            .joining
+            .iter_mut()
+            .zip(&self.owners)
+            .find_map(|(j, owner)| {
+                Some((
+                    j.as_mut()
+                        .filter(|j| j.node == node && j.waiting.is_empty())?,
+                    owner,
+                ))
+            });
         let Some((j, owner)) = found else {
             return &[];
         };
@@ -96,7 +122,11 @@ impl Zones {
 
     /// node가 hub_time(µs)에 보낸 Probe를 now(µs)에 돌려받았다. 그 join이 기다리던 회신이 다 모이면 소유를 바꾸고 Handoff를 돌려준다.
     pub fn probe_returned(&mut self, node: PeerId, hub_time: u64, now: u64) -> Option<Handoff> {
-        let (zone, j) = self.joining.iter_mut().enumerate().find_map(|(z, j)| Some((z, j.as_mut().filter(|j| j.waiting.contains(&node))?)))?;
+        let (zone, j) = self
+            .joining
+            .iter_mut()
+            .enumerate()
+            .find_map(|(z, j)| Some((z, j.as_mut().filter(|j| j.waiting.contains(&node))?)))?;
         j.waiting.retain(|p| *p != node);
         j.max_rtt = j.max_rtt.max(now - hub_time);
         if !j.waiting.is_empty() {
@@ -107,8 +137,18 @@ impl Zones {
         let tick = SIM_TICK.as_micros() as u64;
         let from_tick = now / tick + 1 + (RTT_FACTOR * rtt).div_ceil(tick);
         let owner = &mut self.owners[zone];
-        *owner = Owner { prev: owner.node, node: Some(to), from_tick };
-        Some(Handoff { zone: zone as u32, from: owner.prev, to, from_tick, rtt })
+        *owner = Owner {
+            prev: owner.node,
+            node: Some(to),
+            from_tick,
+        };
+        Some(Handoff {
+            zone: zone as u32,
+            from: owner.prev,
+            to,
+            from_tick,
+            rtt,
+        })
     }
 
     /// node가 끊겼다. 맡던 구역의 entity는 새 소유 node가 생길 때까지 멈춘다.

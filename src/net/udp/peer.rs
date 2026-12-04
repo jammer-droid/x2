@@ -146,7 +146,8 @@ impl DataLink {
                 MsgChannel::Unordered => Channel::Unordered,
                 MsgChannel::Unreliable => Channel::Unreliable,
             };
-            self.channels[msg.channel as usize].receive(msg.msg_id, msg.payload, |p| out.push((channel, p)));
+            self.channels[msg.channel as usize]
+                .receive(msg.msg_id, msg.payload, |p| out.push((channel, p)));
         }
     }
 

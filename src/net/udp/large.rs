@@ -257,7 +257,7 @@ struct Sending {
     acked: Vec<bool>,
     num_acked: usize,
     last_sent: Vec<Option<Instant>>,
-    resent: Vec<bool>, // 두 번 이상 보낸 슬라이스. RTT 샘플에서 뺀다
+    resent: Vec<bool>,         // 두 번 이상 보낸 슬라이스. RTT 샘플에서 뺀다
     cursor: usize,             // 송신 커서: poll이 다음에 볼 슬라이스
     ack_cursor: usize,         // ack 커서: poll이 다음에 latest에서 반영할 슬라이스
     latest: Option<SliceBits>, // 수신 측의 최신 ack 상태

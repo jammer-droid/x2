@@ -456,7 +456,10 @@ mod tests {
 
     #[test]
     fn dedup_wraparound_65535_to_0_and_32768_boundary() {
-        let mut dedup = RecvWindow { next: 65534, ..Default::default() };
+        let mut dedup = RecvWindow {
+            next: 65534,
+            ..Default::default()
+        };
 
         // 65535 -> 0 wrap-around 너머 미래 번호가 먼저 도착
         assert!(accept(&mut dedup, 0));

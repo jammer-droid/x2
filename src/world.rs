@@ -91,7 +91,10 @@ fn send_sync(hub: PeerSender, start: Instant) {
                     node_time: micros(start),
                 })),
             };
-            if hub.send_now(Channel::Unreliable, Bytes::from(packet.encode_to_vec())).is_err() {
+            if hub
+                .send_now(Channel::Unreliable, Bytes::from(packet.encode_to_vec()))
+                .is_err()
+            {
                 return;
             }
             sleep(SYNC_GAP).await;
@@ -102,7 +105,13 @@ fn send_sync(hub: PeerSender, start: Instant) {
 /// TimeSyncReploy는 받는 즉시 동기화 샘플을 만들고, 가장 작은 RTT를 best로 갱신한다.
 /// Probe는 받는 즉시 그대로 돌려보낸다. tick 시작까지 미루면 그 대기가 hub가 재는 RTT에 섞인다.
 /// 다른 메시지는 pending에 추가한다.
-fn on_event(event: Event, hub: &PeerSender, start: Instant, best: &mut Option<Sample>, pending: &mut Vec<Body>) {
+fn on_event(
+    event: Event,
+    hub: &PeerSender,
+    start: Instant,
+    best: &mut Option<Sample>,
+    pending: &mut Vec<Body>,
+) {
     let Event::Message { payload, .. } = event else {
         return;
     };
@@ -133,7 +142,11 @@ fn on_event(event: Event, hub: &PeerSender, start: Instant, best: &mut Option<Sa
 /// Update에서 entity를 푼다. 게임 상태를 풀지 못하면 warn을 남기고 None이다.
 fn decode<S: Message + Default>(u: Update) -> Option<Entity<S>> {
     match S::decode(u.state) {
-        Ok(state) => Some(Entity { x: u.x, y: u.y, state }),
+        Ok(state) => Some(Entity {
+            x: u.x,
+            y: u.y,
+            state,
+        }),
         Err(e) => {
             warn!(id = u.id, error = %e, "bad game state");
             None
@@ -143,7 +156,13 @@ fn decode<S: Message + Default>(u: Update) -> Option<Entity<S>> {
 
 /// 첫 동기화를 마치고 구역 zone으로 join하고, hub 시계에 맞춰 tick을 돌며, hub가 정한 tick부터 위치가 맡은 구역 안인 entity를 game으로 움직인다.
 /// 연결이 끊기거나 다른 node가 구역을 맡는 tick이 오면 돌아온다.
-pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<Event>, start: Instant, zone: u32, mut game: G) {
+pub async fn run<G: Game>(
+    hub: PeerSender,
+    mut events: mpsc::UnboundedReceiver<Event>,
+    start: Instant,
+    zone: u32,
+    mut game: G,
+) {
     // 첫 동기화: 답이 하나라도 올 때까지 묶음을 보낸다. 그 전에는 시뮬레이션을 시작하지 않는다.
     let mut best = None;
     let mut pending = Vec::new(); // tick 시작에 반영할 hub 메시지
@@ -167,8 +186,13 @@ pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<E
     let mut n = ((micros(start) as i64 + offset) / SIM_TICK.as_micros() as i64 + 1) as u64;
     info!(offset_us = offset, tick = n, "synced");
     // hub는 join한 node의 tick이 이미 돌고 있다고 보고 소유를 넘길 tick을 정한다. 그래서 동기화를 마친 뒤 보낸다.
-    let join = Packet { body: Some(Body::Join(Join { zone })) };
-    if hub.send_now(Channel::Ordered, Bytes::from(join.encode_to_vec())).is_err() {
+    let join = Packet {
+        body: Some(Body::Join(Join { zone })),
+    };
+    if hub
+        .send_now(Channel::Ordered, Bytes::from(join.encode_to_vec()))
+        .is_err()
+    {
         return;
     }
 

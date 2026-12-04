@@ -10,7 +10,10 @@ fn main() {
     let root = here.join("../..");
     let proto_dir = here.join("proto");
     // x2.proto는 월드 계층, 나머지는 게임마다 하나다(docs/adr/0009).
-    let schemas = [proto_dir.join("x2.proto"), proto_dir.join("visualizer.proto")];
+    let schemas = [
+        proto_dir.join("x2.proto"),
+        proto_dir.join("visualizer.proto"),
+    ];
     let rust_out = root.join("src/proto");
     let cs_out = root.join("client/x2-visualizer/Assets/Scripts/Proto");
     fs::create_dir_all(&rust_out).unwrap();

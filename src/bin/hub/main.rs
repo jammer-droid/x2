@@ -13,7 +13,10 @@ use x2::SIM_TICK;
 use x2::error::Result;
 use x2::net::{Channel, Event, PeerId, PeerSender, udp};
 use x2::proto::packet::Body;
-use x2::proto::{ClientLeft, Despawn, EntityState, FromClient, Join, Packet, Probe, Spawn, Spawned, TimeSyncReply, ToClient, Update, Welcome, ZoneOwner};
+use x2::proto::{
+    ClientLeft, Despawn, EntityState, FromClient, Join, Packet, Probe, Spawn, Spawned,
+    TimeSyncReply, ToClient, Update, Welcome, ZoneOwner,
+};
 use x2::world::WORLD_MAX;
 use zones::{Zone, Zones};
 
@@ -40,7 +43,9 @@ impl Default for Config {
         Self {
             node_addr: "127.0.0.1:9001".into(),
             gw_addr: "127.0.0.1:9002".into(),
-            zones: vec![Zone { x: [0.0, WORLD_MAX] }],
+            zones: vec![Zone {
+                x: [0.0, WORLD_MAX],
+            }],
         }
     }
 }
@@ -63,7 +68,12 @@ fn despawn(
             return true;
         }
         info!(id, "despawn");
-        let packet = Bytes::from(Packet { body: Some(Body::Despawn(Despawn { id })) }.encode_to_vec());
+        let packet = Bytes::from(
+            Packet {
+                body: Some(Body::Despawn(Despawn { id })),
+            }
+            .encode_to_vec(),
+        );
         for (peer, tx) in nodes.iter().map(|(peer, (_, tx))| (peer, tx)).chain(gws) {
             if let Err(e) = tx.send_now(Channel::Ordered, packet.clone()) {
                 warn!(?peer, error = %e, "send despawn failed");
@@ -261,7 +271,11 @@ async fn main() -> Result<()> {
     let gw_socket = UdpSocket::bind(&config.gw_addr).await?;
     let (node_tx, node_rx) = mpsc::unbounded_channel();
     let (gw_tx, gw_rx) = mpsc::unbounded_channel();
-    info!(node = config.node_addr, gw = config.gw_addr, "hub listening");
+    info!(
+        node = config.node_addr,
+        gw = config.gw_addr,
+        "hub listening"
+    );
     let node_serve = tokio::spawn(udp::serve(
         node_socket,
         node_tx,

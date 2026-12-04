@@ -23,7 +23,10 @@ struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { hub_addr: "127.0.0.1:9001".into(), zone: 0 }
+        Self {
+            hub_addr: "127.0.0.1:9001".into(),
+            zone: 0,
+        }
     }
 }
 
@@ -43,7 +46,14 @@ async fn main() -> Result<()> {
             _ = done_rx => {}
         }
     };
-    let conn = tokio::spawn(udp::connect(socket, hub_addr, events_tx, shutdown, HUB_TIMEOUT, HUB_NET_TICK));
+    let conn = tokio::spawn(udp::connect(
+        socket,
+        hub_addr,
+        events_tx,
+        shutdown,
+        HUB_TIMEOUT,
+        HUB_NET_TICK,
+    ));
     // connect가 Connected 없이 끝나면(Timeout) None이 온다.
     if let Some(Event::Connected { tx: hub, .. }) = events_rx.recv().await {
         info!(addr = %hub_addr, zone = config.zone, "connected to hub");

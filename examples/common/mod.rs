@@ -67,7 +67,10 @@ async fn spawn_proxy(bind: &str, server: SocketAddr) -> Result<SocketAddr> {
 }
 
 /// bind에서 server에 udp::connect하고, 연결되면 클라이언트의 PeerSender와 events를 돌려준다.
-async fn connect(bind: &str, server: SocketAddr) -> Result<(PeerSender, mpsc::UnboundedReceiver<Event>)> {
+async fn connect(
+    bind: &str,
+    server: SocketAddr,
+) -> Result<(PeerSender, mpsc::UnboundedReceiver<Event>)> {
     let socket = UdpSocket::bind(bind).await?;
     let (events_tx, mut events) = mpsc::unbounded_channel();
     tokio::spawn(udp::connect(
