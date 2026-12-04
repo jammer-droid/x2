@@ -141,6 +141,7 @@ pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<E
     info!(offset_us = offset, tick = n, "synced");
 
     let mut range = None; // 맡은 구역의 (x_min, x_max). Welcome을 반영하면 정해진다.
+    let mut despawned = Vec::new(); // Welcome 전에 받은 Despawn id. 스냅샷에서 되살리지 않는다.
     let mut entities: HashMap<u32, Entity<G::State>> = HashMap::new(); // 아는 entity의 최신 상태
     let dt = SIM_TICK.as_secs_f32();
     let mut resync = tokio::time::interval_at(Instant::now() + RESYNC_EVERY, RESYNC_EVERY);
@@ -155,9 +156,10 @@ pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<E
                         Body::Welcome(w) => {
                             info!(node = w.node, zone, x_min = w.x_min, x_max = w.x_max, entities = w.entities.len(), tick = n, "welcome");
                             range = Some((w.x_min, w.x_max));
-                            // Welcome은 Large라 뒤에 보낸 Spawn·Update가 먼저 와 있을 수 있다. 그쪽이 더 새 상태다.
+                            // Welcome은 Large라 뒤에 보낸 Spawn·Update·Despawn이 먼저 와 있을 수 있다. 그쪽이 더 새 상태다.
                             for u in w.entities {
-                                if let Entry::Vacant(slot) = entities.entry(u.id)
+                                if !despawned.contains(&u.id)
+                                    && let Entry::Vacant(slot) = entities.entry(u.id)
                                     && let Some(e) = decode(u)
                                 {
                                     slot.insert(e);
@@ -171,6 +173,9 @@ pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<E
                         Body::Despawn(d) => {
                             info!(id = d.id, tick = n, "despawn");
                             entities.remove(&d.id);
+                            if range.is_none() {
+                                despawned.push(d.id);
+                            }
                         }
                         Body::Update(u) => {
                             let id = u.id;
