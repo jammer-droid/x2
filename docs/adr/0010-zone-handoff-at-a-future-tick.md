@@ -16,7 +16,7 @@ node를 무중단으로 교체하려면 구역 z를 맡은 node A가 돌고 있�
 ## Consequences
 
 - 권한 node는 그 tick에 entity 위치를 담은 구역의 소유 node다. entity별 `Authority` 메시지는 없어진다.
-- T = 지금 tick + 1 + ⌈3 × max(RTT_A, RTT_B) ÷ SIM_TICK⌉. 3배는 `ZoneOwner`의 편도(0.5 RTT)에 재전송 한 번의 대기(RTO = 2 RTT)를 더한 값이고, 1은 node의 tick 위상이 어긋나는 몫이다.
+- T = 지금 tick + 1 + ⌈3 × max(RTT_A, RTT_B, SIM_TICK) ÷ SIM_TICK⌉. 3배는 `ZoneOwner`의 편도(0.5 RTT)에 재전송 한 번의 대기(RTO = 2 RTT)를 더한 값이고, 1은 node의 tick 위상이 어긋나는 몫이다. RTT를 SIM_TICK보다 짧게 보지 않는 것은 node가 `ZoneOwner`를 tick 시작에만 반영해서, localhost처럼 RTT가 수 ms면 여유가 tick 한두 개로 줄기 때문이다.
 - 빠진 tick을 따라잡을지는 게임 계층이 정한다. 월드 계층은 tick마다 step을 한 번만 돈다. 이양 구간에 A의 T−1 `Update`를 잃으면 B는 그 앞 상태에서 한 번 step하고, hub가 받는 tick 번호에 빈칸 하나가 생긴다.
 - 구역 소유와 그 변경 절차는 hub의 `Zones`(`src/bin/hub/zones.rs`)가, node의 단계는 `world.rs`의 `Phase`가 맡는다.
 - 맡은 구역이 모두 넘어간 node는 스스로 종료한다.

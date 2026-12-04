@@ -9,6 +9,9 @@ use x2::world::WORLD_MAX;
 
 // 소유를 바꾸는 tick의 여유는 잰 RTT의 이만큼이다. ZoneOwner(Ordered)의 편도 0.5 RTT에 재전송 한 번의 대기(RTO = 2 × RTT)를 더했다.
 const RTT_FACTOR: u64 = 3;
+// 잰 RTT가 이보다 짧아도 이 값으로 본다(µs). localhost의 RTT(수 ms)는 tick보다 훨씬 짧지만, node는 ZoneOwner를 tick 시작에만 반영하고
+// tick 위상도 hub와 조금 어긋나 여유가 tick 한두 개로 줄어든다.
+const MIN_RTT: u64 = SIM_TICK.as_micros() as u64;
 
 /// 구역 하나. y는 월드 전체다.
 #[derive(Deserialize)]
@@ -135,7 +138,7 @@ impl Zones {
         let (to, rtt) = (j.node, j.max_rtt);
         self.joining[zone] = None;
         let tick = SIM_TICK.as_micros() as u64;
-        let from_tick = now / tick + 1 + (RTT_FACTOR * rtt).div_ceil(tick);
+        let from_tick = now / tick + 1 + (RTT_FACTOR * rtt.max(MIN_RTT)).div_ceil(tick);
         let owner = &mut self.owners[zone];
         *owner = Owner {
             prev: owner.node,
