@@ -11,7 +11,7 @@ use tokio::time::{Instant, MissedTickBehavior, sleep, sleep_until};
 use tracing::{info, warn};
 
 use crate::SIM_TICK;
-use crate::net::{Channel, Event, PeerSender};
+use crate::net::{Channel, DisconnectReason, Event, PeerSender};
 use crate::proto::packet::Body;
 use crate::proto::{Join, Packet, TimeSync, Update};
 
@@ -104,19 +104,21 @@ fn send_sync(hub: PeerSender, start: Instant) {
 
 /// TimeSyncReploy는 받는 즉시 동기화 샘플을 만들고, 가장 작은 RTT를 best로 갱신한다.
 /// Probe는 받는 즉시 그대로 돌려보낸다. tick 시작까지 미루면 그 대기가 hub가 재는 RTT에 섞인다.
-/// 다른 메시지는 pending에 추가한다.
+/// 다른 메시지는 pending에 추가한다. hub 연결이 끝났으면 그 이유를 돌려준다.
 fn on_event(
     event: Event,
     hub: &PeerSender,
     start: Instant,
     best: &mut Option<Sample>,
     pending: &mut Vec<Body>,
-) {
-    let Event::Message { payload, .. } = event else {
-        return;
+) -> Option<DisconnectReason> {
+    let payload = match event {
+        Event::Message { payload, .. } => payload,
+        Event::Disconnected { reason, .. } => return Some(reason),
+        _ => return None,
     };
     let Ok(Packet { body: Some(body) }) = Packet::decode(payload.clone()) else {
-        return;
+        return None;
     };
     let reply = match body {
         Body::TimeSyncReply(reply) => reply,
@@ -124,11 +126,11 @@ fn on_event(
             if let Err(e) = hub.send_now(Channel::Unordered, payload) {
                 warn!(error = %e, "send probe failed");
             }
-            return;
+            return None;
         }
         body => {
             pending.push(body);
-            return;
+            return None;
         }
     };
     let recv = micros(start);
@@ -137,6 +139,7 @@ fn on_event(
     if best.is_none_or(|b| rtt < b.rtt) {
         *best = Some(Sample { rtt, offset });
     }
+    None
 }
 
 /// Update에서 entity를 푼다. 게임 상태를 풀지 못하면 warn을 남기고 None이다.
@@ -154,15 +157,24 @@ fn decode<S: Message + Default>(u: Update) -> Option<Entity<S>> {
     }
 }
 
+/// run이 끝난 이유. node의 종료 코드를 정한다.
+pub enum End {
+    /// 다른 node가 구역을 맡는 tick이 왔다.
+    HandedOff,
+    /// hub 연결이 끝났다. Ctrl-C로 끝냈으면 `Shutdown`이다.
+    Disconnected(DisconnectReason),
+}
+
 /// 첫 동기화를 마치고 구역 zone으로 join하고, hub 시계에 맞춰 tick을 돌며, hub가 정한 tick부터 위치가 맡은 구역 안인 entity를 game으로 움직인다.
-/// 연결이 끊기거나 다른 node가 구역을 맡는 tick이 오면 돌아온다.
+/// 연결이 끊기거나 다른 node가 구역을 맡는 tick이 오면 그 이유를 돌려준다.
+/// events는 빌려 받는다. 돌아온 뒤에도 events가 열려 있어야 connect가 hub에 disconnect를 보내고 끝난다.
 pub async fn run<G: Game>(
     hub: PeerSender,
-    mut events: mpsc::UnboundedReceiver<Event>,
+    events: &mut mpsc::UnboundedReceiver<Event>,
     start: Instant,
     zone: u32,
     mut game: G,
-) {
+) -> End {
     // 첫 동기화: 답이 하나라도 올 때까지 묶음을 보낸다. 그 전에는 시뮬레이션을 시작하지 않는다.
     let mut best = None;
     let mut pending = Vec::new(); // tick 시작에 반영할 hub 메시지
@@ -171,9 +183,8 @@ pub async fn run<G: Game>(
         let deadline = Instant::now() + SYNC_GAP * (SYNC_SAMPLES - 1) + SYNC_WAIT;
         loop {
             tokio::select! {
-                event = events.recv() => match event {
-                    Some(event) => on_event(event, &hub, start, &mut best, &mut pending),
-                    None => return,
+                Some(event) = events.recv() => if let Some(reason) = on_event(event, &hub, start, &mut best, &mut pending) {
+                    return End::Disconnected(reason);
                 },
                 _ = sleep_until(deadline) => break,
             }
@@ -189,12 +200,8 @@ pub async fn run<G: Game>(
     let join = Packet {
         body: Some(Body::Join(Join { zone })),
     };
-    if hub
-        .send_now(Channel::Ordered, Bytes::from(join.encode_to_vec()))
-        .is_err()
-    {
-        return;
-    }
+    // 송신이 실패하면 connect가 끝난 것이다. 끝난 이유는 events의 Disconnected로 온다.
+    let _ = hub.send_now(Channel::Ordered, Bytes::from(join.encode_to_vec()));
 
     let mut me = None; // Welcome이 알려 준 내 node id
     let mut phase = Phase::Joining;
@@ -255,7 +262,7 @@ pub async fn run<G: Game>(
                     && n >= until_tick
                 {
                     info!(zone, tick = n, "zone handed off");
-                    return;
+                    return End::HandedOff;
                 }
                 // 위치가 맡은 구역 안인 entity만 움직인다. 넘겨받은 entity는 받은 게임 상태에서 이어서 움직인다.
                 if phase.steps(n)
@@ -271,16 +278,11 @@ pub async fn run<G: Game>(
                         let channel = if inside(e.x) { Channel::Unreliable } else { Channel::Ordered };
                         let update = Update { id: *id, tick: n, x: e.x, y: e.y, state: Bytes::from(e.state.encode_to_vec()) };
                         let packet = Packet { body: Some(Body::Update(update)) };
-                        // 연결이 끊기면(Ctrl-C, timeout) connect가 끝나며 송신 채널이 닫힌다.
-                        if hub.send(channel, Bytes::from(packet.encode_to_vec())).is_err() {
-                            return;
-                        }
+                        let _ = hub.send(channel, Bytes::from(packet.encode_to_vec()));
                     }
                 }
                 // tick을 마치며 flush해 net tick을 기다리지 않고 보낸다.
-                if hub.flush().is_err() {
-                    return;
-                }
+                let _ = hub.flush();
                 n += 1;
             }
             _ = resync.tick() => {
@@ -292,7 +294,9 @@ pub async fn run<G: Game>(
                 }
                 send_sync(hub.clone(), start);
             }
-            Some(event) = events.recv() => on_event(event, &hub, start, &mut best, &mut pending),
+            Some(event) = events.recv() => if let Some(reason) = on_event(event, &hub, start, &mut best, &mut pending) {
+                return End::Disconnected(reason);
+            },
         }
     }
 }

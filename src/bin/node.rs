@@ -4,10 +4,11 @@ use serde::Deserialize;
 use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
-use tracing::info;
-use x2::error::Result;
-use x2::net::{Event, udp};
+use tracing::{info, warn};
+use x2::error::{Error, Result};
+use x2::net::{DisconnectReason, Event, udp};
 use x2::visualizer::Visualizer;
+use x2::world::End;
 
 const HUB_TIMEOUT: Duration = Duration::from_secs(10);
 // net의 재전송·heartbeat 주기. 시뮬레이션 tick과는 뜻이 다르다.
@@ -38,7 +39,7 @@ async fn main() -> Result<()> {
     let hub_addr = x2::config::resolve(&config.hub_addr).await?;
     let socket = UdpSocket::bind("0.0.0.0:0").await?;
     let (events_tx, mut events_rx) = mpsc::unbounded_channel();
-    // world::run이 돌아오면(다른 node가 구역을 맡음) done을 drop해 hub에 disconnect를 보내고 끝낸다.
+    // world::run이 구역을 넘기고 돌아오면 done을 drop해 hub에 disconnect를 보내고 끝낸다.
     let (done, done_rx) = oneshot::channel::<()>();
     let shutdown = async move {
         tokio::select! {
@@ -54,11 +55,22 @@ async fn main() -> Result<()> {
         HUB_TIMEOUT,
         HUB_NET_TICK,
     ));
-    // connect가 Connected 없이 끝나면(Timeout) None이 온다.
-    if let Some(Event::Connected { tx: hub, .. }) = events_rx.recv().await {
-        info!(addr = %hub_addr, zone = config.zone, "connected to hub");
-        x2::world::run(hub, events_rx, start, config.zone, Visualizer).await;
-    }
+    // connect가 Connected 없이 끝나면(Timeout) None이 오고, connect가 Err를 돌려준다.
+    let end = match events_rx.recv().await {
+        Some(Event::Connected { tx: hub, .. }) => {
+            info!(addr = %hub_addr, zone = config.zone, "connected to hub");
+            Some(x2::world::run(hub, &mut events_rx, start, config.zone, Visualizer).await)
+        }
+        _ => None,
+    };
     drop(done);
-    conn.await.expect("udp::connect panicked")
+    conn.await.expect("udp::connect panicked")?;
+    // hub를 잃었으면 0이 아닌 종료 코드로 끝나 supervisor가 다시 띄우게 한다. 구역을 넘겼거나 Ctrl-C면 0이다.
+    match end {
+        Some(End::Disconnected(reason)) if reason != DisconnectReason::Shutdown => {
+            warn!(?reason, "hub lost");
+            Err(Error::Closed)
+        }
+        _ => Ok(()),
+    }
 }
