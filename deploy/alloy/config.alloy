@@ -1,9 +1,9 @@
-// x2의 Alloy 설정. journald의 x2 유닛 로그는 Grafana Cloud Loki로, 호스트와 hub·gw·node 지표는 Prometheus로 보낸다.
+// x2 호스트들의 Alloy 설정. journald의 x2 유닛 로그는 Grafana Cloud Loki로, 호스트와 hub·gw·node 지표는 Prometheus로 보낸다.
 // 토큰은 alloy.service.d/token.conf의 LoadCredential이 $CREDENTIALS_DIRECTORY에 넣어 준다.
 
 loki.source.journal "x2" {
   matches    = "_SYSTEMD_UNIT=x2.service"
-  labels     = {instance = "x2"}
+  labels     = {instance = constants.hostname} // 지표의 instance(호스트 이름)와 같은 값이라 대시보드가 한 변수로 거른다.
   forward_to = [loki.process.x2.receiver]
 }
 

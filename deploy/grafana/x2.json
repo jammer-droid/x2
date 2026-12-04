@@ -6,11 +6,22 @@
   "templating": {
     "list": [
       {
+        "name": "instance",
+        "label": "host",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "grafanacloud-prom" },
+        "query": { "qryType": 1, "query": "label_values(up{job=\"integrations/process\"}, instance)" },
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "current": { "text": "All", "value": "$__all" }
+      },
+      {
         "name": "process",
         "label": "process",
         "type": "query",
         "datasource": { "type": "loki", "uid": "grafanacloud-logs" },
-        "query": { "type": 1, "label": "process", "stream": "{instance=\"x2\"}" },
+        "query": { "type": 1, "label": "process", "stream": "{instance=~\"$instance\"}" },
         "refresh": 2,
         "includeAll": true,
         "multi": true,
@@ -22,14 +33,14 @@
   "panels": [
     {
       "type": "stat",
-      "title": "프로세스 수 (정상: hub 1, gw 1, node 2)",
+      "title": "프로세스 수 (정상: x2는 hub 1, gw 1, node 2 / x2-gw는 gw 1)",
       "gridPos": { "x": 0, "y": 0, "w": 8, "h": 6 },
       "datasource": { "type": "prometheus", "uid": "grafanacloud-prom" },
       "targets": [
         {
           "refId": "A",
-          "expr": "namedprocess_namegroup_num_procs{instance=\"x2\"}",
-          "legendFormat": "{{groupname}}",
+          "expr": "namedprocess_namegroup_num_procs{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} {{groupname}}",
           "instant": true
         }
       ],
@@ -48,8 +59,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (process) (count_over_time({instance=\"x2\", process=~\"$process\"} |~ \"(hub|gw) listening|node: connected to hub\" [$__auto]))",
-          "legendFormat": "{{process}}"
+          "expr": "sum by (instance, process) (count_over_time({instance=~\"$instance\", process=~\"$process\"} |~ \"(hub|gw) listening|node: connected to hub\" [$__auto]))",
+          "legendFormat": "{{instance}} {{process}}"
         }
       ],
       "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 80 }, "decimals": 0 } }
@@ -62,8 +73,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (groupname) (rate(namedprocess_namegroup_cpu_seconds_total{instance=\"x2\"}[$__rate_interval]))",
-          "legendFormat": "{{groupname}}"
+          "expr": "sum by (instance, groupname) (rate(namedprocess_namegroup_cpu_seconds_total{instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{instance}} {{groupname}}"
         }
       ],
       "fieldConfig": { "defaults": { "unit": "percentunit" } }
@@ -76,8 +87,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "namedprocess_namegroup_memory_bytes{instance=\"x2\", memtype=\"resident\"}",
-          "legendFormat": "{{groupname}}"
+          "expr": "namedprocess_namegroup_memory_bytes{instance=~\"$instance\", memtype=\"resident\"}",
+          "legendFormat": "{{instance}} {{groupname}}"
         }
       ],
       "fieldConfig": { "defaults": { "unit": "bytes" } }
@@ -87,7 +98,7 @@
       "title": "로그",
       "gridPos": { "x": 0, "y": 14, "w": 24, "h": 14 },
       "datasource": { "type": "loki", "uid": "grafanacloud-logs" },
-      "targets": [ { "refId": "A", "expr": "{instance=\"x2\", process=~\"$process\"}" } ],
+      "targets": [ { "refId": "A", "expr": "{instance=~\"$instance\", process=~\"$process\"}" } ],
       "options": { "showLabels": true, "sortOrder": "Descending", "wrapLogMessage": true }
     }
   ]
