@@ -29,8 +29,8 @@ struct Owner {
 
 /// 진행 중인 join. node가 Welcome을 모두 받으면 waiting에 Probe 회신을 기다릴 node를 채운다.
 struct Joining {
-    node: PeerId,
-    waiting: Vec<PeerId>, // Welcome을 모두 받기 전에는 비어 있다.
+    node: PeerId,         // join을 하려고 하는 대상 node
+    waiting: Vec<PeerId>, // Probe를 하기 위한 node 목록
     max_rtt: u64,         // 지금까지 돌아온 회신의 가장 큰 RTT(µs)
 }
 
@@ -44,7 +44,7 @@ pub struct Handoff {
 }
 
 pub struct Zones {
-    zones: Vec<Zone>,
+    zones: Vec<Zone>,              // 구역 번후 → 구역 정보
     owners: Vec<Owner>,            // 구역 번호 → 소유
     joining: Vec<Option<Joining>>, // 구역 번호 → 진행 중인 join
 }
@@ -103,15 +103,18 @@ impl Zones {
         Some(range)
     }
 
-    /// node가 Welcome을 모두 받았다. Probe를 보낼 node(새 node와 옛 소유 node)를 돌려준다.
+    /// node가 Welcome을 모두 받았을 때 호출한다.
+    /// 권한 이양을 위한 Probe를 보낼 node 목록을 찾아 반환한다.(join을 하는 node도 waiting에 포함)
     pub fn large_acked(&mut self, node: PeerId) -> &[PeerId] {
         let found = self
             .joining
             .iter_mut()
-            .zip(&self.owners)
+            .zip(&self.owners) // (Option<Joining>, Owner)
             .find_map(|(j, owner)| {
                 Some((
                     j.as_mut()
+                        // 1. 해당 구역의 첫 owner가 되는 경우, 2. join을 통해 새로운 owner가 되는 경우
+                        // 모두 waiting은 비어 있어야 한다.
                         .filter(|j| j.node == node && j.waiting.is_empty())?,
                     owner,
                 ))
@@ -125,18 +128,28 @@ impl Zones {
 
     /// node가 hub_time(µs)에 보낸 Probe를 now(µs)에 돌려받았다. 그 join이 기다리던 회신이 다 모이면 소유를 바꾸고 Handoff를 돌려준다.
     pub fn probe_returned(&mut self, node: PeerId, hub_time: u64, now: u64) -> Option<Handoff> {
+        // 회신한 node가 속한 join을 찾는다.
+        // None이면 기다리지 않는 회신 or 이미 끝난 join의 늦은 회신
         let (zone, j) = self
             .joining
             .iter_mut()
             .enumerate()
             .find_map(|(z, j)| Some((z, j.as_mut().filter(|j| j.waiting.contains(&node))?)))?;
+
+        // 회신을 받았으니 waiting에서 node를 제거
         j.waiting.retain(|p| *p != node);
+
+        // 최대 RTT를 사용해 네트워크 지연이 발생해도 from_tick 안에 ZoneOwner를 전달할 수 있게 한다.
         j.max_rtt = j.max_rtt.max(now - hub_time);
+
+        // waiting이 아직 남아 있으면 probe를 더 진행해야 한다.
         if !j.waiting.is_empty() {
             return None;
         }
+
+        // probe 회신이 모두 모였으면 T를 계산해 handoff 반환
         let (to, rtt) = (j.node, j.max_rtt);
-        self.joining[zone] = None;
+        self.joining[zone] = None;  // probe 완료 이후 joining을 None으로
         let tick = SIM_TICK.as_micros() as u64;
         let from_tick = now / tick + 1 + (RTT_FACTOR * rtt.max(MIN_RTT)).div_ceil(tick);
         let owner = &mut self.owners[zone];
