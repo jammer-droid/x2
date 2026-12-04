@@ -163,12 +163,14 @@ fn decode<S: Message + Default>(u: Update) -> Option<Entity<S>> {
 pub enum End {
     /// 다른 node가 구역을 맡는 tick이 왔다.
     HandedOff,
+    /// hub가 join을 거절했다. 구역의 소유 변경이 진행 중이거나 없는 구역 번호다.
+    Rejected,
     /// hub 연결이 끝났다. Ctrl-C로 끝냈으면 `Shutdown`, connect가 소켓 I/O 오류로 끝났으면 `Error`다.
     Disconnected(DisconnectReason),
 }
 
 /// 첫 동기화를 마치고 구역 zone으로 join하고, hub 시계에 맞춰 tick을 돌며, hub가 정한 tick부터 위치가 맡은 구역 안인 entity를 game으로 움직인다.
-/// 연결이 끊기거나 다른 node가 구역을 맡는 tick이 오면 그 이유를 돌려준다.
+/// 연결이 끊기거나, join이 거절되거나, 다른 node가 구역을 맡는 tick이 오면 그 이유를 돌려준다.
 /// events는 빌려 받는다. 돌아온 뒤에도 events가 열려 있어야 connect가 hub에 disconnect를 보내고 끝난다.
 pub async fn run<G: Game>(
     hub: PeerSender,
@@ -257,6 +259,7 @@ pub async fn run<G: Game>(
                             phase = if Some(o.node) == me { Phase::Owning { from_tick: o.from_tick } } else { Phase::Leaving { until_tick: o.from_tick } };
                         }
                         Body::ZoneOwner(_) => {}
+                        Body::JoinRejected(_) => return End::Rejected,
                         body => warn!(?body, "unexpected packet"),
                     }
                 }

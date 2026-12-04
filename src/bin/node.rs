@@ -65,11 +65,15 @@ async fn main() -> Result<()> {
     };
     drop(done);
     conn.await.expect("udp::connect panicked")?;
-    // hub를 잃었으면 0이 아닌 종료 코드로 끝나 supervisor가 다시 띄우게 한다. 구역을 넘겼거나 Ctrl-C면 0이다.
+    // hub를 잃었거나 join이 거절되었으면 0이 아닌 종료 코드로 끝나 supervisor가 다시 띄우게 한다. 구역을 넘겼거나 Ctrl-C면 0이다.
     match end {
         Some(End::Disconnected(reason)) if reason != DisconnectReason::Shutdown => {
             warn!(?reason, "hub lost");
             Err(Error::Closed)
+        }
+        Some(End::Rejected) => {
+            warn!(zone = config.zone, "join rejected");
+            Err(Error::Rejected)
         }
         _ => Ok(()),
     }

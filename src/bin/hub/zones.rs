@@ -49,6 +49,18 @@ pub struct Zones {
     joining: Vec<Option<Joining>>, // 구역 번호 → 진행 중인 join
 }
 
+/// join을 거절한 이유
+#[derive(Debug, PartialEq)]
+pub enum Rejected {
+    NoSuchZone,
+    /// 다른 node의 join이 진행 중이다.
+    Joining,
+    /// 정해진 소유 변경의 from_tick 전이다.
+    HandingOff {
+        from_tick: u64,
+    },
+}
+
 impl Zones {
     /// 구역 배치가 x 0부터 WORLD_MAX까지 빈틈과 겹침 없이 덮어야 한다.
     pub fn new(zones: Vec<Zone>) -> Result<Self> {
@@ -97,15 +109,25 @@ impl Zones {
         self.owners[zone].node
     }
 
-    /// node가 구역 zone으로 join했다. Welcome에 실을 범위를 돌려준다. 없는 구역이면 None이다.
-    pub fn join(&mut self, node: PeerId, zone: u32) -> Option<[f32; 2]> {
-        let range = self.zones.get(zone as usize)?.x;
-        self.joining[zone as usize] = Some(Joining {
+    /// node가 now(µs)에 구역 zone으로 join했다. Welcome에 실을 범위를 돌려준다.
+    pub fn join(&mut self, node: PeerId, zone: u32, now: u64) -> Result<[f32; 2], Rejected> {
+        let range = self.zones.get(zone as usize).ok_or(Rejected::NoSuchZone)?.x;
+        // 소유 변경은 구역마다 한 번에 하나다. 진행 중인 join을 덮어쓰면 그 join이 끝나지 않고,
+        // from_tick 전에 다음 소유 변경을 정하면 약속한 from_tick보다 먼저 권한 node가 바뀐다.
+        let slot = &mut self.joining[zone as usize];
+        if slot.is_some() {
+            return Err(Rejected::Joining);
+        }
+        let from_tick = self.owners[zone as usize].from_tick;
+        if now / (SIM_TICK.as_micros() as u64) < from_tick {
+            return Err(Rejected::HandingOff { from_tick });
+        }
+        *slot = Some(Joining {
             node,
             waiting: Vec::new(),
             max_rtt: 0,
         });
-        Some(range)
+        Ok(range)
     }
 
     /// node가 Welcome을 모두 받았을 때 호출한다.
@@ -227,7 +249,7 @@ mod tests {
 
     /// node가 구역 0으로 join해 Welcome을 모두 받고, Probe를 받은 node가 모두 now(µs)에 회신한다. 그렇게 정해진 소유 변경을 돌려준다.
     fn handoff(zones: &mut Zones, node: PeerId, now: u64) -> Handoff {
-        zones.join(node, 0).unwrap();
+        zones.join(node, 0, now).unwrap();
         let waiting = zones.large_acked(node).to_vec();
         waiting
             .into_iter()
@@ -255,7 +277,7 @@ mod tests {
         let (a, b) = (peer(1), peer(2));
         let first = handoff(&mut zones, a, 0);
         let now = first.from_tick * TICK;
-        zones.join(b, 0).unwrap();
+        zones.join(b, 0, now).unwrap();
         zones.large_acked(b);
 
         assert!(zones.left(a, now).is_none());
@@ -271,7 +293,7 @@ mod tests {
         let (a, b) = (peer(1), peer(2));
         let first = handoff(&mut zones, a, 0);
         let now = first.from_tick * TICK;
-        zones.join(b, 0).unwrap();
+        zones.join(b, 0, now).unwrap();
         zones.large_acked(b);
         assert!(zones.probe_returned(b, now, now).is_none());
 
@@ -287,7 +309,7 @@ mod tests {
         let (a, b) = (peer(1), peer(2));
         let first = handoff(&mut zones, a, 0);
         let now = first.from_tick * TICK;
-        zones.join(b, 0).unwrap();
+        zones.join(b, 0, now).unwrap();
         zones.large_acked(b);
         assert!(zones.probe_returned(a, now, now).is_none());
 
@@ -296,5 +318,43 @@ mod tests {
 
         assert_eq!(zones.authority(0, first.from_tick + 1000), Some(a));
         assert_eq!(zones.owner(0), Some(a));
+    }
+
+    #[test]
+    fn join_to_a_zone_with_a_join_in_progress_is_rejected() {
+        let mut zones = one_zone();
+        let (a, b, c) = (peer(1), peer(2), peer(3));
+        let first = handoff(&mut zones, a, 0);
+        let now = first.from_tick * TICK;
+        zones.join(b, 0, now).unwrap();
+
+        assert_eq!(zones.join(c, 0, now), Err(Rejected::Joining));
+
+        // 앞 join은 덮어쓰이지 않고 그대로 끝난다.
+        assert!(zones.large_acked(c).is_empty());
+        let waiting = zones.large_acked(b).to_vec();
+        let h = waiting
+            .into_iter()
+            .filter_map(|p| zones.probe_returned(p, now, now))
+            .last()
+            .unwrap();
+        assert_eq!((h.from, h.to), (Some(a), b));
+        assert_eq!(zones.authority(0, h.from_tick), Some(b));
+    }
+
+    #[test]
+    fn join_after_a_decided_handoff_is_rejected_until_its_from_tick() {
+        let mut zones = one_zone();
+        let (a, b, c) = (peer(1), peer(2), peer(3));
+        let first = handoff(&mut zones, a, 0);
+        let h = handoff(&mut zones, b, first.from_tick * TICK);
+
+        assert_eq!(
+            zones.join(c, 0, h.from_tick * TICK - 1),
+            Err(Rejected::HandingOff {
+                from_tick: h.from_tick
+            })
+        );
+        assert!(zones.join(c, 0, h.from_tick * TICK).is_ok());
     }
 }

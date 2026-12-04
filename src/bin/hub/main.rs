@@ -14,8 +14,8 @@ use x2::error::Result;
 use x2::net::{Channel, Event, PeerId, PeerSender, udp};
 use x2::proto::packet::Body;
 use x2::proto::{
-    ClientLeft, Despawn, EntityState, FromClient, Join, Packet, Probe, Spawn, Spawned,
-    TimeSyncReply, ToClient, Update, Welcome, ZoneOwner,
+    ClientLeft, Despawn, EntityState, FromClient, Join, JoinRejected, Packet, Probe, Spawn,
+    Spawned, TimeSyncReply, ToClient, Update, Welcome, ZoneOwner,
 };
 use x2::world::WORLD_MAX;
 use zones::{Handoff, Zone, Zones};
@@ -253,11 +253,18 @@ async fn run(
                     Ok(Packet {
                         body: Some(Body::Join(Join { zone })),
                     }) => {
-                        let Some([x_min, x_max]) = zones.join(peer, zone) else {
-                            warn!(?peer, zone, "join dropped: no such zone");
-                            continue;
-                        };
                         let (node, tx) = &nodes[&peer];
+                        // 거절된 node는 0이 아닌 종료 코드로 끝나고, supervisor가 다시 띄우는 것이 재시도다. hub는 대기열을 두지 않는다.
+                        let [x_min, x_max] = match zones.join(peer, zone, micros()) {
+                            Ok(range) => range,
+                            Err(reason) => {
+                                warn!(?peer, node, zone, ?reason, now_tick = now_tick(), "join rejected");
+                                if let Err(e) = tx.send_now(Channel::Ordered, Bytes::from(Packet { body: Some(Body::JoinRejected(JoinRejected {})) }.encode_to_vec())) {
+                                    warn!(?peer, error = %e, "send to node failed");
+                                }
+                                continue;
+                            }
+                        };
                         let snapshot: Vec<Update> = entities.values().filter(|e| zones.zone_of(e.update.x) == zone as usize).map(|e| e.update.clone()).collect();
                         info!(?peer, node, zone, entities = snapshot.len(), "join");
                         let welcome = Packet { body: Some(Body::Welcome(Welcome { node: *node, x_min, x_max, entities: snapshot })) };

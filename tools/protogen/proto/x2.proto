@@ -42,6 +42,10 @@ message Welcome {
   repeated Update entities = 4;
 }
 
+// hub→node. Ordered. Join의 답으로 Welcome 대신 보낸다. 구역의 소유 변경이 진행 중이거나 없는 구역 번호다.
+// node는 0이 아닌 종료 코드로 끝나고, supervisor의 재시작이 재시도다.
+message JoinRejected {}
+
 // hub→모든 node. Ordered. node id node가 tick 번호 from_tick부터 구역 zone을 맡는다.
 // hub는 node가 Welcome을 모두 받은 뒤에 보낸다. 옛 소유 node는 from_tick − 1까지 움직이고 끝낸다.
 message ZoneOwner {
@@ -107,5 +111,6 @@ message Packet {
     ToClient to_client = 12;
     Join join = 13;
     Probe probe = 14;
+    JoinRejected join_rejected = 15;
   }
 }

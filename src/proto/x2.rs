@@ -55,6 +55,10 @@ pub struct Welcome {
     #[prost(message, repeated, tag = "4")]
     pub entities: ::prost::alloc::vec::Vec<Update>,
 }
+/// hub→node. Ordered. Join의 답으로 Welcome 대신 보낸다. 구역의 소유 변경이 진행 중이거나 없는 구역 번호다.
+/// node는 0이 아닌 종료 코드로 끝나고, supervisor의 재시작이 재시도다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct JoinRejected {}
 /// hub→모든 node. Ordered. node id node가 tick 번호 from_tick부터 구역 zone을 맡는다.
 /// hub는 node가 Welcome을 모두 받은 뒤에 보낸다. 옛 소유 node는 from_tick − 1까지 움직이고 끝낸다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -122,7 +126,7 @@ pub struct ToClient {
 pub struct Packet {
     #[prost(
         oneof = "packet::Body",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15"
     )]
     pub body: ::core::option::Option<packet::Body>,
 }
@@ -158,5 +162,7 @@ pub mod packet {
         Join(super::Join),
         #[prost(message, tag = "14")]
         Probe(super::Probe),
+        #[prost(message, tag = "15")]
+        JoinRejected(super::JoinRejected),
     }
 }
