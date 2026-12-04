@@ -8,8 +8,8 @@ processes:
   build:
     command: "true" # VM에는 cargo가 없으므로 build 결과를 true로 즉시 반환한다.
   hub:
-    command: /opt/x2/bin/hub
+    command: /opt/x2/bin/hub --config /opt/x2/config/hub.toml
   gw:
-    command: /opt/x2/bin/gw 0.0.0.0:9003
+    command: /opt/x2/bin/gw --config /opt/x2/config/gw.toml
   node:
-    command: /opt/x2/bin/node
+    command: /opt/x2/bin/node --config /opt/x2/config/node-$${PC_REPLICA_NUM}.toml

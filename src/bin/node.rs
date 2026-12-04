@@ -1,9 +1,9 @@
 use std::collections::HashMap;
-use std::net::SocketAddr;
 use std::time::Duration;
 
 use bytes::Bytes;
 use prost::Message;
+use serde::Deserialize;
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, MissedTickBehavior, sleep, sleep_until};
@@ -14,8 +14,6 @@ use x2::net::{Channel, Event, PeerSender, udp};
 use x2::proto::packet::Body;
 use x2::proto::{Packet, TimeSync, Update};
 
-// 첫 인자로 바꿀 수 있다(손실 프록시를 거칠 때).
-const HUB_ADDR: &str = "127.0.0.1:9001";
 const HUB_TIMEOUT: Duration = Duration::from_secs(10);
 // net의 재전송·heartbeat 주기. 시뮬레이션 tick과는 뜻이 다르다.
 const HUB_NET_TICK: Duration = Duration::from_millis(50);
@@ -192,17 +190,26 @@ async fn run(hub: PeerSender, mut events: mpsc::UnboundedReceiver<Event>, start:
     }
 }
 
+/// `--config`로 읽는 node 설정. 빠진 값은 기본값이다.
+#[derive(Deserialize)]
+#[serde(default)]
+struct Config {
+    hub_addr: String, // 붙을 hub 주소. 손실 프록시를 거칠 때는 프록시 주소다.
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self { hub_addr: "127.0.0.1:9001".into() }
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     x2::log::init();
     let start = Instant::now(); // node 시계의 0
-    let hub_addr: SocketAddr = std::env::args()
-        .nth(1)
-        .as_deref()
-        .unwrap_or(HUB_ADDR)
-        .parse()
-        .expect("hub 주소 형식: 127.0.0.1:9001");
-    let socket = UdpSocket::bind("127.0.0.1:0").await?;
+    let config: Config = x2::config::load()?;
+    let hub_addr = x2::config::resolve(&config.hub_addr).await?;
+    let socket = UdpSocket::bind("0.0.0.0:0").await?;
     let (events_tx, mut events_rx) = mpsc::unbounded_channel();
     let conn = tokio::spawn(udp::connect(
         socket,

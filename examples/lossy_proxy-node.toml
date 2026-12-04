@@ -1,0 +1,2 @@
+# lossy_proxy를 거치는 node 설정(examples/lossy_proxy.rs 참고)
+hub_addr = "127.0.0.1:9004"

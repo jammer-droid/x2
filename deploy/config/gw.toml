@@ -1,0 +1,2 @@
+# x2 서버의 gw 설정. ship.sh가 /opt/x2/config에 설치한다. 빠진 값은 기본값이다(src/bin/gw.rs의 Config).
+client_addr = "0.0.0.0:9003"

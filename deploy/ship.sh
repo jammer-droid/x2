@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 빌드한 hub·gw·node와 process-compose, 그 설정과 Alloy 설정을 x2에 설치하고 x2.service와 alloy.service를 재시작한다.
+# 빌드한 hub·gw·node와 process-compose, 그 설정, 프로세스 설정(deploy/config), Alloy 설정을 x2에 설치하고 x2.service와 alloy.service를 재시작한다.
 # ~/x2에는 journald 가이드와, 실행 중인 설정을 가리키는 링크를 둔다.
 # 사용: deploy/ship.sh [바이너리 디렉터리, 기본 target/linux-aarch64]
 # 전제: x2의 /etc/x2/pc-token (deploy/attach.sh 참고), /etc/x2/grafana-cloud-token (Grafana Cloud access policy 토큰),
@@ -25,8 +25,10 @@ scp "$BIN_DIR"/{hub,gw,node} process-compose.yaml deploy/process-compose.server.
   deploy/systemd/x2.service deploy/JOURNALD.md deploy/alloy/config.alloy \
   deploy/systemd/alloy.service.d/token.conf "$HOST":/tmp/x2-ship/
 scp "$PC_BIN" "$HOST":/tmp/x2-ship/process-compose
+scp -r deploy/config "$HOST":/tmp/x2-ship/
 ssh "$HOST" "sudo install -D -m 755 -t /opt/x2/bin /tmp/x2-ship/{hub,gw,node,process-compose} \
   && sudo install -m 644 -t /opt/x2 /tmp/x2-ship/process-compose{,.server}.yaml \
+  && sudo install -D -m 644 -t /opt/x2/config /tmp/x2-ship/config/*.toml \
   && sudo install -m 644 -t /etc/systemd/system /tmp/x2-ship/x2.service \
   && sudo install -m 644 -t /etc/alloy /tmp/x2-ship/config.alloy \
   && sudo install -D -m 644 -t /etc/systemd/system/alloy.service.d /tmp/x2-ship/token.conf \

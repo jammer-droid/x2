@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use prost::Message;
+use serde::Deserialize;
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
@@ -12,11 +13,9 @@ use x2::net::{Channel, Event, PeerId, PeerSender, udp};
 use x2::proto::packet::Body;
 use x2::proto::{Authority, EntityState, Packet, TimeSyncReply, Update, Welcome};
 
-const NODE_ADDR: &str = "127.0.0.1:9001";
 const NODE_TIMEOUT: Duration = Duration::from_secs(10);
 // net의 재전송·heartbeat 주기. node의 시뮬레이션 tick과는 뜻이 다르다.
 const NODE_NET_TICK: Duration = Duration::from_millis(50);
-const GW_ADDR: &str = "127.0.0.1:9002";
 const GW_TIMEOUT: Duration = Duration::from_secs(10);
 const GW_NET_TICK: Duration = Duration::from_millis(50);
 // hub의 현재 tick보다 이만큼까지 앞선 Update는 받는다. 조금 앞선 node의 tick N은 hub tick N−1에 도착하므로 1은 있어야 하고,
@@ -24,6 +23,20 @@ const GW_NET_TICK: Duration = Duration::from_millis(50);
 const MAX_LEAD_TICKS: u64 = 2;
 // x가 이보다 작으면 node 0, 아니면 node 1의 구역이다.
 const BOUNDARY_X: f32 = 500.0;
+
+/// `--config`로 읽는 hub 설정. 빠진 값은 기본값이다.
+#[derive(Deserialize)]
+#[serde(default)]
+struct Config {
+    node_addr: String, // node가 붙는 bind 주소
+    gw_addr: String,   // gw가 붙는 bind 주소
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self { node_addr: "127.0.0.1:9001".into(), gw_addr: "127.0.0.1:9002".into() }
+    }
+}
 
 /// entity table의 한 칸: 최신 상태와 권한 node 번호
 struct Entity {
@@ -136,11 +149,12 @@ async fn run(
 #[tokio::main]
 async fn main() -> Result<()> {
     x2::log::init();
-    let node_socket = UdpSocket::bind(NODE_ADDR).await?;
-    let gw_socket = UdpSocket::bind(GW_ADDR).await?;
+    let config: Config = x2::config::load()?;
+    let node_socket = UdpSocket::bind(&config.node_addr).await?;
+    let gw_socket = UdpSocket::bind(&config.gw_addr).await?;
     let (node_tx, node_rx) = mpsc::unbounded_channel();
     let (gw_tx, gw_rx) = mpsc::unbounded_channel();
-    info!(node = NODE_ADDR, gw = GW_ADDR, "hub listening");
+    info!(node = config.node_addr, gw = config.gw_addr, "hub listening");
     let node_serve = tokio::spawn(udp::serve(
         node_socket,
         node_tx,

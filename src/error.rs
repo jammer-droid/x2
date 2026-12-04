@@ -15,6 +15,7 @@ pub enum Error {
     TooLarge,
     Closed,
     Timeout,
+    Config(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -34,6 +35,7 @@ impl fmt::Display for Error {
             Error::TooLarge => write!(f, "too large"),
             Error::Closed => write!(f, "connection closed"),
             Error::Timeout => write!(f, "timed out"),
+            Error::Config(m) => write!(f, "config: {m}"),
         }
     }
 }

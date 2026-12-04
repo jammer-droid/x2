@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+pub mod config;
 pub mod error;
 pub mod ffi;
 pub mod log;
