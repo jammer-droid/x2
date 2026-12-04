@@ -44,6 +44,27 @@ struct Entity<S> {
     state: S,
 }
 
+/// 맡은 구역에서 node가 있는 단계. ZoneOwner가 바꾸고, tick마다 step할지와 끝낼지를 정한다(docs/adr/0010).
+#[derive(Clone, Copy)]
+enum Phase {
+    /// Join을 보냈고 내 ZoneOwner를 기다린다.
+    Joining,
+    /// from_tick부터 구역의 entity를 움직인다.
+    Owning { from_tick: u64 },
+    /// 다른 node가 until_tick부터 맡는다. 그 전 tick까지 움직이고 끝낸다.
+    Leaving { until_tick: u64 },
+}
+
+impl Phase {
+    fn steps(self, n: u64) -> bool {
+        match self {
+            Phase::Joining => false,
+            Phase::Owning { from_tick } => n >= from_tick,
+            Phase::Leaving { until_tick } => n < until_tick,
+        }
+    }
+}
+
 /// node 시계: start부터 흐른 µs
 fn micros(start: Instant) -> u64 {
     start.elapsed().as_micros() as u64
@@ -79,17 +100,27 @@ fn send_sync(hub: PeerSender, start: Instant) {
 }
 
 /// TimeSyncReploy는 받는 즉시 동기화 샘플을 만들고, 가장 작은 RTT를 best로 갱신한다.
+/// Probe는 받는 즉시 그대로 돌려보낸다. tick 시작까지 미루면 그 대기가 hub가 재는 RTT에 섞인다.
 /// 다른 메시지는 pending에 추가한다.
-fn on_event(event: Event, start: Instant, best: &mut Option<Sample>, pending: &mut Vec<Body>) {
+fn on_event(event: Event, hub: &PeerSender, start: Instant, best: &mut Option<Sample>, pending: &mut Vec<Body>) {
     let Event::Message { payload, .. } = event else {
         return;
     };
-    let Ok(Packet { body: Some(body) }) = Packet::decode(payload) else {
+    let Ok(Packet { body: Some(body) }) = Packet::decode(payload.clone()) else {
         return;
     };
-    let Body::TimeSyncReply(reply) = body else {
-        pending.push(body);
-        return;
+    let reply = match body {
+        Body::TimeSyncReply(reply) => reply,
+        Body::Probe(_) => {
+            if let Err(e) = hub.send_now(Channel::Unordered, payload) {
+                warn!(error = %e, "send probe failed");
+            }
+            return;
+        }
+        body => {
+            pending.push(body);
+            return;
+        }
     };
     let recv = micros(start);
     let rtt = recv - reply.node_time;
@@ -110,13 +141,9 @@ fn decode<S: Message + Default>(u: Update) -> Option<Entity<S>> {
     }
 }
 
-/// 구역 zone으로 join하고, 첫 동기화를 마치고 hub 시계에 맞춰 tick을 돌며, 위치가 맡은 구역 안인 entity를 game으로 움직인다.
-/// 연결이 끊기거나 다른 node가 구역을 맡으면 돌아온다.
+/// 첫 동기화를 마치고 구역 zone으로 join하고, hub 시계에 맞춰 tick을 돌며, hub가 정한 tick부터 위치가 맡은 구역 안인 entity를 game으로 움직인다.
+/// 연결이 끊기거나 다른 node가 구역을 맡는 tick이 오면 돌아온다.
 pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<Event>, start: Instant, zone: u32, mut game: G) {
-    let join = Packet { body: Some(Body::Join(Join { zone })) };
-    if hub.send_now(Channel::Ordered, Bytes::from(join.encode_to_vec())).is_err() {
-        return;
-    }
     // 첫 동기화: 답이 하나라도 올 때까지 묶음을 보낸다. 그 전에는 시뮬레이션을 시작하지 않는다.
     let mut best = None;
     let mut pending = Vec::new(); // tick 시작에 반영할 hub 메시지
@@ -126,7 +153,7 @@ pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<E
         loop {
             tokio::select! {
                 event = events.recv() => match event {
-                    Some(event) => on_event(event, start, &mut best, &mut pending),
+                    Some(event) => on_event(event, &hub, start, &mut best, &mut pending),
                     None => return,
                 },
                 _ = sleep_until(deadline) => break,
@@ -139,7 +166,14 @@ pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<E
     // 다음 hub tick부터 돈다.
     let mut n = ((micros(start) as i64 + offset) / SIM_TICK.as_micros() as i64 + 1) as u64;
     info!(offset_us = offset, tick = n, "synced");
+    // hub는 join한 node의 tick이 이미 돌고 있다고 보고 소유를 넘길 tick을 정한다. 그래서 동기화를 마친 뒤 보낸다.
+    let join = Packet { body: Some(Body::Join(Join { zone })) };
+    if hub.send_now(Channel::Ordered, Bytes::from(join.encode_to_vec())).is_err() {
+        return;
+    }
 
+    let mut me = None; // Welcome이 알려 준 내 node id
+    let mut phase = Phase::Joining;
     let mut range = None; // 맡은 구역의 (x_min, x_max). Welcome을 반영하면 정해진다.
     let mut despawned = Vec::new(); // Welcome 전에 받은 Despawn id. 스냅샷에서 되살리지 않는다.
     let mut entities: HashMap<u32, Entity<G::State>> = HashMap::new(); // 아는 entity의 최신 상태
@@ -155,6 +189,7 @@ pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<E
                     match body {
                         Body::Welcome(w) => {
                             info!(node = w.node, zone, x_min = w.x_min, x_max = w.x_max, entities = w.entities.len(), tick = n, "welcome");
+                            me = Some(w.node);
                             range = Some((w.x_min, w.x_max));
                             // Welcome은 Large라 뒤에 보낸 Spawn·Update·Despawn이 먼저 와 있을 수 있다. 그쪽이 더 새 상태다.
                             for u in w.entities {
@@ -183,17 +218,25 @@ pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<E
                                 entities.insert(id, e);
                             }
                         }
-                        // hub는 새 소유 node에는 ZoneOwner를 보내지 않는다. 내 구역이 오면 다른 node가 맡은 것이다.
+                        // hub는 Welcome을 모두 받은 node에만 소유를 넘기므로, 내 node id는 이미 안다.
                         Body::ZoneOwner(o) if o.zone == zone => {
-                            info!(zone, node = o.node, tick = n, "zone taken over");
-                            return;
+                            info!(zone, node = o.node, from_tick = o.from_tick, tick = n, "zone owner");
+                            phase = if Some(o.node) == me { Phase::Owning { from_tick: o.from_tick } } else { Phase::Leaving { until_tick: o.from_tick } };
                         }
                         Body::ZoneOwner(_) => {}
                         body => warn!(?body, "unexpected packet"),
                     }
                 }
+                if let Phase::Leaving { until_tick } = phase
+                    && n >= until_tick
+                {
+                    info!(zone, tick = n, "zone handed off");
+                    return;
+                }
                 // 위치가 맡은 구역 안인 entity만 움직인다. 넘겨받은 entity는 받은 게임 상태에서 이어서 움직인다.
-                if let Some((x_min, x_max)) = range {
+                if phase.steps(n)
+                    && let Some((x_min, x_max)) = range
+                {
                     let inside = |x: f32| x >= x_min && (x < x_max || x_max == WORLD_MAX);
                     for (id, e) in &mut entities {
                         if !inside(e.x) {
@@ -225,7 +268,7 @@ pub async fn run<G: Game>(hub: PeerSender, mut events: mpsc::UnboundedReceiver<E
                 }
                 send_sync(hub.clone(), start);
             }
-            Some(event) = events.recv() => on_event(event, start, &mut best, &mut pending),
+            Some(event) = events.recv() => on_event(event, &hub, start, &mut best, &mut pending),
         }
     }
 }

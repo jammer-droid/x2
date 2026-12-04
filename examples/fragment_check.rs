@@ -74,6 +74,7 @@ async fn main() -> Result<()> {
                     }
                 }
                 Some(Event::Connected { .. }) => {}
+                Some(Event::LargeAcked { .. }) => {}
                 Some(Event::Disconnected { .. }) | None => {
                     println!("disconnected before the deadline");
                     break;

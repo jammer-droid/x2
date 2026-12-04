@@ -62,6 +62,11 @@ pub enum Event {
         channel: Channel,
         payload: Bytes,
     },
+    /// 이 peer에 Large로 보낸 메시지 하나를 상대가 모두 받았다. 보낸 순서대로 온다.
+    /// UDP만 보낸다. TCP는 상대가 받았는지 알 수 없다.
+    LargeAcked {
+        peer: PeerId,
+    },
     Disconnected {
         peer: PeerId,
         reason: DisconnectReason,

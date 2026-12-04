@@ -45,6 +45,7 @@ async fn main() -> Result<()> {
                 Ok(packet) => warn!(?packet, "unexpected packet"),
                 Err(e) => warn!(error = %e, "bad packet"),
             },
+            Event::LargeAcked { .. } => {}
             Event::Disconnected { peer, reason } => info!(?peer, ?reason, "disconnected"),
         }
     }

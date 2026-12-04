@@ -52,6 +52,7 @@ async fn main() -> Result<()> {
             event = server_events.recv() => match event {
                 Some(Event::Message { payload, .. }) => received.push((payload, started.elapsed())),
                 Some(Event::Connected { .. }) => {}
+                Some(Event::LargeAcked { .. }) => {}
                 Some(Event::Disconnected { .. }) | None => {
                     println!("disconnected before all messages arrived");
                     break;

@@ -36,7 +36,7 @@ pub struct TimeSyncReply {
     #[prost(uint64, tag = "2")]
     pub hub_time: u64,
 }
-/// node→hub. Ordered. 연결 직후 한 번, 설정의 구역 번호로 보낸다.
+/// node→hub. Ordered. 첫 시계 동기화를 마친 뒤 한 번, 설정의 구역 번호로 보낸다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Join {
     #[prost(uint32, tag = "1")]
@@ -55,13 +55,23 @@ pub struct Welcome {
     #[prost(message, repeated, tag = "4")]
     pub entities: ::prost::alloc::vec::Vec<Update>,
 }
-/// hub→다른 node. Ordered. 구역 zone의 소유 node가 node id node로 바뀌었다.
+/// hub→모든 node. Ordered. node id node가 tick 번호 from_tick부터 구역 zone을 맡는다.
+/// hub는 node가 Welcome을 모두 받은 뒤에 보낸다. 옛 소유 node는 from_tick − 1까지 움직이고 끝낸다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ZoneOwner {
     #[prost(uint32, tag = "1")]
     pub zone: u32,
     #[prost(uint32, tag = "2")]
     pub node: u32,
+    #[prost(uint64, tag = "3")]
+    pub from_tick: u64,
+}
+/// hub→node, node→hub. Unordered. node는 받은 그대로 돌려보내고, hub는 돌아온 시각 − hub_time으로 RTT를 잰다.
+/// hub_time은 µs이고 hub가 시작한 때부터 센다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Probe {
+    #[prost(uint64, tag = "1")]
+    pub hub_time: u64,
 }
 /// 클라이언트→hub, hub→소유 node. Ordered. 클라이언트는 id를 비우고 hub가 매겨 채운다(0012).
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -110,7 +120,10 @@ pub struct ToClient {
 /// payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Packet {
-    #[prost(oneof = "packet::Body", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13")]
+    #[prost(
+        oneof = "packet::Body",
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14"
+    )]
     pub body: ::core::option::Option<packet::Body>,
 }
 /// Nested message and enum types in `Packet`.
@@ -143,5 +156,7 @@ pub mod packet {
         ToClient(super::ToClient),
         #[prost(message, tag = "13")]
         Join(super::Join),
+        #[prost(message, tag = "14")]
+        Probe(super::Probe),
     }
 }

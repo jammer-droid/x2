@@ -96,8 +96,9 @@ impl Peer {
     }
 
     /// Large tick(LARGE_TICK)에서만 부른다. 슬라이스와 SLICE_ACK을 tick 예산만큼만 보낸다.
-    pub fn poll_large(&mut self, now: Instant, buf: &mut BytesMut, out: &mut Vec<Bytes>) {
-        self.large.poll(now, self.token, buf, out);
+    /// 보내던 Large 메시지를 상대가 모두 받았으면 true다.
+    pub fn poll_large(&mut self, now: Instant, buf: &mut BytesMut, out: &mut Vec<Bytes>) -> bool {
+        self.large.poll(now, self.token, buf, out)
     }
 }
 

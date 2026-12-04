@@ -65,13 +65,14 @@ impl LargeLink {
     /// rto는 이 링크가 SLICE_ACK으로 잰 RTT에서 나온다. tick에서 한 번만 보낸 슬라이스가 ack되면
     /// 그중 가장 오래 기다린 값 하나를 샘플로 넣는다.
     /// 보내던 chunk가 없으면 큐에서 다음 메시지를 꺼낸다.
+    /// 이번 poll에서 보내던 chunk가 모두 ack되었으면 true다.
     pub fn poll(
         &mut self,
         now: Instant,
         token: u64,
         buf: &mut BytesMut,
         out: &mut Vec<Bytes>,
-    ) {
+    ) -> bool {
         let r = &mut self.recv;
 
         // SLICE_ACK를 보내야 하는 상황
@@ -96,6 +97,7 @@ impl LargeLink {
         } else {
             SLICE_BUDGET
         };
+        let mut acked = false;
         if let Some(s) = &mut send.current
             && let Some(bits) = &s.latest
         {
@@ -123,13 +125,14 @@ impl LargeLink {
             // 현재 chunk 수신 완료 확인
             if s.num_acked == num_slices {
                 send.current = None;
+                acked = true;
             }
         }
 
         // Sending이 없으면 만든다.
         if send.current.is_none() {
             let Some(payload) = send.queue.pop_front() else {
-                return;
+                return acked;
             };
             // 0B 메시지도 빈 슬라이스 하나로 보낸다.
             let num_slices = payload.len().div_ceil(SLICE_LEN).max(1);
@@ -148,7 +151,7 @@ impl LargeLink {
         }
         let rto = send.rtt.rto();
         let Some(s) = &mut send.current else {
-            return;
+            return acked;
         };
         let num_slices = s.acked.len();
         // slice ack를 확인해 재전송이 필요한 슬라이스를 재전송. 커서는 credit만큼 전진하고, 보낸 만큼 credit을 쓴다.
@@ -173,6 +176,7 @@ impl LargeLink {
             s.last_sent[i] = Some(now);
             send.credit -= 1;
         }
+        acked
     }
 
     /// 보내는 chunk의 ack만 남긴다. 지난 chunk의 ack와 길이가 맞지 않는 ack는 버린다.

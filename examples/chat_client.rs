@@ -66,6 +66,7 @@ async fn main() -> Result<()> {
                 Some(Event::Message { payload, .. }) => {
                     println!("{}", String::from_utf8_lossy(&payload));
                 }
+                Some(Event::LargeAcked { .. }) => {}
                 Some(Event::Disconnected { peer, reason }) => {
                     info!(peer = ?peer, ?reason, "disconnected");
                     break;

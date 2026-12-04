@@ -78,6 +78,7 @@ async fn run(
                         }
                     }
                 },
+                Event::LargeAcked { .. } => {}
                 Event::Disconnected { peer, reason } => {
                     hubs.remove(&peer);
                     info!(?peer, ?reason, "hub disconnected");
@@ -95,6 +96,7 @@ async fn run(
                     let client = client_of[&peer];
                     to_hubs(&hubs, channel, Packet { body: Some(Body::FromClient(FromClient { client, payload })) });
                 }
+                Event::LargeAcked { .. } => {}
                 Event::Disconnected { peer, reason } => {
                     let client = client_of.remove(&peer).expect("connected peer");
                     clients.remove(&client);

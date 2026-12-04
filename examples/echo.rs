@@ -61,6 +61,7 @@ fn handle(peers: &mut HashMap<PeerId, (PeerSender, u32)>, event: Event) -> Resul
             *received += 1;
             tx.send(channel, payload)?;
         }
+        Event::LargeAcked { .. } => {}
         Event::Disconnected { peer, reason } => {
             let (_, received) = peers.remove(&peer).expect("disconnect before connected");
             info!(?peer, ?reason, received, "disconnected");

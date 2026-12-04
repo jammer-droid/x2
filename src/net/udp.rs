@@ -223,8 +223,11 @@ pub async fn serve<F: Future>(
             _ = large_interval.tick() => {
                 let now = Instant::now();
                 for (addr, peer) in &mut table.peers {
-                    peer.poll_large(now, &mut send_buf, &mut packets);
+                    let acked = peer.poll_large(now, &mut send_buf, &mut packets);
                     send_packets(&socket, *addr, packets.drain(..)).await;
+                    if acked && events.send(Event::LargeAcked { peer: PeerId::Udp(*addr) }).is_err() {
+                        return Ok(());
+                    }
                 }
             }
             _ = &mut shutdown => {
@@ -414,8 +417,11 @@ pub async fn connect<F: Future>(
                 }
             }
             _ = large_interval.tick() => {
-                peer.poll_large(Instant::now(), &mut send_buf, &mut packets);
+                let acked = peer.poll_large(Instant::now(), &mut send_buf, &mut packets);
                 send_packets(&socket, server, packets.drain(..)).await;
+                if acked && events.send(Event::LargeAcked { peer: PeerId::Udp(server) }).is_err() {
+                    return Ok(());
+                }
             }
             _ = &mut shutdown => {
                 // disconnect를 한 번 보낸다. 유실되면 서버는 자기 timeout으로 끊는다.

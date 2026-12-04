@@ -63,6 +63,7 @@ async fn main() -> Result<()> {
             event = server_events.recv() => match event {
                 Some(Event::Message { payload, .. }) => record(payload, started, &mut latencies, &mut large_at),
                 Some(Event::Connected { .. }) => {}
+                Some(Event::LargeAcked { .. }) => {}
                 Some(Event::Disconnected { .. }) | None => {
                     println!("disconnected before all large messages arrived");
                     break;

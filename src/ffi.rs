@@ -92,6 +92,7 @@ pub unsafe extern "C" fn x2_poll(c: *mut Client, buf: *mut u8, cap: usize) -> i3
                 return payload.len() as i32;
             }
             Ok(Event::Connected { tx, .. }) => c.tx = Some(tx),
+            Ok(Event::LargeAcked { .. }) => {}
             Ok(Event::Disconnected { .. }) | Err(TryRecvError::Disconnected) => return X2_DISCONNECTED,
             Err(TryRecvError::Empty) => return X2_EMPTY,
         }

@@ -57,6 +57,7 @@ async fn main() -> Result<()> {
             event = events.recv() => match event {
                 Some(Event::Message { mut payload, .. }) => received.push(payload.get_u32()),
                 Some(Event::Connected { .. }) => {}
+                Some(Event::LargeAcked { .. }) => {}
                 Some(Event::Disconnected { .. }) | None => {
                     println!("disconnected before all messages arrived");
                     break;

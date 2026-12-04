@@ -36,6 +36,7 @@ async fn chat(mut events: mpsc::UnboundedReceiver<Event>, _done: mpsc::Sender<()
                     }
                 }
             }
+            Event::LargeAcked { .. } => {}
             Event::Disconnected { peer, reason } => {
                 peers.remove(&peer);
                 info!(peer = ?peer, ?reason, total = peers.len(), "left");
