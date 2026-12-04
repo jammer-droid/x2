@@ -254,7 +254,6 @@ async fn run(
                         body: Some(Body::Join(Join { zone })),
                     }) => {
                         let (node, tx) = &nodes[&peer];
-                        // 거절된 node는 0이 아닌 종료 코드로 끝나고, supervisor가 다시 띄우는 것이 재시도다. hub는 대기열을 두지 않는다.
                         let [x_min, x_max] = match zones.join(peer, zone, micros()) {
                             Ok(range) => range,
                             Err(reason) => {

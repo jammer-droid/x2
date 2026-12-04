@@ -163,7 +163,7 @@ fn decode<S: Message + Default>(u: Update) -> Option<Entity<S>> {
 pub enum End {
     /// 다른 node가 구역을 맡는 tick이 왔다.
     HandedOff,
-    /// hub가 join을 거절했다. 구역의 소유 변경이 진행 중이거나 없는 구역 번호다.
+    /// hub가 join을 거절했다.
     Rejected,
     /// hub 연결이 끝났다. Ctrl-C로 끝냈으면 `Shutdown`, connect가 소켓 I/O 오류로 끝났으면 `Error`다.
     Disconnected(DisconnectReason),

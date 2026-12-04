@@ -7,11 +7,13 @@ use x2::error::{Error, Result};
 use x2::net::PeerId;
 use x2::world::WORLD_MAX;
 
+// sim tick 하나의 길이(µs). 시각(µs)과 tick을 오갈 때 쓴다.
+const TICK_US: u64 = SIM_TICK.as_micros() as u64;
 // 소유를 바꾸는 tick의 여유는 잰 RTT의 이만큼이다. ZoneOwner(Ordered)의 편도 0.5 RTT에 재전송 한 번의 대기(RTO = 2 × RTT)를 더했다.
 const RTT_FACTOR: u64 = 3;
 // 잰 RTT가 이보다 짧아도 이 값으로 본다(µs). localhost의 RTT(수 ms)는 tick보다 훨씬 짧지만, node는 ZoneOwner를 tick 시작에만 반영하고
 // tick 위상도 hub와 조금 어긋나 여유가 tick 한두 개로 줄어든다.
-const MIN_RTT: u64 = SIM_TICK.as_micros() as u64;
+const MIN_RTT: u64 = TICK_US;
 
 /// 구역 하나. y는 월드 전체다.
 #[derive(Deserialize)]
@@ -119,7 +121,7 @@ impl Zones {
             return Err(Rejected::Joining);
         }
         let from_tick = self.owners[zone as usize].from_tick;
-        if now / (SIM_TICK.as_micros() as u64) < from_tick {
+        if now / TICK_US < from_tick {
             return Err(Rejected::HandingOff { from_tick });
         }
         *slot = Some(Joining {
@@ -191,7 +193,7 @@ impl Zones {
                 owner.prev = None;
             }
         }
-        let mut done = None;
+        let mut ended = None;
         for (zone, slot) in self.joining.iter_mut().enumerate() {
             let Some(j) = slot else { continue };
             if j.node == node {
@@ -200,19 +202,18 @@ impl Zones {
                 j.waiting.retain(|p| *p != node);
                 // 비워진 채 남기면 large_acked가 아직 Probe를 보내지 않은 join으로 본다. 그 자리에서 끝낸다.
                 if j.waiting.is_empty() {
-                    done = Some((zone, j.node, j.max_rtt));
+                    ended = Some((zone, j.node, j.max_rtt));
                     *slot = None;
                 }
             }
         }
-        let (zone, to, rtt) = done?;
+        let (zone, to, rtt) = ended?;
         Some(self.hand_off(zone, to, rtt, now))
     }
 
     /// 구역 zone의 소유를 to로 바꾼다. from_tick은 now(µs)와 rtt(µs)로 정한다(docs/adr/0010).
     fn hand_off(&mut self, zone: usize, to: PeerId, rtt: u64, now: u64) -> Handoff {
-        let tick = SIM_TICK.as_micros() as u64;
-        let from_tick = now / tick + 1 + (RTT_FACTOR * rtt.max(MIN_RTT)).div_ceil(tick);
+        let from_tick = now / TICK_US + 1 + (RTT_FACTOR * rtt.max(MIN_RTT)).div_ceil(TICK_US);
         let owner = &mut self.owners[zone];
         *owner = Owner {
             prev: owner.node,
@@ -234,8 +235,6 @@ mod tests {
     use super::*;
     use std::net::SocketAddr;
 
-    const TICK: u64 = SIM_TICK.as_micros() as u64;
-
     fn peer(port: u16) -> PeerId {
         PeerId::Udp(SocketAddr::from(([127, 0, 0, 1], port)))
     }
@@ -247,9 +246,14 @@ mod tests {
         .unwrap()
     }
 
-    /// node가 구역 0으로 join해 Welcome을 모두 받고, Probe를 받은 node가 모두 now(µs)에 회신한다. 그렇게 정해진 소유 변경을 돌려준다.
+    /// node가 구역 0으로 join하고, `all_replied`로 정해진 소유 변경을 돌려준다.
     fn handoff(zones: &mut Zones, node: PeerId, now: u64) -> Handoff {
         zones.join(node, 0, now).unwrap();
+        all_replied(zones, node, now)
+    }
+
+    /// join한 node가 Welcome을 모두 받고, Probe를 받은 node가 모두 now(µs)에 회신한다. 그렇게 정해진 소유 변경을 돌려준다.
+    fn all_replied(zones: &mut Zones, node: PeerId, now: u64) -> Handoff {
         let waiting = zones.large_acked(node).to_vec();
         waiting
             .into_iter()
@@ -263,7 +267,7 @@ mod tests {
         let mut zones = one_zone();
         let (a, b) = (peer(1), peer(2));
         let first = handoff(&mut zones, a, 0);
-        let h = handoff(&mut zones, b, first.from_tick * TICK);
+        let h = handoff(&mut zones, b, first.from_tick * TICK_US);
 
         // 이양이 정해졌고 from_tick 전이다. 움직이는 것은 옛 소유 node, spawn을 받는 것은 새 소유 node다.
         assert_eq!(zones.authority(0, h.from_tick - 1), Some(a));
@@ -276,7 +280,7 @@ mod tests {
         let mut zones = one_zone();
         let (a, b) = (peer(1), peer(2));
         let first = handoff(&mut zones, a, 0);
-        let now = first.from_tick * TICK;
+        let now = first.from_tick * TICK_US;
         zones.join(b, 0, now).unwrap();
         zones.large_acked(b);
 
@@ -292,7 +296,7 @@ mod tests {
         let mut zones = one_zone();
         let (a, b) = (peer(1), peer(2));
         let first = handoff(&mut zones, a, 0);
-        let now = first.from_tick * TICK;
+        let now = first.from_tick * TICK_US;
         zones.join(b, 0, now).unwrap();
         zones.large_acked(b);
         assert!(zones.probe_returned(b, now, now).is_none());
@@ -308,7 +312,7 @@ mod tests {
         let mut zones = one_zone();
         let (a, b) = (peer(1), peer(2));
         let first = handoff(&mut zones, a, 0);
-        let now = first.from_tick * TICK;
+        let now = first.from_tick * TICK_US;
         zones.join(b, 0, now).unwrap();
         zones.large_acked(b);
         assert!(zones.probe_returned(a, now, now).is_none());
@@ -325,19 +329,14 @@ mod tests {
         let mut zones = one_zone();
         let (a, b, c) = (peer(1), peer(2), peer(3));
         let first = handoff(&mut zones, a, 0);
-        let now = first.from_tick * TICK;
+        let now = first.from_tick * TICK_US;
         zones.join(b, 0, now).unwrap();
 
         assert_eq!(zones.join(c, 0, now), Err(Rejected::Joining));
 
         // 앞 join은 덮어쓰이지 않고 그대로 끝난다.
         assert!(zones.large_acked(c).is_empty());
-        let waiting = zones.large_acked(b).to_vec();
-        let h = waiting
-            .into_iter()
-            .filter_map(|p| zones.probe_returned(p, now, now))
-            .last()
-            .unwrap();
+        let h = all_replied(&mut zones, b, now);
         assert_eq!((h.from, h.to), (Some(a), b));
         assert_eq!(zones.authority(0, h.from_tick), Some(b));
     }
@@ -347,14 +346,14 @@ mod tests {
         let mut zones = one_zone();
         let (a, b, c) = (peer(1), peer(2), peer(3));
         let first = handoff(&mut zones, a, 0);
-        let h = handoff(&mut zones, b, first.from_tick * TICK);
+        let h = handoff(&mut zones, b, first.from_tick * TICK_US);
 
         assert_eq!(
-            zones.join(c, 0, h.from_tick * TICK - 1),
+            zones.join(c, 0, h.from_tick * TICK_US - 1),
             Err(Rejected::HandingOff {
                 from_tick: h.from_tick
             })
         );
-        assert!(zones.join(c, 0, h.from_tick * TICK).is_ok());
+        assert!(zones.join(c, 0, h.from_tick * TICK_US).is_ok());
     }
 }

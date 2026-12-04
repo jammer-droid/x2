@@ -4,7 +4,7 @@ use serde::Deserialize;
 use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
-use tracing::{info, warn};
+use tracing::info;
 use x2::error::{Error, Result};
 use x2::net::{DisconnectReason, Event, udp};
 use x2::visualizer::Visualizer;
@@ -68,11 +68,11 @@ async fn main() -> Result<()> {
     // hub를 잃었거나 join이 거절되었으면 0이 아닌 종료 코드로 끝나 supervisor가 다시 띄우게 한다. 구역을 넘겼거나 Ctrl-C면 0이다.
     match end {
         Some(End::Disconnected(reason)) if reason != DisconnectReason::Shutdown => {
-            warn!(?reason, "hub lost");
+            info!(?reason, "hub disconnected");
             Err(Error::Closed)
         }
         Some(End::Rejected) => {
-            warn!(zone = config.zone, "join rejected");
+            info!(zone = config.zone, "join rejected");
             Err(Error::Rejected)
         }
         _ => Ok(()),
