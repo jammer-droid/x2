@@ -59,7 +59,7 @@ async fn run(
     let mut entities: HashMap<u32, Entity> = HashMap::new(); // entity table, node 번호 → Entity
     let mut nodes: HashMap<PeerId, (u32, PeerSender)> = HashMap::new(); // peer → (node 번호, sender)
     let mut next_node = 0;
-    let mut gw: Option<PeerSender> = None;
+    let mut gws: HashMap<PeerId, PeerSender> = HashMap::new(); // peer → sender
     loop {
         tokio::select! {
             Some(event) = node_events.recv() => match event {
@@ -106,18 +106,20 @@ async fn run(
                         }
 
                         // gw 메시지 전송(권환 확인 전에)
-                        if let Some(gw) = &gw
-                            && let Err(e) = send_now(gw, Channel::Unreliable, Packet { body: Some(Body::EntityState(EntityState { update: Some(u.clone()), node: from })) })
-                        {
-                            warn!(error = %e, "send to gw failed");
+                        let state = Bytes::from(Packet { body: Some(Body::EntityState(EntityState { update: Some(u.clone()), node: from })) }.encode_to_vec());
+                        for (gw, tx) in &gws {
+                            if let Err(e) = tx.send(Channel::Unreliable, state.clone()).and_then(|()| tx.flush()) {
+                                warn!(peer = ?gw, error = %e, "send to gw failed");
+                            }
                         }
 
                         // 영역 이동 확인
                         let zone = if u.x < BOUNDARY_X { 0 } else { 1 };
                         if zone != from {
                             info!(id = u.id, from, to = zone, tick = u.tick, "authority moved");
+                            let authority = Bytes::from(Packet { body: Some(Body::Authority(Authority { id: u.id, node: zone })) }.encode_to_vec());
                             for (other, (_, tx)) in &nodes {
-                                if let Err(e) = send_now(tx, Channel::Ordered, Packet { body: Some(Body::Authority(Authority { id: u.id, node: zone })) }) {
+                                if let Err(e) = tx.send(Channel::Ordered, authority.clone()).and_then(|()| tx.flush()) {
                                     warn!(peer = ?other, error = %e, "send to node failed");
                                 }
                             }
@@ -134,13 +136,13 @@ async fn run(
             },
             Some(event) = gw_events.recv() => match event {
                 Event::Connected { peer, tx } => {
-                    info!(?peer, "gw connected");
-                    gw = Some(tx);
+                    gws.insert(peer, tx);
+                    info!(?peer, total = gws.len(), "gw connected");
                 }
                 Event::Message { peer, .. } => warn!(?peer, "unexpected message from gw"),
                 Event::Disconnected { peer, reason } => {
-                    info!(?peer, ?reason, "gw disconnected");
-                    gw = None;
+                    gws.remove(&peer);
+                    info!(?peer, ?reason, total = gws.len(), "gw disconnected");
                 }
             },
             else => break,

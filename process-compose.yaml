@@ -15,7 +15,8 @@ processes: # processes에 작성한 build, hub, gw, node가 TUI에 표시된다.
       restart: on_failure # 종료 코드가 0이 아니면 재실행
 
   gw:
-    command: ./target/debug/gw --config config/gw.toml
+    command: ./target/debug/gw --config config/gw-$${PC_REPLICA_NUM}.toml # replica마다 파일 하나
+    replicas: 2
     depends_on:
       hub:
         condition: process_log_ready # ready_log_line 출력을 기다린다.

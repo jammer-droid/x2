@@ -30,6 +30,8 @@ Aim for the state where **nothing is left to remove**.
 
 When the user builds ahead of need (a refactor, a common layer, a plan they directed), work within that choice, as small as it allows.
 
+Code follows `CODING_STANDARDS.md`.
+
 ## Language
 
 - Respond in the language the user writes in.
