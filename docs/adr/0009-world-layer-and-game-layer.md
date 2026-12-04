@@ -12,7 +12,7 @@
 
 ## Consequences
 
-- proto의 `Update`는 월드 계층의 봉투(`id`, `tick`, `x`, `y`, `bytes state`)가 된다. 공의 속도는 게임 메시지로 따로 싣는다. Unity 클라이언트(`X2Client.cs`)도 함께 바뀐다.
+- proto의 `Update`는 월드 계층의 엔벨로프(`id`, `tick`, `x`, `y`, `bytes state`)가 된다. 게임 상태는 게임마다 따로 둔 proto 파일(비주얼라이저는 `visualizer.proto`의 `Ball`)에 정의해 `state`에 싣는다. Unity 클라이언트(`X2Client.cs`)도 함께 바뀐다.
 - entity id는 월드 계층이 `구역 번호 << 24 | 구역 안 순번`으로 매긴다. `spawn`은 상태만 돌려준다.
 - node가 붙으면 hub는 Large 채널의 `Welcome`에 맡을 구역의 entity 스냅샷을 실어 보낸다. 재시작한 node나 다른 머신에서 다시 뜬 node는 이 스냅샷에서 이어 가고, 구역 순번은 받은 id의 다음부터 매긴다. `spawn`은 hub가 그 구역의 entity를 처음 볼 때만 돈다.
 - hub는 모든 `Update`를 모든 node에 보낸다. 관심 영역별로 골라 보내는 방식은 트래픽이 문제가 될 때 다룬다.

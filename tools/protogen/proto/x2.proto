@@ -1,15 +1,14 @@
 syntax = "proto3";
 package x2;
 
-// node→hub, hub→다른 node. Unreliable.
+// node→hub, hub→다른 node. Unreliable. 월드 계층의 엔벨로프다. 게임 상태는 state에 싣고 월드 계층은 풀지 않는다.
 message Update {
   uint32 id = 1;
-  float x = 2;
-  float y = 3;
-  float vx = 4;
-  float vy = 5;
   // 이 상태를 만든 sim tick의 번호. hub 시계로 센다.
-  uint64 tick = 6;
+  uint64 tick = 2;
+  float x = 3;
+  float y = 4;
+  bytes state = 5;
 }
 
 // hub→gw→클라이언트. 화면에 그릴 entity 상태와 권한 node. Unreliable.

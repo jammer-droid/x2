@@ -1,6 +1,6 @@
 # 앱 메시지는 protobuf로 정의하고 생성 코드를 커밋한다
 
-gw·hub·node와 Unity 클라이언트가 주고받는 메시지(payload)는 `tools/protogen/proto/x2.proto` 한 곳에 protobuf로 정의하고, Rust와 C# 코드는 그 스키마에서 생성한다. 서버와 클라이언트의 언어가 달라 손으로 짜면 메시지마다 코덱이 두 벌 생기고, 메시지가 늘수록 두 구현을 맞추는 일이 병목이 된다. 종류 구분은 봉투 `Packet`의 `oneof`가 한다. `net`은 계속 `Bytes`만 나르고, 채널은 보내는 코드가 고른다.
+gw·hub·node와 Unity 클라이언트가 주고받는 메시지(payload)는 `tools/protogen/proto/x2.proto` 한 곳에 protobuf로 정의하고, Rust와 C# 코드는 그 스키마에서 생성한다. 서버와 클라이언트의 언어가 달라 손으로 짜면 메시지마다 코덱이 두 벌 생기고, 메시지가 늘수록 두 구현을 맞추는 일이 병목이 된다. 종류 구분은 엔벨로프 `Packet`의 `oneof`가 한다. `net`은 계속 `Bytes`만 나르고, 채널은 보내는 코드가 고른다.
 
 X2-1은 protobuf를 손으로 짠 형식과 크기로 비교하려고 미뤄 두었다. 이 결정의 근거는 크기가 아니라 두 언어의 코드를 한 스키마에서 만드는 것이다.
 

@@ -24,23 +24,22 @@ namespace X2 {
     static X2Reflection() {
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
-            "Cgh4Mi5wcm90bxICeDIiUAoGVXBkYXRlEgoKAmlkGAEgASgNEgkKAXgYAiAB",
-            "KAISCQoBeRgDIAEoAhIKCgJ2eBgEIAEoAhIKCgJ2eRgFIAEoAhIMCgR0aWNr",
-            "GAYgASgEIjcKC0VudGl0eVN0YXRlEhoKBnVwZGF0ZRgBIAEoCzIKLngyLlVw",
-            "ZGF0ZRIMCgRub2RlGAIgASgNIh0KCFRpbWVTeW5jEhEKCW5vZGVfdGltZRgB",
-            "IAEoBCI0Cg1UaW1lU3luY1JlcGx5EhEKCW5vZGVfdGltZRgBIAEoBBIQCgho",
-            "dWJfdGltZRgCIAEoBCIXCgdXZWxjb21lEgwKBG5vZGUYASABKA0iJQoJQXV0",
-            "aG9yaXR5EgoKAmlkGAEgASgNEgwKBG5vZGUYAiABKA0i7AEKBlBhY2tldBIc",
-            "CgZ1cGRhdGUYASABKAsyCi54Mi5VcGRhdGVIABInCgxlbnRpdHlfc3RhdGUY",
-            "AiABKAsyDy54Mi5FbnRpdHlTdGF0ZUgAEiEKCXRpbWVfc3luYxgDIAEoCzIM",
-            "LngyLlRpbWVTeW5jSAASLAoPdGltZV9zeW5jX3JlcGx5GAQgASgLMhEueDIu",
-            "VGltZVN5bmNSZXBseUgAEh4KB3dlbGNvbWUYBSABKAsyCy54Mi5XZWxjb21l",
-            "SAASIgoJYXV0aG9yaXR5GAYgASgLMg0ueDIuQXV0aG9yaXR5SABCBgoEYm9k",
-            "eWIGcHJvdG8z"));
+            "Cgh4Mi5wcm90bxICeDIiRwoGVXBkYXRlEgoKAmlkGAEgASgNEgwKBHRpY2sY",
+            "AiABKAQSCQoBeBgDIAEoAhIJCgF5GAQgASgCEg0KBXN0YXRlGAUgASgMIjcK",
+            "C0VudGl0eVN0YXRlEhoKBnVwZGF0ZRgBIAEoCzIKLngyLlVwZGF0ZRIMCgRu",
+            "b2RlGAIgASgNIh0KCFRpbWVTeW5jEhEKCW5vZGVfdGltZRgBIAEoBCI0Cg1U",
+            "aW1lU3luY1JlcGx5EhEKCW5vZGVfdGltZRgBIAEoBBIQCghodWJfdGltZRgC",
+            "IAEoBCIXCgdXZWxjb21lEgwKBG5vZGUYASABKA0iJQoJQXV0aG9yaXR5EgoK",
+            "AmlkGAEgASgNEgwKBG5vZGUYAiABKA0i7AEKBlBhY2tldBIcCgZ1cGRhdGUY",
+            "ASABKAsyCi54Mi5VcGRhdGVIABInCgxlbnRpdHlfc3RhdGUYAiABKAsyDy54",
+            "Mi5FbnRpdHlTdGF0ZUgAEiEKCXRpbWVfc3luYxgDIAEoCzIMLngyLlRpbWVT",
+            "eW5jSAASLAoPdGltZV9zeW5jX3JlcGx5GAQgASgLMhEueDIuVGltZVN5bmNS",
+            "ZXBseUgAEh4KB3dlbGNvbWUYBSABKAsyCy54Mi5XZWxjb21lSAASIgoJYXV0",
+            "aG9yaXR5GAYgASgLMg0ueDIuQXV0aG9yaXR5SABCBgoEYm9keWIGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Update), global::X2.Update.Parser, new[]{ "Id", "X", "Y", "Vx", "Vy", "Tick" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Update), global::X2.Update.Parser, new[]{ "Id", "Tick", "X", "Y", "State" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.EntityState), global::X2.EntityState.Parser, new[]{ "Update", "Node" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.TimeSync), global::X2.TimeSync.Parser, new[]{ "NodeTime" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.TimeSyncReply), global::X2.TimeSyncReply.Parser, new[]{ "NodeTime", "HubTime" }, null, null, null, null),
@@ -54,7 +53,7 @@ namespace X2 {
   }
   #region Messages
   /// <summary>
-  /// node→hub, hub→다른 node. Unreliable.
+  /// node→hub, hub→다른 node. Unreliable. 월드 계층의 엔벨로프다. 게임 상태는 state에 싣고 월드 계층은 풀지 않는다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class Update : pb::IMessage<Update>
@@ -92,11 +91,10 @@ namespace X2 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public Update(Update other) : this() {
       id_ = other.id_;
+      tick_ = other.tick_;
       x_ = other.x_;
       y_ = other.y_;
-      vx_ = other.vx_;
-      vy_ = other.vy_;
-      tick_ = other.tick_;
+      state_ = other.state_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -118,8 +116,23 @@ namespace X2 {
       }
     }
 
+    /// <summary>Field number for the "tick" field.</summary>
+    public const int TickFieldNumber = 2;
+    private ulong tick_;
+    /// <summary>
+    /// 이 상태를 만든 sim tick의 번호. hub 시계로 센다.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ulong Tick {
+      get { return tick_; }
+      set {
+        tick_ = value;
+      }
+    }
+
     /// <summary>Field number for the "x" field.</summary>
-    public const int XFieldNumber = 2;
+    public const int XFieldNumber = 3;
     private float x_;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
@@ -131,7 +144,7 @@ namespace X2 {
     }
 
     /// <summary>Field number for the "y" field.</summary>
-    public const int YFieldNumber = 3;
+    public const int YFieldNumber = 4;
     private float y_;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
@@ -142,42 +155,15 @@ namespace X2 {
       }
     }
 
-    /// <summary>Field number for the "vx" field.</summary>
-    public const int VxFieldNumber = 4;
-    private float vx_;
+    /// <summary>Field number for the "state" field.</summary>
+    public const int StateFieldNumber = 5;
+    private pb::ByteString state_ = pb::ByteString.Empty;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public float Vx {
-      get { return vx_; }
+    public pb::ByteString State {
+      get { return state_; }
       set {
-        vx_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "vy" field.</summary>
-    public const int VyFieldNumber = 5;
-    private float vy_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public float Vy {
-      get { return vy_; }
-      set {
-        vy_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "tick" field.</summary>
-    public const int TickFieldNumber = 6;
-    private ulong tick_;
-    /// <summary>
-    /// 이 상태를 만든 sim tick의 번호. hub 시계로 센다.
-    /// </summary>
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public ulong Tick {
-      get { return tick_; }
-      set {
-        tick_ = value;
+        state_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
       }
     }
 
@@ -197,11 +183,10 @@ namespace X2 {
         return true;
       }
       if (Id != other.Id) return false;
+      if (Tick != other.Tick) return false;
       if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(X, other.X)) return false;
       if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(Y, other.Y)) return false;
-      if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(Vx, other.Vx)) return false;
-      if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(Vy, other.Vy)) return false;
-      if (Tick != other.Tick) return false;
+      if (State != other.State) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -210,11 +195,10 @@ namespace X2 {
     public override int GetHashCode() {
       int hash = 1;
       if (Id != 0) hash ^= Id.GetHashCode();
+      if (Tick != 0UL) hash ^= Tick.GetHashCode();
       if (X != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(X);
       if (Y != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(Y);
-      if (Vx != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(Vx);
-      if (Vy != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(Vy);
-      if (Tick != 0UL) hash ^= Tick.GetHashCode();
+      if (State.Length != 0) hash ^= State.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -237,25 +221,21 @@ namespace X2 {
         output.WriteRawTag(8);
         output.WriteUInt32(Id);
       }
+      if (Tick != 0UL) {
+        output.WriteRawTag(16);
+        output.WriteUInt64(Tick);
+      }
       if (X != 0F) {
-        output.WriteRawTag(21);
+        output.WriteRawTag(29);
         output.WriteFloat(X);
       }
       if (Y != 0F) {
-        output.WriteRawTag(29);
+        output.WriteRawTag(37);
         output.WriteFloat(Y);
       }
-      if (Vx != 0F) {
-        output.WriteRawTag(37);
-        output.WriteFloat(Vx);
-      }
-      if (Vy != 0F) {
-        output.WriteRawTag(45);
-        output.WriteFloat(Vy);
-      }
-      if (Tick != 0UL) {
-        output.WriteRawTag(48);
-        output.WriteUInt64(Tick);
+      if (State.Length != 0) {
+        output.WriteRawTag(42);
+        output.WriteBytes(State);
       }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
@@ -271,25 +251,21 @@ namespace X2 {
         output.WriteRawTag(8);
         output.WriteUInt32(Id);
       }
+      if (Tick != 0UL) {
+        output.WriteRawTag(16);
+        output.WriteUInt64(Tick);
+      }
       if (X != 0F) {
-        output.WriteRawTag(21);
+        output.WriteRawTag(29);
         output.WriteFloat(X);
       }
       if (Y != 0F) {
-        output.WriteRawTag(29);
+        output.WriteRawTag(37);
         output.WriteFloat(Y);
       }
-      if (Vx != 0F) {
-        output.WriteRawTag(37);
-        output.WriteFloat(Vx);
-      }
-      if (Vy != 0F) {
-        output.WriteRawTag(45);
-        output.WriteFloat(Vy);
-      }
-      if (Tick != 0UL) {
-        output.WriteRawTag(48);
-        output.WriteUInt64(Tick);
+      if (State.Length != 0) {
+        output.WriteRawTag(42);
+        output.WriteBytes(State);
       }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
@@ -304,20 +280,17 @@ namespace X2 {
       if (Id != 0) {
         size += 1 + pb::CodedOutputStream.ComputeUInt32Size(Id);
       }
+      if (Tick != 0UL) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(Tick);
+      }
       if (X != 0F) {
         size += 1 + 4;
       }
       if (Y != 0F) {
         size += 1 + 4;
       }
-      if (Vx != 0F) {
-        size += 1 + 4;
-      }
-      if (Vy != 0F) {
-        size += 1 + 4;
-      }
-      if (Tick != 0UL) {
-        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(Tick);
+      if (State.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeBytesSize(State);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -334,20 +307,17 @@ namespace X2 {
       if (other.Id != 0) {
         Id = other.Id;
       }
+      if (other.Tick != 0UL) {
+        Tick = other.Tick;
+      }
       if (other.X != 0F) {
         X = other.X;
       }
       if (other.Y != 0F) {
         Y = other.Y;
       }
-      if (other.Vx != 0F) {
-        Vx = other.Vx;
-      }
-      if (other.Vy != 0F) {
-        Vy = other.Vy;
-      }
-      if (other.Tick != 0UL) {
-        Tick = other.Tick;
+      if (other.State.Length != 0) {
+        State = other.State;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -372,24 +342,20 @@ namespace X2 {
             Id = input.ReadUInt32();
             break;
           }
-          case 21: {
-            X = input.ReadFloat();
+          case 16: {
+            Tick = input.ReadUInt64();
             break;
           }
           case 29: {
-            Y = input.ReadFloat();
+            X = input.ReadFloat();
             break;
           }
           case 37: {
-            Vx = input.ReadFloat();
+            Y = input.ReadFloat();
             break;
           }
-          case 45: {
-            Vy = input.ReadFloat();
-            break;
-          }
-          case 48: {
-            Tick = input.ReadUInt64();
+          case 42: {
+            State = input.ReadBytes();
             break;
           }
         }
@@ -415,24 +381,20 @@ namespace X2 {
             Id = input.ReadUInt32();
             break;
           }
-          case 21: {
-            X = input.ReadFloat();
+          case 16: {
+            Tick = input.ReadUInt64();
             break;
           }
           case 29: {
-            Y = input.ReadFloat();
+            X = input.ReadFloat();
             break;
           }
           case 37: {
-            Vx = input.ReadFloat();
+            Y = input.ReadFloat();
             break;
           }
-          case 45: {
-            Vy = input.ReadFloat();
-            break;
-          }
-          case 48: {
-            Tick = input.ReadUInt64();
+          case 42: {
+            State = input.ReadBytes();
             break;
           }
         }

@@ -97,7 +97,7 @@ async fn run(
                         debug!(?peer, from, id = u.id, tick = u.tick, now_tick, x = u.x, y = u.y, "update");
                         for (other, (_, tx)) in &nodes {
                             if *other != peer
-                                && let Err(e) = send_now(tx, Channel::Unreliable, Packet { body: Some(Body::Update(u)) })
+                                && let Err(e) = send_now(tx, Channel::Unreliable, Packet { body: Some(Body::Update(u.clone())) })
                             {
                                 warn!(peer = ?other, error = %e, "send to node failed");
                             }
@@ -105,14 +105,13 @@ async fn run(
 
                         // gw 메시지 전송(권환 확인 전에)
                         if let Some(gw) = &gw
-                            && let Err(e) = send_now(gw, Channel::Unreliable, Packet { body: Some(Body::EntityState(EntityState { update: Some(u), node: from })) })
+                            && let Err(e) = send_now(gw, Channel::Unreliable, Packet { body: Some(Body::EntityState(EntityState { update: Some(u.clone()), node: from })) })
                         {
                             warn!(error = %e, "send to gw failed");
                         }
 
                         // 영역 이동 확인
                         let zone = if u.x < BOUNDARY_X { 0 } else { 1 };
-                        entities.insert(u.id, Entity { update: u, node: zone }); // insert or update
                         if zone != from {
                             info!(id = u.id, from, to = zone, tick = u.tick, "authority moved");
                             for (other, (_, tx)) in &nodes {
@@ -121,6 +120,7 @@ async fn run(
                                 }
                             }
                         }
+                        entities.insert(u.id, Entity { update: u, node: zone }); // insert or update
                     }
                     Ok(packet) => warn!(?peer, ?packet, "unexpected packet"),
                     Err(e) => warn!(?peer, error = %e, "bad packet"),

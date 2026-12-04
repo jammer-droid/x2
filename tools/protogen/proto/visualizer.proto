@@ -1,0 +1,8 @@
+syntax = "proto3";
+package x2.visualizer;
+
+// visualizer 게임의 게임 상태. Update.state에 싣는다.
+message Ball {
+  float vx = 1;
+  float vy = 2;
+}
