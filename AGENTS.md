@@ -26,6 +26,7 @@ Aim for the state where **nothing is left to remove**.
 - Build bottom-up: start from the smallest server that runs, reach the core feature first, add the rest after.
 - Write the happy path the current step runs; add tests, error handling, and layers when a step needs them.
 - After writing code, reread the diff and delete every line the step runs without, before running its check.
+- Documents (ADRs, issues, GLOSSARY) and code comments carry the decision and the reason it was chosen. Uses, examples, and background from the conversation go in when the user asks for them. After writing, reread and delete every sentence the decision stands without.
 
 When the user builds ahead of need (a refactor, a common layer, a plan they directed), work within that choice, as small as it allows.
 
