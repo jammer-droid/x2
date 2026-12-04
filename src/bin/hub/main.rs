@@ -18,7 +18,7 @@ use x2::proto::{
     TimeSyncReply, ToClient, Update, Welcome, ZoneOwner,
 };
 use x2::world::WORLD_MAX;
-use zones::{Zone, Zones};
+use zones::{Handoff, Zone, Zones};
 
 const NODE_TIMEOUT: Duration = Duration::from_secs(10);
 // net의 재전송·heartbeat 주기. node의 시뮬레이션 tick과는 뜻이 다르다.
@@ -145,6 +145,66 @@ fn spawn(
     }
 }
 
+/// 정해진 소유 변경을 로그로 남기고 ZoneOwner를 모든 node에 보낸 뒤, 그 구역으로 온 spawn을 쥐고 있었으면 새 소유 node에 넘긴다.
+/// ZoneOwner와 같은 Ordered라 spawn은 그 뒤에 닿고, node는 from_tick부터 움직인다.
+#[allow(clippy::too_many_arguments)] // run의 상태를 하나씩 따로 빌려 묶을 단위가 없다
+fn zone_owner_changed(
+    h: Handoff,
+    now_tick: u64,
+    zones: &Zones,
+    nodes: &HashMap<PeerId, (u32, PeerSender)>,
+    gws: &HashMap<PeerId, PeerSender>,
+    entities: &mut HashMap<u32, Entity>,
+    next_id: &mut u32,
+    held: &mut Vec<SpawnRequest>,
+) {
+    let node = nodes[&h.to].0;
+    match h.from.and_then(|from| nodes.get(&from)) {
+        Some((from, _)) => info!(
+            zone = h.zone,
+            from,
+            to = node,
+            from_tick = h.from_tick,
+            now_tick,
+            rtt_us = h.rtt,
+            "handoff"
+        ),
+        None => info!(
+            zone = h.zone,
+            node,
+            from_tick = h.from_tick,
+            now_tick,
+            rtt_us = h.rtt,
+            "zone owned"
+        ),
+    }
+    let owner = Bytes::from(
+        Packet {
+            body: Some(Body::ZoneOwner(ZoneOwner {
+                zone: h.zone,
+                node,
+                from_tick: h.from_tick,
+            })),
+        }
+        .encode_to_vec(),
+    );
+    for (other, (_, tx)) in nodes {
+        if let Err(e) = tx.send_now(Channel::Ordered, owner.clone()) {
+            warn!(peer = ?other, error = %e, "send to node failed");
+        }
+    }
+    for request in held.extract_if(.., |r| zones.zone_of(r.x) == h.zone as usize) {
+        spawn(
+            entities,
+            next_id,
+            request,
+            h.zone as usize,
+            gws,
+            &nodes[&h.to],
+        );
+    }
+}
+
 /// entity table을 소유하고 node 쪽과 gw 쪽 events를 하나씩 처리한다. 구역 소유와 그 변경 절차는 zones가 맡는다.
 /// 두 serve가 끝나 sender가 모두 drop되면 멈춘다.
 async fn run(
@@ -209,23 +269,8 @@ async fn run(
                     Ok(Packet {
                         body: Some(Body::Probe(Probe { hub_time })),
                     }) => {
-                        let Some(h) = zones.probe_returned(peer, hub_time, micros()) else {
-                            continue;
-                        };
-                        let node = nodes[&h.to].0;
-                        match h.from.and_then(|from| nodes.get(&from)) {
-                            Some((from, _)) => info!(zone = h.zone, from, to = node, from_tick = h.from_tick, now_tick = now_tick(), rtt_us = h.rtt, "handoff"),
-                            None => info!(zone = h.zone, node, from_tick = h.from_tick, now_tick = now_tick(), rtt_us = h.rtt, "zone owned"),
-                        }
-                        let owner = Bytes::from(Packet { body: Some(Body::ZoneOwner(ZoneOwner { zone: h.zone, node, from_tick: h.from_tick })) }.encode_to_vec());
-                        for (other, (_, tx)) in &nodes {
-                            if let Err(e) = tx.send_now(Channel::Ordered, owner.clone()) {
-                                warn!(peer = ?other, error = %e, "send to node failed");
-                            }
-                        }
-                        // 이 구역으로 온 spawn을 쥐고 있었으면 새 소유 node에 넘긴다. ZoneOwner와 같은 Ordered라 그 뒤에 닿고, node는 from_tick부터 움직인다.
-                        for request in held.extract_if(.., |r| zones.zone_of(r.x) == h.zone as usize) {
-                            spawn(&mut entities, &mut next_id, request, h.zone as usize, &gws, &nodes[&h.to]);
+                        if let Some(h) = zones.probe_returned(peer, hub_time, micros()) {
+                            zone_owner_changed(h, now_tick(), &zones, &nodes, &gws, &mut entities, &mut next_id, &mut held);
                         }
                     }
                     Ok(Packet {
@@ -271,8 +316,10 @@ async fn run(
                 Event::Disconnected { peer, reason } => {
                     info!(?peer, ?reason, "node disconnected");
                     nodes.remove(&peer);
-                    // 맡던 구역의 entity는 새 소유 node가 join할 때까지 멈춘다.
-                    zones.left(peer);
+                    // 맡던 구역의 entity는 새 소유 node가 join할 때까지 멈춘다. Probe 회신을 기다리던 node였으면 이양이 여기서 끝날 수 있다.
+                    if let Some(h) = zones.left(peer, micros()) {
+                        zone_owner_changed(h, now_tick(), &zones, &nodes, &gws, &mut entities, &mut next_id, &mut held);
+                    }
                 }
             },
             Some(event) = gw_events.recv() => match event {

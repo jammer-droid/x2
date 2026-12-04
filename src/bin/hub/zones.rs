@@ -155,25 +155,12 @@ impl Zones {
         // probe 회신이 모두 모였으면 T를 계산해 handoff 반환
         let (to, rtt) = (j.node, j.max_rtt);
         self.joining[zone] = None; // probe 완료 이후 joining을 None으로
-        let tick = SIM_TICK.as_micros() as u64;
-        let from_tick = now / tick + 1 + (RTT_FACTOR * rtt.max(MIN_RTT)).div_ceil(tick);
-        let owner = &mut self.owners[zone];
-        *owner = Owner {
-            prev: owner.node,
-            node: Some(to),
-            from_tick,
-        };
-        Some(Handoff {
-            zone: zone as u32,
-            from: owner.prev,
-            to,
-            from_tick,
-            rtt,
-        })
+        Some(self.hand_off(zone, to, rtt, now))
     }
 
     /// node가 끊겼다. 맡던 구역의 entity는 새 소유 node가 생길 때까지 멈춘다.
-    pub fn left(&mut self, node: PeerId) {
+    /// Probe 회신을 기다리던 node면 그 회신은 오지 않으므로 기다리지 않고, 남은 회신이 없으면 now(µs)에 소유를 바꾸고 Handoff를 돌려준다.
+    pub fn left(&mut self, node: PeerId, now: u64) -> Option<Handoff> {
         for owner in &mut self.owners {
             if owner.node == Some(node) {
                 owner.node = None;
@@ -182,10 +169,40 @@ impl Zones {
                 owner.prev = None;
             }
         }
-        for slot in &mut self.joining {
-            if slot.as_ref().is_some_and(|j| j.node == node) {
+        let mut done = None;
+        for (zone, slot) in self.joining.iter_mut().enumerate() {
+            let Some(j) = slot else { continue };
+            if j.node == node {
                 *slot = None;
+            } else if j.waiting.contains(&node) {
+                j.waiting.retain(|p| *p != node);
+                // 비워진 채 남기면 large_acked가 아직 Probe를 보내지 않은 join으로 본다. 그 자리에서 끝낸다.
+                if j.waiting.is_empty() {
+                    done = Some((zone, j.node, j.max_rtt));
+                    *slot = None;
+                }
             }
+        }
+        let (zone, to, rtt) = done?;
+        Some(self.hand_off(zone, to, rtt, now))
+    }
+
+    /// 구역 zone의 소유를 to로 바꾼다. from_tick은 now(µs)와 rtt(µs)로 정한다(docs/adr/0010).
+    fn hand_off(&mut self, zone: usize, to: PeerId, rtt: u64, now: u64) -> Handoff {
+        let tick = SIM_TICK.as_micros() as u64;
+        let from_tick = now / tick + 1 + (RTT_FACTOR * rtt.max(MIN_RTT)).div_ceil(tick);
+        let owner = &mut self.owners[zone];
+        *owner = Owner {
+            prev: owner.node,
+            node: Some(to),
+            from_tick,
+        };
+        Handoff {
+            zone: zone as u32,
+            from: owner.prev,
+            to,
+            from_tick,
+            rtt,
         }
     }
 }
@@ -230,5 +247,54 @@ mod tests {
         assert_eq!(zones.authority(0, h.from_tick - 1), Some(a));
         assert_eq!(zones.authority(0, h.from_tick), Some(b));
         assert_eq!(zones.owner(0), Some(b));
+    }
+
+    #[test]
+    fn handoff_ends_on_the_new_node_reply_after_the_old_owner_left() {
+        let mut zones = one_zone();
+        let (a, b) = (peer(1), peer(2));
+        let first = handoff(&mut zones, a, 0);
+        let now = first.from_tick * TICK;
+        zones.join(b, 0).unwrap();
+        zones.large_acked(b);
+
+        assert!(zones.left(a, now).is_none());
+        let h = zones.probe_returned(b, now, now).unwrap();
+
+        assert_eq!(h.to, b);
+        assert_eq!(zones.authority(0, h.from_tick), Some(b));
+    }
+
+    #[test]
+    fn handoff_ends_when_the_old_owner_leaves_after_the_new_node_replied() {
+        let mut zones = one_zone();
+        let (a, b) = (peer(1), peer(2));
+        let first = handoff(&mut zones, a, 0);
+        let now = first.from_tick * TICK;
+        zones.join(b, 0).unwrap();
+        zones.large_acked(b);
+        assert!(zones.probe_returned(b, now, now).is_none());
+
+        let h = zones.left(a, now).unwrap();
+
+        assert_eq!(h.to, b);
+        assert_eq!(zones.authority(0, h.from_tick), Some(b));
+    }
+
+    #[test]
+    fn old_owner_keeps_the_zone_when_the_joining_node_leaves() {
+        let mut zones = one_zone();
+        let (a, b) = (peer(1), peer(2));
+        let first = handoff(&mut zones, a, 0);
+        let now = first.from_tick * TICK;
+        zones.join(b, 0).unwrap();
+        zones.large_acked(b);
+        assert!(zones.probe_returned(a, now, now).is_none());
+
+        assert!(zones.left(b, now).is_none());
+        assert!(zones.probe_returned(b, now, now).is_none());
+
+        assert_eq!(zones.authority(0, first.from_tick + 1000), Some(a));
+        assert_eq!(zones.owner(0), Some(a));
     }
 }
