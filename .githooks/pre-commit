@@ -1,0 +1,6 @@
+#!/bin/sh
+# 포맷이 어긋난 커밋을 막는다. 고쳐서 다시 add하지 않는다: 일부만 stage한 커밋에 stage하지 않은 변경까지 섞여 들어간다.
+cargo fmt --check >/dev/null || {
+    echo "pre-commit: cargo fmt를 돌린 뒤 다시 커밋한다." >&2
+    exit 1
+}

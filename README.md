@@ -27,6 +27,14 @@ flowchart LR
 
 - `tools/protogen`: 메시지 스키마(`proto/x2.proto`)를 바탕으로 패킷 코드를 생성한다. `cargo run -p protogen`으로 실행한다.
 
+## 커밋
+
+`.githooks/pre-commit`이 `cargo fmt --check`로 포맷이 어긋난 커밋을 막는다. clone한 뒤 한 번 켠다.
+
+```sh
+git config core.hooksPath .githooks
+```
+
 ## 로컬 실행
 
 [process-compose](https://f1bonacc1.github.io/process-compose/)를 사용해 빌드하고 실행한다.
