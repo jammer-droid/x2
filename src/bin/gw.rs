@@ -6,6 +6,7 @@ use prost::Message;
 use serde::Deserialize;
 use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, watch};
+use tokio::task::JoinSet;
 use tracing::{info, warn};
 use x2::error::{Error, Result};
 use x2::net::{Channel, DisconnectReason, Event, PeerId, PeerSender, udp};
@@ -46,9 +47,11 @@ fn to_hubs(hubs: &HashMap<PeerId, PeerSender>, channel: Channel, packet: Packet)
 
 /// hub에서 온 Packet은 엔벨로프를 보려고 풀되 다시 인코딩하지 않는다. `ToClient`면 payload를 그 클라이언트에, 나머지는 받은 bytes 그대로 붙어 있는 모든 클라이언트에 받은 채널로 넘긴다.
 /// 클라이언트 메시지는 `FromClient`로 감싸 hub에 넘기고, 끊기면 `ClientLeft`를 보낸다.
-/// hub 연결 하나가 shutdown 신호 없이 끝나면 `Err(Closed)`로, connect가 모두 끝나면(Ctrl-C, hub가 처음부터 없어 Timeout) `Ok`로 돌아온다.
+/// hub 연결 하나가 shutdown 신호 없이 끝나거나 connect 하나가 `Disconnected` 없이 `Err`로 끝나면(hub가 처음부터 없어 Timeout) `Err`로,
+/// connect가 모두 끝나면(Ctrl-C) `Ok`로 돌아온다.
 async fn run(
     mut hub_events: mpsc::UnboundedReceiver<Event>,
+    hub_conns: &mut JoinSet<Result<()>>,
     mut client_events: mpsc::UnboundedReceiver<Event>,
 ) -> Result<()> {
     let mut hubs: HashMap<PeerId, PeerSender> = HashMap::new();
@@ -57,6 +60,7 @@ async fn run(
     let mut next_client = 0;
     loop {
         tokio::select! {
+            Some(ended) = hub_conns.join_next() => ended.expect("hub udp::connect panicked")?,
             event = hub_events.recv() => match event {
                 None => return Ok(()),
                 Some(Event::Connected { peer, tx }) => {
@@ -136,16 +140,16 @@ async fn main() -> Result<()> {
     let (client_tx, client_rx) = mpsc::unbounded_channel();
     info!(hubs = ?config.hubs, clients = config.client_addr, "gw listening");
     // hub마다 connect 하나. events는 한 채널로 모은다.
-    let mut hub_conns = Vec::new();
+    let mut hub_conns = JoinSet::new();
     for hub in &config.hubs {
-        hub_conns.push(tokio::spawn(udp::connect(
+        hub_conns.spawn(udp::connect(
             UdpSocket::bind("0.0.0.0:0").await?,
             x2::config::resolve(hub).await?,
             hub_tx.clone(),
             shutdown(),
             HUB_TIMEOUT,
             HUB_NET_TICK,
-        )));
+        ));
     }
     drop(hub_tx); // connect가 모두 끝나면 hub_rx가 닫히게 한다.
     let client_serve = tokio::spawn(udp::serve(
@@ -155,11 +159,11 @@ async fn main() -> Result<()> {
         CLIENT_TIMEOUT,
         CLIENT_NET_TICK,
     ));
-    let relayed = run(hub_rx, client_rx).await;
+    let relayed = run(hub_rx, &mut hub_conns, client_rx).await;
     drop(done);
     client_serve.await.expect("client udp::serve panicked")?;
-    for conn in hub_conns {
-        conn.await.expect("hub udp::connect panicked")?;
+    while let Some(ended) = hub_conns.join_next().await {
+        ended.expect("hub udp::connect panicked")?;
     }
     relayed
 }
