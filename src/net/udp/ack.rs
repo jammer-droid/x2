@@ -6,9 +6,14 @@ use bytes::{Bytes, BytesMut};
 use super::packet::{MAX_BATCH_BYTES, Msg, MsgChannel, PacketHeader};
 use crate::util::seq_gt;
 
+/// 마지막으로 헤더를 보낸 뒤 latest가 이만큼 전진하면 ack만 담은 패킷을 보낸다 (ADR 0004).
+const ACK_EVERY: u32 = 16;
+
 struct RecvAck {
     latest: u16,
     bits: u32,
+    /// 마지막으로 헤더를 보낸 뒤 latest가 전진한 칸 수
+    advanced: u32,
 }
 
 impl RecvAck {
@@ -16,6 +21,7 @@ impl RecvAck {
         Self {
             latest: seq,
             bits: 0,
+            advanced: 0,
         }
     }
 
@@ -26,6 +32,7 @@ impl RecvAck {
             let prev_latest = 1u32.checked_shl(delta - 1).unwrap_or(0);
             self.bits = shifted | prev_latest;
             self.latest = seq;
+            self.advanced += delta;
         } else if seq_gt(self.latest, seq) {
             let delta = self.latest.wrapping_sub(seq) as u32;
             if delta <= 32 {
@@ -44,18 +51,43 @@ impl RecvAckState {
         Self(None)
     }
 
-    pub fn on_recv(&mut self, seq: u16) {
+    fn on_recv(&mut self, seq: u16) {
         match &mut self.0 {
             Some(ack) => ack.on_recv(seq),
             None => self.0 = Some(RecvAck::new(seq)),
         }
     }
 
-    pub fn to_header_ack(&self) -> (u16, u32) {
+    /// seq를 기록하고, 받은 기록이 ack 창 밖으로 밀리기 전에 보낼 ack를 send에 넘긴다.
+    /// 한 번에 ACK_EVERY칸 넘게 건너뛰면 앞쪽 기록이 밀려나므로, 기록하기 전 상태를 먼저 넘긴다.
+    pub fn receive(&mut self, seq: u16, mut send: impl FnMut(u16, u32)) {
+        if let Some(ack) = &self.0
+            && seq_gt(seq, ack.latest)
+            && seq.wrapping_sub(ack.latest) as u32 > ACK_EVERY
+        {
+            let (latest, bits) = self.take_header_ack();
+            send(latest, bits);
+        }
+        self.on_recv(seq);
+        if self.0.as_ref().is_some_and(|ack| ack.advanced >= ACK_EVERY) {
+            let (latest, bits) = self.take_header_ack();
+            send(latest, bits);
+        }
+    }
+
+    fn to_header_ack(&self) -> (u16, u32) {
         match &self.0 {
             Some(ack) => (ack.latest, ack.bits),
             None => (u16::MAX, 0),
         }
+    }
+
+    /// 헤더에 실을 ack. 헤더를 보낼 때 부르고, 셈을 0으로 돌린다.
+    pub fn take_header_ack(&mut self) -> (u16, u32) {
+        if let Some(ack) = &mut self.0 {
+            ack.advanced = 0;
+        }
+        self.to_header_ack()
     }
 }
 
@@ -402,6 +434,42 @@ mod tests {
 
         ack.on_recv(65504);
         assert_eq!(ack.to_header_ack(), (1, (1u32 << 31) | 0b111));
+    }
+
+    /// receive가 바로 보내라고 넘긴 ack
+    fn receive(ack: &mut RecvAckState, seq: u16) -> Vec<(u16, u32)> {
+        let mut sent = Vec::new();
+        ack.receive(seq, |latest, bits| sent.push((latest, bits)));
+        sent
+    }
+
+    #[test]
+    fn recv_ack_sends_ack_only_after_16_seq_advance() {
+        let mut ack = RecvAckState::new();
+        for seq in 0..=15 {
+            assert!(receive(&mut ack, seq).is_empty());
+        }
+        assert_eq!(receive(&mut ack, 16), vec![(16, 0xFFFF)]);
+
+        // 유실이 섞여도 받은 개수가 아니라 seq 거리로 센다.
+        assert!(receive(&mut ack, 24).is_empty());
+        assert_eq!(receive(&mut ack, 32), vec![(32, 0xFFFF_8080)]);
+
+        // flush나 tick이 헤더를 실으면 셈을 0으로 돌린다.
+        assert!(receive(&mut ack, 40).is_empty());
+        ack.take_header_ack();
+        assert!(receive(&mut ack, 55).is_empty());
+        assert_eq!(receive(&mut ack, 56).len(), 1);
+    }
+
+    #[test]
+    fn recv_ack_sends_earlier_records_before_large_jump() {
+        let mut ack = RecvAckState::new();
+        for seq in 0..=9 {
+            assert!(receive(&mut ack, seq).is_empty());
+        }
+        // 50을 기록하면 0..=9는 창 밖으로 밀린다. 그 전에 지금 상태를 먼저 보낸다.
+        assert_eq!(receive(&mut ack, 50), vec![(9, 0x1FF), (50, 0)]);
     }
 
     fn assert_duration_close(actual: Duration, expected: Duration, tolerance: Duration) {

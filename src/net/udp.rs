@@ -58,7 +58,8 @@ fn server_salt(secret: &RandomState, addr: SocketAddr, client_salt: u64) -> u64 
 /// request에는 challenge로만 답하고, server_salt가 맞는 response를 받으면 accept로 답하고 Connected를 보낸다.
 /// 연결되지 않은 주소의 데이터와 형식이 틀린 datagram은 버린다.
 ///
-/// 송신은 tick과 앱의 flush에서 한다. 패킷을 받거나 앱이 send할 때는 상태만 바꾼다.
+/// 송신은 tick과 앱의 flush에서 한다. 앱이 send할 때는 상태만 바꾼다.
+/// Data 패킷을 받을 때는 받은 기록이 ack 창 밖으로 밀리기 전에 ack만 담은 패킷을 보낸다 (ADR 0004).
 /// flush는 마지막 송신 뒤 Data 채널이나 Fragment에 새 메시지가 들어온 peer에만 한다.
 /// 새 메시지와 함께 RTO가 지난 신뢰 메시지, 받은 패킷의 ack를 바로 보내고, 새 메시지가 없으면 아무것도 보내지 않는다.
 /// Data tick은 같은 일을 모든 peer에 하고, 보낼 메시지가 없는 peer에는 ack만 담은 패킷을 보내 heartbeat를 겸한다.
@@ -184,7 +185,8 @@ pub async fn serve<F: Future>(
                         let Some(peer) = table.touch(addr, header.token, now) else {
                             continue;
                         };
-                        peer.receive(&header, msgs.drain(..), now, &mut payloads);
+                        peer.receive(&header, msgs.drain(..), now, &mut payloads, &mut send_buf, &mut packets);
+                        send_packets(&socket, addr, packets.drain(..)).await;
                         for (channel, payload) in payloads.drain(..) {
                             if events.send(Event::Message { peer: PeerId::Udp(addr), channel, payload }).is_err() {
                                 return Ok(());
@@ -388,7 +390,8 @@ pub async fn connect<F: Future>(
                     Packet::Data(header) if header.token != token => {}
                     Packet::Data(header) => {
                         peer.touch(now);
-                        peer.receive(&header, msgs.drain(..), now, &mut payloads);
+                        peer.receive(&header, msgs.drain(..), now, &mut payloads, &mut send_buf, &mut packets);
+                        send_packets(&socket, server, packets.drain(..)).await;
                         for (channel, payload) in payloads.drain(..) {
                             if events.send(Event::Message { peer: PeerId::Udp(server), channel, payload }).is_err() {
                                 return Ok(());
@@ -1288,6 +1291,50 @@ mod tests {
 
         let _ = shutdown_tx.send(());
         handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn connect_burst_beyond_ack_window_is_acked_without_receiver_sends() {
+        // 메시지마다 패킷 하나를 채워, 받는 쪽 tick마다 ack 창(33개)보다 많은 패킷이 온다.
+        // 재전송은 새 메시지보다 앞에 실려, 받는 쪽 tick의 ack에 닿기 전에 창 밖으로 밀린다.
+        const BURST: usize = 40;
+        const ROUNDS: usize = 60; // 재시도 한도(MIN_RTO 50ms × 20회)보다 길게 보낸다.
+        let tick = Duration::from_millis(50);
+        let (server_addr, mut server_events, _server_shutdown, _server_handle) =
+            spawn_serve(Duration::from_secs(10), tick).await;
+        let client_sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let (client_events_tx, mut client_events) = mpsc::unbounded_channel();
+        tokio::spawn(connect(
+            client_sock,
+            server_addr,
+            client_events_tx,
+            std::future::pending::<()>(),
+            Duration::from_secs(10),
+            tick,
+        ));
+        let Some(Event::Connected { tx, .. }) = recv_event(&mut client_events).await else {
+            panic!("expected Event::Connected");
+        };
+        expect_connected(&mut server_events).await;
+
+        for _ in 0..ROUNDS {
+            for _ in 0..BURST {
+                tx.send_now(Channel::Ordered, Bytes::from(vec![0u8; 600]))
+                    .unwrap();
+            }
+            tokio::time::sleep(tick).await;
+            match client_events.try_recv() {
+                Err(_) => {}
+                Ok(Event::Disconnected { reason, .. }) => panic!("disconnected: {reason:?}"),
+                Ok(_) => panic!("unexpected event"),
+            }
+        }
+        for _ in 0..ROUNDS * BURST {
+            assert!(matches!(
+                recv_event(&mut server_events).await.unwrap(),
+                Event::Message { .. }
+            ));
+        }
     }
 
     /// (channel, msg_id, payload)를 패킷 하나씩 차례로 보내고, 앱에 올라온 Message payload를 모은다.

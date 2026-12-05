@@ -51,7 +51,8 @@ impl Peer {
         now.duration_since(self.last_seen) >= timeout
     }
 
-    /// 앱의 flush는 이때만 poll한다. 그 밖의 ack, heartbeat, 재전송은 Data tick이 맡는다.
+    /// 앱의 flush는 이때만 poll한다. 그 밖의 ack, heartbeat, 재전송은 Data tick이 맡고,
+    /// 받은 기록이 ack 창 밖으로 밀리기 전의 ack는 receive가 보낸다.
     pub fn has_unflushed(&self) -> bool {
         self.unflushed
     }
@@ -69,14 +70,17 @@ impl Peer {
         }
     }
 
+    /// 받는 중에 보낼 ack 전용 패킷은 buf에 써서 packets에 넣는다.
     pub fn receive(
         &mut self,
         header: &PacketHeader,
         msgs: impl Iterator<Item = Msg>,
         now: Instant,
         out: &mut Vec<(Channel, Bytes)>,
+        buf: &mut BytesMut,
+        packets: &mut Vec<Bytes>,
     ) {
-        self.data.receive(header, msgs, now, out);
+        self.data.receive(header, msgs, now, out, buf, packets);
     }
 
     pub fn receive_slice(&mut self, slice: &Slice, payloads: &mut Vec<(Channel, Bytes)>) {
@@ -141,8 +145,13 @@ impl DataLink {
         msgs: impl Iterator<Item = Msg>,
         now: Instant,
         out: &mut Vec<(Channel, Bytes)>,
+        buf: &mut BytesMut,
+        packets: &mut Vec<Bytes>,
     ) {
-        self.recv_ack.on_recv(header.seq);
+        let send_ack = &mut self.send_ack;
+        self.recv_ack.receive(header.seq, |ack, ack_bits| {
+            packets.push(send_ack.build_ack_only(header.token, ack, ack_bits, buf))
+        });
 
         // ack된 패킷에 실렸던 메시지를 그 채널에 알린다.
         let channels = &mut self.channels;
@@ -173,7 +182,7 @@ impl DataLink {
         msgs: &mut Vec<Msg>,
         out: &mut Vec<Bytes>,
     ) -> Result<(), DisconnectReason> {
-        let (ack, ack_bits) = self.recv_ack.to_header_ack();
+        let (ack, ack_bits) = self.recv_ack.take_header_ack();
 
         // 각 채널의 pending 목록에서 전송할 메시지를 가져오고,
         // 앞선 poll이 RetriesExceeded로 중간에 끝났으면 다른 peer의 메시지가 남아 있을 수 있어 먼저 비운다.
