@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::time::Duration;
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use prost::Message;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, MissedTickBehavior, sleep, sleep_until};
@@ -26,6 +26,8 @@ const SYNC_WAIT: Duration = Duration::from_millis(200);
 const RESYNC_EVERY: Duration = Duration::from_secs(5);
 // 새 offset이 쓰는 offset과 이만큼 넘게 다를 때만 바꾼다. 측정 잡음(localhost 1ms 미만)은 따르지 않는다.
 const RESYNC_THRESHOLD_US: i64 = 2_000;
+// Update를 쓰는 버퍼 덩어리. net의 송수신 버퍼 덩어리와 같은 크기다.
+const UPDATE_BUF: usize = 64 * 1024;
 
 /// 게임 계층. entity가 무엇이고 한 sim tick에 무엇을 하는지 정한다.
 pub trait Game {
@@ -216,6 +218,8 @@ pub async fn run<G: Game>(
     let mut resync = tokio::time::interval_at(Instant::now() + RESYNC_EVERY, RESYNC_EVERY);
     // 매번 tick이 깨어나는 순간을 기점으로 다시 interval만큼 대기
     resync.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    // 보낼 Update를 앞에서부터 잘라 쓴다. 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
+    let mut buf = BytesMut::with_capacity(UPDATE_BUF);
     loop {
         tokio::select! {
             // 기한이 지났으면 바로 돌아와, 밀린 tick을 연달아 돈다.
@@ -281,9 +285,10 @@ pub async fn run<G: Game>(
                         game.step(&mut e.x, &mut e.y, &mut e.state, dt);
                         // 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 보낸다.
                         let channel = if inside(e.x) { Channel::Unreliable } else { Channel::Ordered };
-                        let update = Update { id: *id, tick: n, x: e.x, y: e.y, state: Bytes::from(e.state.encode_to_vec()) };
-                        let packet = Packet { body: Some(Body::Update(update)) };
-                        let _ = hub.send(channel, Bytes::from(packet.encode_to_vec()));
+                        let head = Update { id: *id, tick: n, x: e.x, y: e.y, state: Bytes::new() };
+                        head.encode_head(e.state.encoded_len(), &mut buf);
+                        e.state.encode_raw(&mut buf);
+                        let _ = hub.send(channel, buf.split().freeze());
                     }
                 }
                 // tick을 마치며 flush해 net tick을 기다리지 않고 보낸다.

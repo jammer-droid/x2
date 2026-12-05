@@ -415,6 +415,7 @@ name = "protogen"
 version = "0.1.0"
 dependencies = [
  "prost-build",
+ "prost-types",
  "protoc-bin-vendored",
 ]
 
