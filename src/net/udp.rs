@@ -1547,6 +1547,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn connect_sends_ack_from_receive_path_after_16_seq() {
+        // tick이 테스트보다 길어, tick 전에 온 ack는 받는 경로에서 보낸 것이다.
+        let server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        server.connect(client.local_addr().unwrap()).await.unwrap();
+        let (events_tx, mut events_rx) = mpsc::unbounded_channel();
+        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+        let handle = tokio::spawn(connect(
+            client,
+            server.local_addr().unwrap(),
+            events_tx,
+            async move {
+                let _ = shutdown_rx.await;
+            },
+            Duration::from_secs(10),
+            Duration::from_secs(10),
+        ));
+        let wait = Duration::from_secs(1);
+
+        // response는 다음 tick에 나가므로 기다리지 않고 challenge와 accept를 함께 보낸다.
+        let Some((Packet::Control(Control::Request { client_salt }), _)) =
+            recv_packet(&server, wait, |_, _| true).await
+        else {
+            panic!("expected request");
+        };
+        let server_salt = 0x5a5a;
+        let token = client_salt ^ server_salt;
+        for control in [
+            Control::Challenge {
+                client_salt,
+                server_salt,
+            },
+            Control::Accept { token },
+        ] {
+            server.send(&control.encode()).await.unwrap();
+        }
+        expect_connected(&mut events_rx).await;
+
+        for seq in 0..=16 {
+            server.send(&data(token, seq, b"a")).await.unwrap();
+        }
+        recv_packet(
+            &server,
+            Duration::from_millis(200),
+            |p, _| matches!(p, Packet::Data(h) if h.ack == 16 && h.ack_bits == 0xFFFF),
+        )
+        .await
+        .expect("no ack before the next tick");
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
     async fn connect_times_out_without_accept() {
         let silent = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let client_sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
