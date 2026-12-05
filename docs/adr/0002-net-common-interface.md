@@ -6,6 +6,7 @@
 
 - I/O를 메시지 단위로 맞추고 신뢰 계층을 공용 단계로 얹기(Unity Transport): 신뢰 계층을 얹을 I/O가 UDP 하나뿐이라 단계 추상화가 지우는 코드가 없다.
 - `trait Transport`: 전송 종류가 TCP·UDP로 닫혀 있어 `PeerSender` 내부 enum으로 충분하다. 바깥에서 전송을 추가해야 할 때 다시 본다.
+- 구간 목록을 커널에 넘기는 송신: 작은 메시지 묶음에서 구간 수가 메시지 수의 두 배가 되어 손해일 수 있다.
 
 ## Consequences
 
@@ -20,4 +21,4 @@
 - flush는 마지막으로 그 peer의 패킷을 만든 뒤 Data 채널(`Ordered`, `Unordered`, `Unreliable`)이나 `Fragment`에 새 메시지가 들어온 peer에만 패킷을 만든다. 새 메시지가 없으면 ack 전용 패킷도 보내지 않으므로, 앱은 누구에게 보냈는지 기억하지 않고 모든 peer에 flush한다. `Large`는 따로 도는 주기에만 나가서 새 메시지로 치지 않는다.
 - sim tick이 없는 hub와 gw는 이벤트 흐름 하나가 깨우면 그 흐름에 쌓인 이벤트를 `MAX_EVENT_BATCH`(1024)까지 처리한 뒤 모든 peer에 flush한다. 타이머에서 flush하면 hop마다 최대 한 주기의 대기가 붙고, 소유를 바꾸는 tick 번호의 여유([0010](0010-zone-handoff-at-a-future-tick.md))가 `ZoneOwner`가 정해진 즉시 떠난다는 전제로 잡혀 있어 쓰지 않는다. 상한은 패킷 하나에 실리는 메시지 수(393)보다 커서 패킷 하나의 묶음이 두 번의 flush로 갈리지 않는다.
 - 메시지 하나를 바로 보낼 때는 `PeerSender::send_now`를 쓴다. send와 flush를 net에 메시지 하나로 넘겨, UDP는 net 채널을 한 번만 거친다. 서버에서는 대기가 측정값에 섞이는 메시지(`TimeSync`, `TimeSyncReply`, `Probe`와 그 회신)에만 쓴다.
-- 받은 payload를 엔벨로프(`FromClient`, `ToClient`, `EntityState`)로 감쌀 때는 `PeerSender::send_with_head`로 머리와 payload를 따로 넘긴다. 받는 쪽에는 둘을 이어 붙인 메시지 하나로 가고, 크기 상한은 둘의 합으로 검사한다. UDP Data 채널은 신뢰 채널이 재전송하려고 보관할 때도 둘을 따로 들고 패킷을 조립할 때 차례로 써서, payload를 엔벨로프에 다시 쓰는 복사가 없다. 패킷은 지금처럼 한 덩어리로 만들어 소켓 호출 하나로 보낸다. 구간 목록을 커널에 넘기는 송신은 작은 메시지 묶음에서 구간 수가 메시지 수의 두 배가 되어 손해일 수 있다. 메시지를 한 덩어리로만 보내는 `Large`, `Fragment`와 TCP는 둘을 이어 붙여 넘긴다. 게임 경로의 엔벨로프는 Data 채널로 가서 이 복사는 드물다.
+- 받은 payload를 엔벨로프(`FromClient`, `ToClient`, `EntityState`)로 감쌀 때는 `PeerSender::send_with_head`로 머리와 payload를 따로 넘긴다. 받는 쪽에는 둘을 이어 붙인 메시지 하나로 가고, 크기 상한은 둘의 합으로 검사한다. UDP Data 채널은 신뢰 채널이 재전송하려고 보관할 때도 둘을 따로 들고 패킷을 조립할 때 차례로 써서, payload를 엔벨로프에 다시 쓰는 복사가 없다. 패킷은 한 덩어리로 만들어 소켓 호출 하나로 보낸다. 메시지를 한 덩어리로만 보내는 `Large`, `Fragment`와 TCP는 둘을 이어 붙여 넘긴다. 게임 경로의 엔벨로프는 Data 채널로 가서 이 복사는 드물다.
