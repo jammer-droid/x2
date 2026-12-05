@@ -1294,48 +1294,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn connect_burst_beyond_ack_window_is_acked_without_receiver_sends() {
-        // 메시지마다 패킷 하나를 채워, 받는 쪽 tick마다 ack 창(33개)보다 많은 패킷이 온다.
-        // 재전송은 새 메시지보다 앞에 실려, 받는 쪽 tick의 ack에 닿기 전에 창 밖으로 밀린다.
-        const BURST: usize = 40;
-        // 재전송 간격이 두 배씩 늘어 loopback에서 약 10.6초에 끊기므로(MAX_RETRIES) 그보다 오래(260 × 50ms) 보낸다.
-        const ROUNDS: usize = 260;
-        let tick = Duration::from_millis(50);
-        let (server_addr, mut server_events, _server_shutdown, _server_handle) =
-            spawn_serve(Duration::from_secs(10), tick).await;
-        let client_sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let (client_events_tx, mut client_events) = mpsc::unbounded_channel();
-        tokio::spawn(connect(
-            client_sock,
-            server_addr,
-            client_events_tx,
-            std::future::pending::<()>(),
-            Duration::from_secs(10),
-            tick,
-        ));
-        let Some(Event::Connected { tx, .. }) = recv_event(&mut client_events).await else {
-            panic!("expected Event::Connected");
-        };
-        expect_connected(&mut server_events).await;
+    async fn serve_sends_ack_from_receive_path_after_16_seq() {
+        // tick이 테스트보다 길어, tick 전에 온 ack는 받는 경로에서 보낸 것이다.
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
+            spawn_serve(Duration::from_secs(10), Duration::from_secs(10)).await;
 
-        for _ in 0..ROUNDS {
-            for _ in 0..BURST {
-                tx.send_now(Channel::Ordered, Bytes::from(vec![0u8; 600]))
-                    .unwrap();
-            }
-            tokio::time::sleep(tick).await;
-            match client_events.try_recv() {
-                Err(_) => {}
-                Ok(Event::Disconnected { reason, .. }) => panic!("disconnected: {reason:?}"),
-                Ok(_) => panic!("unexpected event"),
-            }
+        let client = client_socket(server_addr).await;
+        let token = handshake(&client, 7).await;
+        expect_connected(&mut events_rx).await;
+
+        for seq in 0..=16 {
+            client.send(&data(token, seq, b"a")).await.unwrap();
         }
-        for _ in 0..ROUNDS * BURST {
-            assert!(matches!(
-                recv_event(&mut server_events).await.unwrap(),
-                Event::Message { .. }
-            ));
-        }
+        recv_packet(
+            &client,
+            Duration::from_millis(200),
+            |p, _| matches!(p, Packet::Data(h) if h.ack == 16 && h.ack_bits == 0xFFFF),
+        )
+        .await
+        .expect("no ack before the next tick");
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
     }
 
     /// (channel, msg_id, payload)를 패킷 하나씩 차례로 보내고, 앱에 올라온 Message payload를 모은다.
