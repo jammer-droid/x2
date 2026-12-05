@@ -11,7 +11,7 @@ use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 use x2::SIM_TICK;
 use x2::error::Result;
-use x2::net::{Channel, Event, PeerId, PeerSender, udp};
+use x2::net::{Channel, Event, PeerId, PeerSender, batch, udp};
 use x2::proto::packet::Body;
 use x2::proto::{
     ClientLeft, Despawn, EntityState, FromClient, Join, JoinRejected, Packet, Probe, Spawn,
@@ -82,7 +82,7 @@ fn despawn(
             .encode_to_vec(),
         );
         for (peer, tx) in nodes.iter().map(|(peer, (_, tx))| (peer, tx)).chain(gws) {
-            if let Err(e) = tx.send_now(Channel::Ordered, packet.clone()) {
+            if let Err(e) = tx.send(Channel::Ordered, packet.clone()) {
                 warn!(?peer, error = %e, "send despawn failed");
             }
         }
@@ -129,10 +129,10 @@ fn spawn(
             payload: Bytes::from(spawned),
         })),
     };
-    if let Err(e) = gws[&gw].send_now(Channel::Ordered, Bytes::from(reply.encode_to_vec())) {
+    if let Err(e) = gws[&gw].send(Channel::Ordered, Bytes::from(reply.encode_to_vec())) {
         warn!(peer = ?gw, error = %e, "send to gw failed");
     }
-    if let Err(e) = tx.send_now(
+    if let Err(e) = tx.send(
         Channel::Ordered,
         Bytes::from(
             Packet {
@@ -189,7 +189,7 @@ fn zone_owner_changed(
         .encode_to_vec(),
     );
     for (other, (_, tx)) in nodes {
-        if let Err(e) = tx.send_now(Channel::Ordered, owner.clone()) {
+        if let Err(e) = tx.send(Channel::Ordered, owner.clone()) {
             warn!(peer = ?other, error = %e, "send to node failed");
         }
     }
@@ -205,7 +205,8 @@ fn zone_owner_changed(
     }
 }
 
-/// entity table을 소유하고 node 쪽과 gw 쪽 events를 하나씩 처리한다. 구역 소유와 그 변경 절차는 zones가 맡는다.
+/// entity table을 소유하고, node 쪽이나 gw 쪽 events가 깨우면 그쪽에 쌓인 이벤트를 `MAX_EVENT_BATCH`까지 처리한 뒤 모든 node와 gw에 flush한다.
+/// 타이머에서 flush하지 않아 묶어도 늦어지지 않고, ZoneOwner가 소유 변경이 정해진 묶음에서 떠난다(docs/adr/0010). 구역 소유와 그 변경 절차는 zones가 맡는다.
 /// 두 serve가 끝나 sender가 모두 drop되면 멈춘다.
 async fn run(
     mut zones: Zones,
@@ -223,157 +224,166 @@ async fn run(
     let mut gws: HashMap<PeerId, PeerSender> = HashMap::new(); // peer → sender
     loop {
         tokio::select! {
-            Some(event) = node_events.recv() => match event {
-                Event::Connected { peer, tx } => {
-                    let node = next_node;
-                    next_node += 1;
-                    info!(?peer, node, "node connected");
-                    nodes.insert(peer, (node, tx));
-                }
-                // 맡은 구역의 Welcome을 모두 받았다. 새 node와 옛 소유 node에 Probe를 보내 RTT를 잰다.
-                Event::LargeAcked { peer } => {
-                    let probe = Bytes::from(Packet { body: Some(Body::Probe(Probe { hub_time: micros() })) }.encode_to_vec());
-                    for p in zones.large_acked(peer) {
-                        if let Err(e) = nodes[p].1.send_now(Channel::Unordered, probe.clone()) {
-                            warn!(peer = ?p, error = %e, "send to node failed");
+            Some(first) = node_events.recv() => for event in batch(first, &mut node_events) {
+                match event {
+                    Event::Connected { peer, tx } => {
+                        let node = next_node;
+                        next_node += 1;
+                        info!(?peer, node, "node connected");
+                        nodes.insert(peer, (node, tx));
+                    }
+                    // 맡은 구역의 Welcome을 모두 받았다. 새 node와 옛 소유 node에 Probe를 보내 RTT를 잰다.
+                    Event::LargeAcked { peer } => {
+                        let probe = Bytes::from(Packet { body: Some(Body::Probe(Probe { hub_time: micros() })) }.encode_to_vec());
+                        for p in zones.large_acked(peer) {
+                            if let Err(e) = nodes[p].1.send_now(Channel::Unordered, probe.clone()) {
+                                warn!(peer = ?p, error = %e, "send to node failed");
+                            }
                         }
                     }
-                }
-                // payload는 Update를 그대로 다른 node에 넘길 때 다시 쓴다. Bytes clone은 참조 카운트만 늘린다.
-                Event::Message { peer, payload, .. } => match Packet::decode(payload.clone()) {
-                    Ok(Packet {
-                        body: Some(Body::TimeSync(sync)),
-                    }) => {
-                        // 받는 즉시 시각을 적고 보내, 답이 net tick을 기다리지 않게 한다.
-                        let reply = TimeSyncReply { node_time: sync.node_time, hub_time: micros() };
-                        if let Err(e) = nodes[&peer].1.send_now(Channel::Unreliable, Bytes::from(Packet { body: Some(Body::TimeSyncReply(reply)) }.encode_to_vec())) {
-                            warn!(?peer, error = %e, "send to node failed");
+                    // payload는 Update를 그대로 다른 node에 넘길 때 다시 쓴다. Bytes clone은 참조 카운트만 늘린다.
+                    Event::Message { peer, payload, .. } => match Packet::decode(payload.clone()) {
+                        Ok(Packet {
+                            body: Some(Body::TimeSync(sync)),
+                        }) => {
+                            // 받는 즉시 시각을 적고 보내, 답이 net tick을 기다리지 않게 한다.
+                            let reply = TimeSyncReply { node_time: sync.node_time, hub_time: micros() };
+                            if let Err(e) = nodes[&peer].1.send_now(Channel::Unreliable, Bytes::from(Packet { body: Some(Body::TimeSyncReply(reply)) }.encode_to_vec())) {
+                                warn!(?peer, error = %e, "send to node failed");
+                            }
                         }
-                    }
-                    Ok(Packet {
-                        body: Some(Body::Join(Join { zone })),
-                    }) => {
-                        let (node, tx) = &nodes[&peer];
-                        let [x_min, x_max] = match zones.join(peer, zone, micros()) {
-                            Ok(range) => range,
-                            Err(reason) => {
-                                warn!(?peer, node, zone, ?reason, now_tick = now_tick(), "join rejected");
-                                if let Err(e) = tx.send_now(Channel::Ordered, Bytes::from(Packet { body: Some(Body::JoinRejected(JoinRejected {})) }.encode_to_vec())) {
-                                    warn!(?peer, error = %e, "send to node failed");
+                        Ok(Packet {
+                            body: Some(Body::Join(Join { zone })),
+                        }) => {
+                            let (node, tx) = &nodes[&peer];
+                            let [x_min, x_max] = match zones.join(peer, zone, micros()) {
+                                Ok(range) => range,
+                                Err(reason) => {
+                                    warn!(?peer, node, zone, ?reason, now_tick = now_tick(), "join rejected");
+                                    if let Err(e) = tx.send(Channel::Ordered, Bytes::from(Packet { body: Some(Body::JoinRejected(JoinRejected {})) }.encode_to_vec())) {
+                                        warn!(?peer, error = %e, "send to node failed");
+                                    }
+                                    continue;
                                 }
+                            };
+                            let snapshot: Vec<Update> = entities.values().filter(|e| zones.zone_of(e.update.x) == zone as usize).map(|e| e.update.clone()).collect();
+                            info!(?peer, node, zone, entities = snapshot.len(), "join");
+                            let welcome = Packet { body: Some(Body::Welcome(Welcome { node: *node, x_min, x_max, entities: snapshot })) };
+                            if let Err(e) = tx.send(Channel::Large, Bytes::from(welcome.encode_to_vec())) {
+                                warn!(?peer, error = %e, "send to node failed");
+                            }
+                        }
+                        // Probe 회신이 다 모이면 소유 node를 바꿀 tick을 정해 모든 node에 알린다.
+                        Ok(Packet {
+                            body: Some(Body::Probe(Probe { hub_time })),
+                        }) => {
+                            if let Some(h) = zones.probe_returned(peer, hub_time, micros()) {
+                                zone_owner_changed(h, now_tick(), &zones, &nodes, &gws, &mut entities, &mut next_id, &mut held);
+                            }
+                        }
+                        Ok(Packet {
+                            body: Some(Body::Update(u)),
+                        }) => {
+                            let now_tick = now_tick();
+                            // table에 없는 id(despawn된 entity의 늦은 Update 포함), 권한 node가 아닌 node가 보낸 것, 늦게 온 것, 중복은 버린다.
+                            // 권한 node는 hub가 아는 최신 위치를 담은 구역을 그 tick에 맡은 node다.
+                            let Some(e) = entities.get_mut(&u.id) else {
+                                debug!(?peer, id = u.id, tick = u.tick, "update dropped: unknown id");
+                                continue;
+                            };
+                            let from = zones.zone_of(e.update.x);
+                            if zones.authority(from, u.tick) != Some(peer) || u.tick <= e.update.tick || u.tick > now_tick + MAX_LEAD_TICKS {
+                                debug!(?peer, zone = from, id = u.id, tick = u.tick, now_tick, "update dropped");
                                 continue;
                             }
-                        };
-                        let snapshot: Vec<Update> = entities.values().filter(|e| zones.zone_of(e.update.x) == zone as usize).map(|e| e.update.clone()).collect();
-                        info!(?peer, node, zone, entities = snapshot.len(), "join");
-                        let welcome = Packet { body: Some(Body::Welcome(Welcome { node: *node, x_min, x_max, entities: snapshot })) };
-                        if let Err(e) = tx.send_now(Channel::Large, Bytes::from(welcome.encode_to_vec())) {
-                            warn!(?peer, error = %e, "send to node failed");
+                            let to = zones.zone_of(u.x);
+                            debug!(?peer, zone = to, id = u.id, tick = u.tick, now_tick, x = u.x, y = u.y, "update");
+                            // 받은 바이트를 다시 인코딩하지 않고 그대로 넘긴다. 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 넘긴다.
+                            let channel = if to == from { Channel::Unreliable } else { Channel::Ordered };
+                            for (other, (_, tx)) in &nodes {
+                                if *other != peer
+                                    && let Err(e) = tx.send(channel, payload.clone())
+                                {
+                                    warn!(peer = ?other, error = %e, "send to node failed");
+                                }
+                            }
+                            let state = Bytes::from(Packet { body: Some(Body::EntityState(EntityState { update: Some(u.clone()), zone: to as u32 })) }.encode_to_vec());
+                            for (gw, tx) in &gws {
+                                if let Err(e) = tx.send(Channel::Unreliable, state.clone()) {
+                                    warn!(peer = ?gw, error = %e, "send to gw failed");
+                                }
+                            }
+                            if to != from {
+                                info!(id = u.id, from, to, tick = u.tick, "zone crossed");
+                            }
+                            e.update = u;
                         }
-                    }
-                    // Probe 회신이 다 모이면 소유 node를 바꿀 tick을 정해 모든 node에 알린다.
-                    Ok(Packet {
-                        body: Some(Body::Probe(Probe { hub_time })),
-                    }) => {
-                        if let Some(h) = zones.probe_returned(peer, hub_time, micros()) {
+                        Ok(packet) => warn!(?peer, ?packet, "unexpected packet"),
+                        Err(e) => warn!(?peer, error = %e, "bad packet"),
+                    },
+                    Event::Disconnected { peer, reason } => {
+                        info!(?peer, ?reason, "node disconnected");
+                        nodes.remove(&peer);
+                        // 맡던 구역의 entity는 새 소유 node가 join할 때까지 멈춘다. Probe 회신을 기다리던 node였으면 이양이 여기서 끝날 수 있다.
+                        if let Some(h) = zones.left(peer, micros()) {
                             zone_owner_changed(h, now_tick(), &zones, &nodes, &gws, &mut entities, &mut next_id, &mut held);
                         }
                     }
-                    Ok(Packet {
-                        body: Some(Body::Update(u)),
-                    }) => {
-                        let now_tick = now_tick();
-                        // table에 없는 id(despawn된 entity의 늦은 Update 포함), 권한 node가 아닌 node가 보낸 것, 늦게 온 것, 중복은 버린다.
-                        // 권한 node는 hub가 아는 최신 위치를 담은 구역을 그 tick에 맡은 node다.
-                        let Some(e) = entities.get_mut(&u.id) else {
-                            debug!(?peer, id = u.id, tick = u.tick, "update dropped: unknown id");
-                            continue;
-                        };
-                        let from = zones.zone_of(e.update.x);
-                        if zones.authority(from, u.tick) != Some(peer) || u.tick <= e.update.tick || u.tick > now_tick + MAX_LEAD_TICKS {
-                            debug!(?peer, zone = from, id = u.id, tick = u.tick, now_tick, "update dropped");
-                            continue;
-                        }
-                        let to = zones.zone_of(u.x);
-                        debug!(?peer, zone = to, id = u.id, tick = u.tick, now_tick, x = u.x, y = u.y, "update");
-                        // 받은 바이트를 다시 인코딩하지 않고 그대로 넘긴다. 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 넘긴다.
-                        let channel = if to == from { Channel::Unreliable } else { Channel::Ordered };
-                        for (other, (_, tx)) in &nodes {
-                            if *other != peer
-                                && let Err(e) = tx.send_now(channel, payload.clone())
-                            {
-                                warn!(peer = ?other, error = %e, "send to node failed");
-                            }
-                        }
-                        let state = Bytes::from(Packet { body: Some(Body::EntityState(EntityState { update: Some(u.clone()), zone: to as u32 })) }.encode_to_vec());
-                        for (gw, tx) in &gws {
-                            if let Err(e) = tx.send_now(Channel::Unreliable, state.clone()) {
-                                warn!(peer = ?gw, error = %e, "send to gw failed");
-                            }
-                        }
-                        if to != from {
-                            info!(id = u.id, from, to, tick = u.tick, "zone crossed");
-                        }
-                        e.update = u;
-                    }
-                    Ok(packet) => warn!(?peer, ?packet, "unexpected packet"),
-                    Err(e) => warn!(?peer, error = %e, "bad packet"),
-                },
-                Event::Disconnected { peer, reason } => {
-                    info!(?peer, ?reason, "node disconnected");
-                    nodes.remove(&peer);
-                    // 맡던 구역의 entity는 새 소유 node가 join할 때까지 멈춘다. Probe 회신을 기다리던 node였으면 이양이 여기서 끝날 수 있다.
-                    if let Some(h) = zones.left(peer, micros()) {
-                        zone_owner_changed(h, now_tick(), &zones, &nodes, &gws, &mut entities, &mut next_id, &mut held);
-                    }
                 }
             },
-            Some(event) = gw_events.recv() => match event {
-                Event::Connected { peer, tx } => {
-                    gws.insert(peer, tx);
-                    info!(?peer, total = gws.len(), "gw connected");
-                }
-                Event::LargeAcked { .. } => {}
-                Event::Message { peer, payload, .. } => match Packet::decode(payload) {
-                    Ok(Packet {
-                        body: Some(Body::FromClient(FromClient { client, payload })),
-                    }) => match Packet::decode(payload) {
+            Some(first) = gw_events.recv() => for event in batch(first, &mut gw_events) {
+                match event {
+                    Event::Connected { peer, tx } => {
+                        gws.insert(peer, tx);
+                        info!(?peer, total = gws.len(), "gw connected");
+                    }
+                    Event::LargeAcked { .. } => {}
+                    Event::Message { peer, payload, .. } => match Packet::decode(payload) {
                         Ok(Packet {
-                            body: Some(Body::Spawn(Spawn { x, y, .. })),
-                        }) => {
-                            let zone = zones.zone_of(x);
-                            let request = SpawnRequest { client: (peer, client), x, y };
-                            // 그 tick의 권한 node가 아니라 가장 최근에 정해진 소유 node에 넘긴다. 이양이 정해진 구역의 옛 소유 node는 마지막 tick 뒤에 받은 spawn을 움직이지 않고 끝난다.
-                            // 소유 node가 없으면 쥐고 있는다. hub는 게임 상태를 만들 수 없어 id도 넘길 때 매긴다(docs/adr/0012).
-                            match zones.owner(zone) {
-                                Some(owner) => spawn(&mut entities, &mut next_id, request, zone, &gws, &nodes[&owner]),
-                                None => {
-                                    info!(?peer, client, x, y, zone, "spawn held: no node owns the zone");
-                                    held.push(request);
+                            body: Some(Body::FromClient(FromClient { client, payload })),
+                        }) => match Packet::decode(payload) {
+                            Ok(Packet {
+                                body: Some(Body::Spawn(Spawn { x, y, .. })),
+                            }) => {
+                                let zone = zones.zone_of(x);
+                                let request = SpawnRequest { client: (peer, client), x, y };
+                                // 그 tick의 권한 node가 아니라 가장 최근에 정해진 소유 node에 넘긴다. 이양이 정해진 구역의 옛 소유 node는 마지막 tick 뒤에 받은 spawn을 움직이지 않고 끝난다.
+                                // 소유 node가 없으면 쥐고 있는다. hub는 게임 상태를 만들 수 없어 id도 넘길 때 매긴다(docs/adr/0012).
+                                match zones.owner(zone) {
+                                    Some(owner) => spawn(&mut entities, &mut next_id, request, zone, &gws, &nodes[&owner]),
+                                    None => {
+                                        info!(?peer, client, x, y, zone, "spawn held: no node owns the zone");
+                                        held.push(request);
+                                    }
                                 }
                             }
+                            Ok(packet) => warn!(?peer, client, ?packet, "unexpected packet from client"),
+                            Err(e) => warn!(?peer, client, error = %e, "bad packet from client"),
+                        },
+                        Ok(Packet {
+                            body: Some(Body::ClientLeft(ClientLeft { client })),
+                        }) => {
+                            info!(?peer, client, "client left");
+                            despawn(&mut entities, |e| e.client == (peer, client), &nodes, &gws);
+                            held.retain(|r| r.client != (peer, client));
                         }
-                        Ok(packet) => warn!(?peer, client, ?packet, "unexpected packet from client"),
-                        Err(e) => warn!(?peer, client, error = %e, "bad packet from client"),
+                        Ok(packet) => warn!(?peer, ?packet, "unexpected packet"),
+                        Err(e) => warn!(?peer, error = %e, "bad packet"),
                     },
-                    Ok(Packet {
-                        body: Some(Body::ClientLeft(ClientLeft { client })),
-                    }) => {
-                        info!(?peer, client, "client left");
-                        despawn(&mut entities, |e| e.client == (peer, client), &nodes, &gws);
-                        held.retain(|r| r.client != (peer, client));
+                    Event::Disconnected { peer, reason } => {
+                        gws.remove(&peer);
+                        info!(?peer, ?reason, total = gws.len(), "gw disconnected");
+                        despawn(&mut entities, |e| e.client.0 == peer, &nodes, &gws);
+                        held.retain(|r| r.client.0 != peer);
                     }
-                    Ok(packet) => warn!(?peer, ?packet, "unexpected packet"),
-                    Err(e) => warn!(?peer, error = %e, "bad packet"),
-                },
-                Event::Disconnected { peer, reason } => {
-                    gws.remove(&peer);
-                    info!(?peer, ?reason, total = gws.len(), "gw disconnected");
-                    despawn(&mut entities, |e| e.client.0 == peer, &nodes, &gws);
-                    held.retain(|r| r.client.0 != peer);
                 }
             },
             else => break,
+        }
+        // 한쪽 이벤트가 다른 쪽으로 가는 메시지를 만들므로 양쪽 모두에 flush한다.
+        // 실패는 serve가 끝난 것이고, 그 끝은 events가 닫혀 온다.
+        for tx in nodes.values().map(|(_, tx)| tx).chain(gws.values()) {
+            let _ = tx.flush();
         }
     }
 }

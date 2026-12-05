@@ -26,6 +26,8 @@ pub struct Peer {
     data: DataLink,
     large: LargeLink,
     fragment: FragmentLink,
+    /// 마지막 poll 뒤 Data 채널이나 Fragment에 새 메시지가 들어왔다.
+    unflushed: bool,
 }
 
 impl Peer {
@@ -37,6 +39,7 @@ impl Peer {
             data: DataLink::new(),
             large: LargeLink::new(),
             fragment: FragmentLink::new(),
+            unflushed: false,
         }
     }
 
@@ -48,8 +51,15 @@ impl Peer {
         now.duration_since(self.last_seen) >= timeout
     }
 
+    /// 앱의 flush는 이때만 poll한다. 그 밖의 ack, heartbeat, 재전송은 Data tick이 맡는다.
+    pub fn has_unflushed(&self) -> bool {
+        self.unflushed
+    }
+
     // 앱 채널을 더하면 여기서 컴파일이 멈춘다. 어느 Link로 갈지 정하라는 뜻이다.
     pub fn send(&mut self, channel: Channel, payload: Bytes) {
+        // Large는 LARGE_TICK에만 나가므로 flush가 보낼 새 메시지로 치지 않는다.
+        self.unflushed |= channel != Channel::Large;
         match channel {
             Channel::Ordered => self.data.enqueue(MsgChannel::Ordered, payload),
             Channel::Unordered => self.data.enqueue(MsgChannel::Unordered, payload),
@@ -90,6 +100,7 @@ impl Peer {
         out: &mut Vec<Bytes>,
     ) -> Result<(), DisconnectReason> {
         let _span = debug_span!("udp", peer = %self.addr).entered();
+        self.unflushed = false;
         self.data.poll(now, self.token, buf, msgs, out)?;
         self.fragment.poll(self.token, buf, out);
         Ok(())

@@ -204,8 +204,8 @@ pub async fn run<G: Game>(
     let join = Packet {
         body: Some(Body::Join(Join { zone })),
     };
-    // 송신이 실패하면 connect가 끝난 것이다. 끝난 이유는 events(Disconnected 또는 닫힘)로 온다.
-    let _ = hub.send_now(Channel::Ordered, Bytes::from(join.encode_to_vec()));
+    // 첫 sim tick의 flush에 실려 나간다. 송신이 실패하면 connect가 끝난 것이다. 끝난 이유는 events(Disconnected 또는 닫힘)로 온다.
+    let _ = hub.send(Channel::Ordered, Bytes::from(join.encode_to_vec()));
 
     let mut me = None; // Welcome이 알려 준 내 node id
     let mut phase = Phase::Joining;

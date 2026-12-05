@@ -58,7 +58,8 @@ fn server_salt(secret: &RandomState, addr: SocketAddr, client_salt: u64) -> u64 
 /// 연결되지 않은 주소의 데이터와 형식이 틀린 datagram은 버린다.
 ///
 /// 송신은 tick과 앱의 flush에서 한다. 패킷을 받거나 앱이 send할 때는 상태만 바꾼다.
-/// flush는 그 peer에 쌓인 새 메시지, RTO가 지난 신뢰 메시지, 받은 패킷의 ack를 바로 보낸다.
+/// flush는 마지막 송신 뒤 Data 채널이나 Fragment에 새 메시지가 들어온 peer에만 한다.
+/// 새 메시지와 함께 RTO가 지난 신뢰 메시지, 받은 패킷의 ack를 바로 보내고, 새 메시지가 없으면 아무것도 보내지 않는다.
 /// Data tick은 같은 일을 모든 peer에 하고, 보낼 메시지가 없는 peer에는 ack만 담은 패킷을 보내 heartbeat를 겸한다.
 /// Large는 Data tick과 따로 도는 LARGE_TICK마다 보낸다.
 /// disconnect를 받은 peer, timeout 동안 패킷이 없던 peer, 재시도 한도를 넘긴 peer,
@@ -203,7 +204,7 @@ pub async fn serve<F: Future>(
                     }
                     Out::Flush => true,
                 };
-                if flush {
+                if flush && peer.has_unflushed() {
                     match peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets) {
                         Ok(()) => send_packets(&socket, addr, packets.drain(..)).await,
                         Err(reason) => failed.push((addr, reason)),
@@ -403,7 +404,7 @@ pub async fn connect<F: Future>(
                     }
                     Out::Flush => true,
                 };
-                if flush {
+                if flush && peer.has_unflushed() {
                     match peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets) {
                         Ok(()) => send_packets(&socket, server, packets.drain(..)).await,
                         Err(reason) => break reason,
@@ -657,11 +658,16 @@ mod tests {
         assert!(recv_event(&mut events_rx).await.is_none());
     }
 
+    /// interval의 첫 tick은 serve가 시작하고 1ms쯤 뒤에 온다. 그 전에 연결하면 그 tick의 heartbeat가 연결 뒤에 나온다.
+    /// Data 패킷이 나오지 않는 것을 보는 테스트는 이만큼 기다린 뒤 연결한다.
+    const FIRST_TICK: Duration = Duration::from_millis(20);
+
     #[tokio::test]
     async fn serve_flush_sends_queued_messages_in_one_packet_before_tick() {
-        // tick이 테스트보다 길어서, 첫 tick의 heartbeat 뒤로는 flush만 보낼 수 있다.
+        // 첫 tick이 지난 뒤 연결하고 tick이 테스트보다 길어서, Data 패킷은 flush만 보낼 수 있다.
         let (server_addr, mut events_rx, shutdown_tx, handle) =
             spawn_serve(Duration::from_secs(10), Duration::from_secs(10)).await;
+        tokio::time::sleep(FIRST_TICK).await;
 
         let client = client_socket(server_addr).await;
         handshake(&client, 7).await;
@@ -678,6 +684,43 @@ mod tests {
             .expect("flush did not send before the next tick");
         let payloads: Vec<_> = msgs.iter().map(|m| &m.payload[..]).collect();
         assert_eq!(payloads, [b"a", b"b"]);
+
+        // 새 메시지가 없으면 다시 flush해도 나오지 않는다.
+        tx.flush().unwrap();
+        let data = recv_packet(&client, Duration::from_millis(100), |p, _| {
+            matches!(p, Packet::Data(_))
+        });
+        assert_eq!(data.await, None, "flush sent without new messages");
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn serve_flush_sends_no_data_packet_without_new_data_messages() {
+        // 첫 tick이 지난 뒤 연결하고 tick이 테스트보다 길어서, Data 패킷은 flush만 보낼 수 있다.
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
+            spawn_serve(Duration::from_secs(10), Duration::from_secs(10)).await;
+        tokio::time::sleep(FIRST_TICK).await;
+
+        let client = client_socket(server_addr).await;
+        handshake(&client, 7).await;
+        let tx = expect_connected(&mut events_rx).await;
+        let data = || {
+            recv_packet(&client, Duration::from_millis(100), |p, _| {
+                matches!(p, Packet::Data(_))
+            })
+        };
+
+        // 보낸 것이 없으면 ack만 든 패킷도 나오지 않는다.
+        tx.flush().unwrap();
+        assert_eq!(data().await, None, "flush sent without messages");
+
+        // Large는 LARGE_TICK에 Slice로만 나간다.
+        tx.send(Channel::Large, Bytes::from_static(b"large"))
+            .unwrap();
+        tx.flush().unwrap();
+        assert_eq!(data().await, None, "flush sent for a Large message");
 
         let _ = shutdown_tx.send(());
         handle.await.unwrap().unwrap();

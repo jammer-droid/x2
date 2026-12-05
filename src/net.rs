@@ -135,8 +135,9 @@ impl PeerSender {
         if sent { Ok(()) } else { Err(Error::Closed) }
     }
 
-    /// 지금까지 send한 메시지를 net tick을 기다리지 않고 보낸다. 앱은 tick을 마치며 부른다.
-    /// UDP는 그 사이에 쌓인 메시지를 패킷으로 묶어 보내고, TCP는 send가 바로 쓰므로 할 일이 없다.
+    /// 지금까지 send한 메시지를 net tick을 기다리지 않고 보낸다. 앱은 sim tick이나 이벤트 묶음을 마치며 부른다.
+    /// UDP는 그 사이에 쌓인 메시지를 패킷으로 묶어 보낸다. Data 채널이나 Fragment에 쌓인 것이 없으면 아무것도 보내지 않아,
+    /// 앱은 누구에게 보냈는지 기억하지 않고 모든 peer에 부른다. TCP는 send가 바로 쓰므로 할 일이 없다.
     pub fn flush(&self) -> Result<()> {
         let sent = match &self.0 {
             Route::Tcp(_) => true,
@@ -144,6 +145,20 @@ impl PeerSender {
         };
         if sent { Ok(()) } else { Err(Error::Closed) }
     }
+}
+
+/// 앱이 한 번 깨어나 처리하는 이벤트 수의 상한. 한 흐름에 이벤트가 몰려도 flush가 끝없이 미뤄지지 않는다.
+/// UDP 패킷 하나에 실리는 메시지 수의 상한(393)보다 커야 패킷 하나의 묶음이 두 번의 flush로 갈리지 않는다.
+pub const MAX_EVENT_BATCH: usize = 1024;
+
+/// first와 그 뒤로 events에 쌓여 있는 이벤트를 MAX_EVENT_BATCH개까지 꺼낸다.
+pub fn batch(
+    first: Event,
+    events: &mut mpsc::UnboundedReceiver<Event>,
+) -> impl Iterator<Item = Event> {
+    std::iter::once(first)
+        .chain(std::iter::from_fn(|| events.try_recv().ok()))
+        .take(MAX_EVENT_BATCH)
 }
 
 #[cfg(test)]
