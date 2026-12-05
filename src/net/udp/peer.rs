@@ -10,7 +10,7 @@ use super::fragment::FragmentLink;
 use super::large::LargeLink;
 use super::packet::{Fragment, Msg, MsgChannel, PacketHeader, Slice, SliceBits};
 use crate::error::Result;
-use crate::net::{Channel, DisconnectReason};
+use crate::net::{Channel, DisconnectReason, joined};
 use tracing::debug_span;
 
 // rnet u6-ordered에서 쓰던 값
@@ -57,15 +57,15 @@ impl Peer {
     }
 
     // 앱 채널을 더하면 여기서 컴파일이 멈춘다. 어느 Link로 갈지 정하라는 뜻이다.
-    pub fn send(&mut self, channel: Channel, payload: Bytes) {
+    pub fn send(&mut self, channel: Channel, head: Bytes, payload: Bytes) {
         // Large는 LARGE_TICK에만 나가므로 flush가 보낼 새 메시지로 치지 않는다.
         self.unflushed |= channel != Channel::Large;
         match channel {
-            Channel::Ordered => self.data.enqueue(MsgChannel::Ordered, payload),
-            Channel::Unordered => self.data.enqueue(MsgChannel::Unordered, payload),
-            Channel::Unreliable => self.data.enqueue(MsgChannel::Unreliable, payload),
-            Channel::Large => self.large.enqueue(payload),
-            Channel::Fragment => self.fragment.enqueue(payload),
+            Channel::Ordered => self.data.enqueue(MsgChannel::Ordered, head, payload),
+            Channel::Unordered => self.data.enqueue(MsgChannel::Unordered, head, payload),
+            Channel::Unreliable => self.data.enqueue(MsgChannel::Unreliable, head, payload),
+            Channel::Large => self.large.enqueue(joined(head, payload)),
+            Channel::Fragment => self.fragment.enqueue(joined(head, payload)),
         }
     }
 
@@ -129,8 +129,8 @@ impl DataLink {
         }
     }
 
-    fn enqueue(&mut self, channel: MsgChannel, payload: Bytes) {
-        self.channels[channel as usize].enqueue(payload);
+    fn enqueue(&mut self, channel: MsgChannel, head: Bytes, payload: Bytes) {
+        self.channels[channel as usize].enqueue(head, payload);
     }
 
     /// 받은 패킷을 처리하고, 앱에 올릴 payload를 받은 채널과 함께 out에 순서대로 넣는다.

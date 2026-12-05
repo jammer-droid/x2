@@ -3,7 +3,7 @@ mod zones;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use prost::Message;
 use serde::Deserialize;
 use tokio::net::UdpSocket;
@@ -28,6 +28,8 @@ const GW_NET_TICK: Duration = Duration::from_millis(50);
 // hub의 현재 tick보다 이만큼까지 앞선 Update는 받는다. 조금 앞선 node의 tick N은 hub tick N−1에 도착하므로 1은 있어야 하고,
 // 동기화가 내는 앞섬(최악 20ms 안팎)은 1 tick 안이다. 1을 여유로 더했다.
 const MAX_LEAD_TICKS: u64 = 2;
+// EntityState의 머리를 쓰는 버퍼 덩어리. node가 Update를 쓰는 버퍼와 같은 크기다.
+const HEAD_BUF: usize = 64 * 1024;
 
 /// `--config`로 읽는 hub 설정. 빠진 값은 기본값이다.
 #[derive(Deserialize)]
@@ -61,6 +63,14 @@ struct SpawnRequest {
     client: (PeerId, u32),
     x: f32,
     y: f32,
+}
+
+/// 필드 하나만 든 `Packet` 바이트에서 `Packet` 머리(그 필드의 key와 길이)를 뗀 나머지, 곧 body 메시지의 바이트.
+/// 길이가 나머지 전부와 맞지 않으면(다른 필드가 더 있으면) None이다.
+fn body_of(mut packet: Bytes) -> Option<Bytes> {
+    prost::encoding::decode_key(&mut packet).ok()?;
+    let len = prost::encoding::decode_varint(&mut packet).ok()?;
+    (len == packet.len() as u64).then_some(packet)
 }
 
 /// gone이 고른 entity를 table에서 지우고 Despawn을 모든 node와 gw에 보낸다.
@@ -119,17 +129,19 @@ fn spawn(
             client: (gw, client),
         },
     );
-    let spawned = Packet {
-        body: Some(Body::Spawned(Spawned { id })),
+    let spawned = Bytes::from(
+        Packet {
+            body: Some(Body::Spawned(Spawned { id })),
+        }
+        .encode_to_vec(),
+    );
+    let mut head = BytesMut::new();
+    ToClient {
+        client,
+        payload: Bytes::new(),
     }
-    .encode_to_vec();
-    let reply = Packet {
-        body: Some(Body::ToClient(ToClient {
-            client,
-            payload: Bytes::from(spawned),
-        })),
-    };
-    if let Err(e) = gws[&gw].send(Channel::Ordered, Bytes::from(reply.encode_to_vec())) {
+    .encode_head(spawned.len(), &mut head);
+    if let Err(e) = gws[&gw].send_with_head(Channel::Ordered, head.freeze(), spawned) {
         warn!(peer = ?gw, error = %e, "send to gw failed");
     }
     if let Err(e) = tx.send(
@@ -222,6 +234,8 @@ async fn run(
     let mut nodes: HashMap<PeerId, (u32, PeerSender)> = HashMap::new(); // peer → (node id, sender)
     let mut next_node = 0; // 다음 접속에 매길 node id
     let mut gws: HashMap<PeerId, PeerSender> = HashMap::new(); // peer → sender
+    // EntityState의 머리를 앞에서부터 잘라 쓴다. 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
+    let mut heads = BytesMut::with_capacity(HEAD_BUF);
     loop {
         tokio::select! {
             Some(first) = node_events.recv() => for event in batch(first, &mut node_events) {
@@ -241,7 +255,7 @@ async fn run(
                             }
                         }
                     }
-                    // payload는 Update를 그대로 다른 node에 넘길 때 다시 쓴다. Bytes clone은 참조 카운트만 늘린다.
+                    // payload는 Update를 그대로 다른 node와 gw에 넘길 때 다시 쓴다. Bytes clone은 참조 카운트만 늘린다.
                     Event::Message { peer, payload, .. } => match Packet::decode(payload.clone()) {
                         Ok(Packet {
                             body: Some(Body::TimeSync(sync)),
@@ -296,6 +310,11 @@ async fn run(
                                 debug!(?peer, zone = from, id = u.id, tick = u.tick, now_tick, "update dropped");
                                 continue;
                             }
+                            // Update는 EntityState의 payload로 다시 인코딩하지 않고 넘긴다. node가 보낸 Packet에는 Update 필드 하나만 있다.
+                            let Some(update) = body_of(payload.clone()) else {
+                                warn!(?peer, id = u.id, "update dropped: not a single-field packet");
+                                continue;
+                            };
                             let to = zones.zone_of(u.x);
                             debug!(?peer, zone = to, id = u.id, tick = u.tick, now_tick, x = u.x, y = u.y, "update");
                             // 받은 바이트를 다시 인코딩하지 않고 그대로 넘긴다. 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 넘긴다.
@@ -307,9 +326,10 @@ async fn run(
                                     warn!(peer = ?other, error = %e, "send to node failed");
                                 }
                             }
-                            let state = Bytes::from(Packet { body: Some(Body::EntityState(EntityState { update: Some(u.clone()), zone: to as u32 })) }.encode_to_vec());
+                            EntityState { update: None, zone: to as u32 }.encode_head(update.len(), &mut heads);
+                            let head = heads.split().freeze();
                             for (gw, tx) in &gws {
-                                if let Err(e) = tx.send(Channel::Unreliable, state.clone()) {
+                                if let Err(e) = tx.send_with_head(Channel::Unreliable, head.clone(), update.clone()) {
                                     warn!(peer = ?gw, error = %e, "send to gw failed");
                                 }
                             }

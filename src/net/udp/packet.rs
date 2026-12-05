@@ -458,10 +458,12 @@ fn has_msg_id(channel: MsgChannel) -> bool {
 }
 
 // msg_id는 채널마다 따로 센다. msg_id를 싣지 않는 채널(Unreliable)은 decode에서 0이 된다.
+// head는 보낼 때 payload 앞에 이어 쓰는 엔벨로프 머리다. 받은 메시지는 둘을 가르지 않아 head가 비어 있다.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Msg {
     pub channel: MsgChannel,
     pub msg_id: u16,
+    pub head: Bytes,
     pub payload: Bytes,
 }
 
@@ -473,7 +475,7 @@ impl Msg {
         } else {
             0
         };
-        MSG_HEADER_LEN + msg_id_len + self.payload.len()
+        MSG_HEADER_LEN + msg_id_len + self.head.len() + self.payload.len()
     }
 
     pub fn encode_packet(header: &PacketHeader, msgs: &[Msg], dst: &mut BytesMut) -> Result<()> {
@@ -501,6 +503,7 @@ impl Msg {
             if has_msg_id(msg.channel) {
                 dst.put_u16(msg.msg_id);
             }
+            dst.extend_from_slice(&msg.head);
             dst.extend_from_slice(&msg.payload);
         }
 
@@ -534,6 +537,7 @@ impl Msg {
             msgs.push(Msg {
                 channel,
                 msg_id,
+                head: Bytes::new(),
                 payload,
             });
         }
@@ -552,6 +556,7 @@ mod tests {
         Msg {
             channel,
             msg_id,
+            head: Bytes::new(),
             payload,
         }
     }

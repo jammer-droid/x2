@@ -29,10 +29,10 @@ pub enum Chan {
 }
 
 impl Chan {
-    pub fn enqueue(&mut self, payload: Bytes) {
+    pub fn enqueue(&mut self, head: Bytes, payload: Bytes) {
         match self {
-            Chan::Reliable(c) => c.enqueue(payload),
-            Chan::Unreliable(c) => c.enqueue(payload),
+            Chan::Reliable(c) => c.enqueue(head, payload),
+            Chan::Unreliable(c) => c.enqueue(head, payload),
         }
     }
 
@@ -76,7 +76,9 @@ impl Chan {
     }
 }
 
+/// 재전송할 때도 머리와 payload를 따로 들고 패킷 조립에서 이어 쓴다.
 struct PendingMsg {
+    head: Bytes,
     payload: Bytes,
     last_sent_at: Option<Instant>, // None: 미전송, Some: 마지막 전송 시간
     retries: u32,
@@ -110,13 +112,14 @@ impl Reliable {
         }
     }
 
-    pub fn enqueue(&mut self, payload: Bytes) {
+    pub fn enqueue(&mut self, head: Bytes, payload: Bytes) {
         let msg_id = self.next_id;
         self.next_id = msg_id.wrapping_add(1);
 
         self.pending.insert(
             msg_id,
             PendingMsg {
+                head,
                 payload,
                 last_sent_at: None,
                 retries: 0,
@@ -164,6 +167,7 @@ impl Reliable {
             out.push(Msg {
                 channel: self.channel,
                 msg_id,
+                head: pending.head.clone(),
                 payload: pending.payload.clone(),
             });
 
@@ -191,20 +195,21 @@ impl Reliable {
 /// Unreliable Channel: fire-and-forget
 #[derive(Default)]
 pub struct Unreliable {
-    queue: VecDeque<Bytes>,
+    queue: VecDeque<(Bytes, Bytes)>, // (머리, payload)
 }
 
 impl Unreliable {
-    fn enqueue(&mut self, payload: Bytes) {
-        self.queue.push_back(payload);
+    fn enqueue(&mut self, head: Bytes, payload: Bytes) {
+        self.queue.push_back((head, payload));
     }
 
     /// 큐에 있는 메시지를 모두 drain 하여 Msg로 반환한다.
     /// Unreliable에서는 msg_id를 관리하지 않기 때문에 0을 사용한다.
     fn take_sendable(&mut self, out: &mut Vec<Msg>) {
-        out.extend(self.queue.drain(..).map(|payload| Msg {
+        out.extend(self.queue.drain(..).map(|(head, payload)| Msg {
             channel: MsgChannel::Unreliable,
             msg_id: 0,
+            head,
             payload,
         }));
     }
@@ -255,6 +260,7 @@ mod tests {
         Msg {
             channel,
             msg_id,
+            head: Bytes::new(),
             payload: Bytes::from_static(payload),
         }
     }
@@ -275,7 +281,7 @@ mod tests {
         let mut channel = Reliable::new(Ordered, true);
         let t0 = Instant::now();
 
-        channel.enqueue(Bytes::from_static(b"hello"));
+        channel.enqueue(Bytes::new(), Bytes::from_static(b"hello"));
 
         // 최초 전송: retries 0
         assert_eq!(
@@ -314,7 +320,7 @@ mod tests {
         let t0 = Instant::now();
 
         // 최초 전송(retries 0) + 1차 재전송(retries 1) + 2차 재전송(retries 2)
-        channel.enqueue(Bytes::from_static(b"ping"));
+        channel.enqueue(Bytes::new(), Bytes::from_static(b"ping"));
         assert_eq!(sendable(&mut channel, t0, 2).unwrap().len(), 1);
 
         let t1 = t0 + RTO;
@@ -337,11 +343,11 @@ mod tests {
     fn send_counts_msg_ids_per_channel() {
         let mut channels = new_all();
 
-        channels[Ordered as usize].enqueue(Bytes::from_static(b"o0"));
-        channels[Unordered as usize].enqueue(Bytes::from_static(b"u0"));
-        channels[Ordered as usize].enqueue(Bytes::from_static(b"o1"));
-        channels[Unreliable as usize].enqueue(Bytes::from_static(b"x"));
-        channels[Unordered as usize].enqueue(Bytes::from_static(b"u1"));
+        channels[Ordered as usize].enqueue(Bytes::new(), Bytes::from_static(b"o0"));
+        channels[Unordered as usize].enqueue(Bytes::new(), Bytes::from_static(b"u0"));
+        channels[Ordered as usize].enqueue(Bytes::new(), Bytes::from_static(b"o1"));
+        channels[Unreliable as usize].enqueue(Bytes::new(), Bytes::from_static(b"x"));
+        channels[Unordered as usize].enqueue(Bytes::new(), Bytes::from_static(b"u1"));
 
         // 채널마다 0부터 이어지는 msg_id를 받고, 채널 순서대로 나온다.
         let now = Instant::now();
@@ -366,7 +372,7 @@ mod tests {
         // Unreliable은 MsgChannel variant로 import되어 있어 구조체는 super::로 부른다.
         let mut channel = super::Unreliable::default();
 
-        channel.enqueue(Bytes::from_static(b"x"));
+        channel.enqueue(Bytes::new(), Bytes::from_static(b"x"));
         let mut out = Vec::new();
         channel.take_sendable(&mut out);
         assert_eq!(out, vec![msg(Unreliable, 0, b"x")]);

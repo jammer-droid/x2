@@ -247,6 +247,7 @@ mod tests {
         Msg {
             channel,
             msg_id,
+            head: Bytes::new(),
             payload,
         }
     }

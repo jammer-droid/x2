@@ -27,9 +27,10 @@ const CHUNK: usize = 64 * 1024;
 
 /// 앱이 PeerSender로 net에 넘기는 것. 메시지와 flush가 한 채널로 와서 순서가 지켜진다.
 pub(crate) enum Out {
-    /// flush가 true면 메시지를 넣고 그 자리에서 flush한다(send_now).
+    /// flush가 true면 메시지를 넣고 그 자리에서 flush한다(send_now). head는 비어 있지 않으면 payload 앞에 이어진다.
     Send {
         channel: Channel,
+        head: Bytes,
         payload: Bytes,
         flush: bool,
     },
@@ -198,8 +199,8 @@ pub async fn serve<F: Future>(
                     continue;
                 };
                 let flush = match out {
-                    Out::Send { channel, payload, flush } => {
-                        peer.send(channel, payload);
+                    Out::Send { channel, head, payload, flush } => {
+                        peer.send(channel, head, payload);
                         flush
                     }
                     Out::Flush => true,
@@ -398,8 +399,8 @@ pub async fn connect<F: Future>(
             }
             Some((_, _, out)) = out_rx.recv() => {
                 let flush = match out {
-                    Out::Send { channel, payload, flush } => {
-                        peer.send(channel, payload);
+                    Out::Send { channel, head, payload, flush } => {
+                        peer.send(channel, head, payload);
                         flush
                     }
                     Out::Flush => true,
@@ -506,6 +507,7 @@ mod tests {
             &[Msg {
                 channel: MsgChannel::Unreliable,
                 msg_id: 0,
+                head: Bytes::new(),
                 payload: Bytes::from_static(payload),
             }],
         )
@@ -637,6 +639,7 @@ mod tests {
         let reply = |payload| Msg {
             channel: MsgChannel::Unreliable,
             msg_id: 0,
+            head: Bytes::new(),
             payload: Bytes::from_static(payload),
         };
         assert_eq!(msgs, vec![reply(b"reply"), reply(b"reply2")]);
@@ -996,6 +999,7 @@ mod tests {
         let held = Msg {
             channel: MsgChannel::Ordered,
             msg_id: 1,
+            head: Bytes::new(),
             payload: Bytes::from_static(b"held"),
         };
         client
@@ -1020,6 +1024,7 @@ mod tests {
         let first = Msg {
             channel: MsgChannel::Ordered,
             msg_id: 0,
+            head: Bytes::new(),
             payload: Bytes::from_static(b"first"),
         };
         client
@@ -1061,6 +1066,7 @@ mod tests {
         let old = Msg {
             channel: MsgChannel::Ordered,
             msg_id: 1,
+            head: Bytes::new(),
             payload: Bytes::from_static(b"old"),
         };
         client
@@ -1074,11 +1080,13 @@ mod tests {
             Msg {
                 channel: MsgChannel::Ordered,
                 msg_id: 0,
+                head: Bytes::new(),
                 payload: Bytes::from_static(b"a"),
             },
             Msg {
                 channel: MsgChannel::Ordered,
                 msg_id: 1,
+                head: Bytes::new(),
                 payload: Bytes::from_static(b"b"),
             },
         ];
@@ -1131,6 +1139,7 @@ mod tests {
             [Msg {
                 channel: MsgChannel::Ordered,
                 msg_id: 0,
+                head: Bytes::new(),
                 payload: Bytes::from_static(b"new"),
             }]
         );
@@ -1185,6 +1194,7 @@ mod tests {
             vec![Msg {
                 channel: MsgChannel::Ordered,
                 msg_id: 0,
+                head: Bytes::new(),
                 payload: Bytes::from_static(b"r"),
             }]
         );
@@ -1203,6 +1213,52 @@ mod tests {
             recv_msgs(&client, Duration::from_millis(400))
                 .await
                 .is_none()
+        );
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn serve_sends_head_and_payload_joined_also_when_retransmitted() {
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
+            spawn_serve(Duration::from_secs(5), Duration::from_millis(20)).await;
+
+        let client = client_socket(server_addr).await;
+        handshake(&client, 1).await;
+        let tx = expect_connected(&mut events_rx).await;
+
+        let head = Bytes::from_static(b"head");
+        tx.send_with_head(Channel::Ordered, head.clone(), Bytes::from_static(b"-r"))
+            .unwrap();
+        tx.send_with_head(Channel::Unreliable, head, Bytes::from_static(b"-u"))
+            .unwrap();
+        tx.flush().unwrap();
+        let arrived = |msgs: Vec<Msg>| {
+            msgs.into_iter()
+                .map(|m| (m.channel, m.payload))
+                .collect::<Vec<_>>()
+        };
+
+        // net tick이 두 send 사이에 끼면 두 패킷으로 나뉘어 온다.
+        let mut first = Vec::new();
+        while first.len() < 2 {
+            let (_, msgs) = recv_msgs(&client, Duration::from_secs(1)).await.unwrap();
+            first.extend(arrived(msgs));
+        }
+        assert_eq!(
+            first,
+            [
+                (MsgChannel::Ordered, Bytes::from_static(b"head-r")),
+                (MsgChannel::Unreliable, Bytes::from_static(b"head-u"))
+            ]
+        );
+
+        // ack하지 않으면 RTO 뒤 Ordered에 보관한 머리와 payload를 다시 이어 보낸다.
+        let (_, again) = recv_msgs(&client, Duration::from_secs(1)).await.unwrap();
+        assert_eq!(
+            arrived(again),
+            [(MsgChannel::Ordered, Bytes::from_static(b"head-r"))]
         );
 
         let _ = shutdown_tx.send(());
@@ -1248,6 +1304,7 @@ mod tests {
             let msg = Msg {
                 channel: *channel,
                 msg_id: *msg_id,
+                head: Bytes::new(),
                 payload: Bytes::from_static(payload.as_bytes()),
             };
             let header = PacketHeader::new(token, seq as u16, u16::MAX, 0);

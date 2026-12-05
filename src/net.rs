@@ -101,31 +101,39 @@ impl PeerSender {
 
     /// 크기 상한은 채널이 정한다. TCP는 channel을 무시하지만 같은 상한으로 검사한다 (ADR 0002).
     pub fn send(&self, channel: Channel, payload: Bytes) -> Result<()> {
-        self.push(channel, payload, false)
+        self.push(channel, Bytes::new(), payload, false)
+    }
+
+    /// send와 같되 엔벨로프의 머리와 payload를 따로 받아, 받는 쪽에는 둘을 이어 붙인 메시지 하나로 간다.
+    /// UDP Data 채널은 패킷을 조립할 때 둘을 차례로 써서, 받은 payload를 엔벨로프에 다시 쓰지 않는다.
+    /// 크기 상한은 둘의 합으로 검사한다.
+    pub fn send_with_head(&self, channel: Channel, head: Bytes, payload: Bytes) -> Result<()> {
+        self.push(channel, head, payload, false)
     }
 
     /// send와 flush를 net에 한 번에 넘긴다. 여러 메시지를 한 패킷에 묶으려면 send 뒤에 flush를 부른다.
     pub fn send_now(&self, channel: Channel, payload: Bytes) -> Result<()> {
-        self.push(channel, payload, true)
+        self.push(channel, Bytes::new(), payload, true)
     }
 
-    fn push(&self, channel: Channel, payload: Bytes, flush: bool) -> Result<()> {
+    fn push(&self, channel: Channel, head: Bytes, payload: Bytes, flush: bool) -> Result<()> {
         let max = match channel {
             Channel::Ordered | Channel::Unordered | Channel::Unreliable => MAX_MESSAGE_LEN,
             Channel::Large => MAX_LARGE_LEN,
             Channel::Fragment => MAX_FRAGMENT_LEN,
         };
-        if payload.len() > max {
+        if head.len() + payload.len() > max {
             return Err(Error::TooLarge);
         }
         let sent = match &self.0 {
-            Route::Tcp(tx) => tx.send(payload).is_ok(),
+            Route::Tcp(tx) => tx.send(joined(head, payload)).is_ok(),
             Route::Udp { addr, token, tx } => tx
                 .send((
                     *addr,
                     *token,
                     udp::Out::Send {
                         channel,
+                        head,
                         payload,
                         flush,
                     },
@@ -145,6 +153,15 @@ impl PeerSender {
         };
         if sent { Ok(()) } else { Err(Error::Closed) }
     }
+}
+
+/// 머리가 있으면 payload를 이어 붙여 하나로 만든다. 메시지를 한 덩어리로만 보내는 TCP와 UDP의 Large, Fragment가 쓴다.
+/// 머리는 게임 경로의 Data 채널 메시지에만 붙어 이 복사는 드물다.
+fn joined(head: Bytes, payload: Bytes) -> Bytes {
+    if head.is_empty() {
+        return payload;
+    }
+    Bytes::from([&head[..], &payload[..]].concat())
 }
 
 /// 앱이 한 번 깨어나 처리하는 이벤트 수의 상한. 한 흐름에 이벤트가 몰려도 flush가 끝없이 미뤄지지 않는다.

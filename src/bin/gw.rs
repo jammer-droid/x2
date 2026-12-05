@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use prost::Message;
 use serde::Deserialize;
 use tokio::net::UdpSocket;
@@ -35,11 +35,10 @@ impl Default for Config {
     }
 }
 
-/// packet을 한 번 인코딩해 모든 hub에 보낸다. hub가 하나인 지금은 고를 hub가 없다. 샤딩할 때 고른다(0008).
-fn to_hubs(hubs: &HashMap<PeerId, PeerSender>, channel: Channel, packet: Packet) {
-    let payload = Bytes::from(packet.encode_to_vec());
+/// 머리와 payload를 모든 hub에 보낸다. hub가 하나인 지금은 고를 hub가 없다. 샤딩할 때 고른다(0008).
+fn to_hubs(hubs: &HashMap<PeerId, PeerSender>, channel: Channel, head: Bytes, payload: Bytes) {
     for (peer, tx) in hubs {
-        if let Err(e) = tx.send(channel, payload.clone()) {
+        if let Err(e) = tx.send_with_head(channel, head.clone(), payload.clone()) {
             warn!(?peer, error = %e, "send to hub failed");
         }
     }
@@ -112,16 +111,19 @@ async fn run(
                         client_of.insert(peer, client);
                         info!(?peer, client, total = clients.len(), "client connected");
                     }
+                    // 클라이언트가 보낸 payload는 FromClient에 다시 쓰지 않고, 머리만 새로 써서 net에 함께 넘긴다.
                     Event::Message { peer, channel, payload } => {
-                        let client = client_of[&peer];
-                        to_hubs(&hubs, channel, Packet { body: Some(Body::FromClient(FromClient { client, payload })) });
+                        let mut head = BytesMut::new();
+                        FromClient { client: client_of[&peer], payload: Bytes::new() }.encode_head(payload.len(), &mut head);
+                        to_hubs(&hubs, channel, head.freeze(), payload);
                     }
                     Event::LargeAcked { .. } => {}
                     Event::Disconnected { peer, reason } => {
                         let client = client_of.remove(&peer).expect("connected peer");
                         clients.remove(&client);
                         info!(?peer, client, ?reason, total = clients.len(), "client disconnected");
-                        to_hubs(&hubs, Channel::Ordered, Packet { body: Some(Body::ClientLeft(ClientLeft { client })) });
+                        let left = Packet { body: Some(Body::ClientLeft(ClientLeft { client })) };
+                        to_hubs(&hubs, Channel::Ordered, Bytes::new(), Bytes::from(left.encode_to_vec()));
                     }
                 }
             },
