@@ -5,6 +5,7 @@ use bytes::Bytes;
 use tracing::debug;
 
 use super::packet::{Msg, MsgChannel};
+use super::peer::MAX_RTO;
 use crate::error::Result;
 use crate::net::DisconnectReason;
 use crate::util::seq_gt;
@@ -128,7 +129,8 @@ impl Reliable {
         self.order.push_back(msg_id);
     }
 
-    /// pending 상태인 메시지와, rto가 지난 메시지를 out에 넣어 돌려준다.
+    /// pending 상태인 메시지와, 재전송 간격이 지난 메시지를 out에 넣어 돌려준다.
+    /// 간격은 재전송마다 두 배로 늘려 min(rto × 2^retries, MAX_RTO)다. 상대가 살아 있는 동안 Timeout보다 먼저 끊지 않게 한다.
     /// 재시도 한도를 초과한 메시지는 RetriesExceeded를 반환한다.
     pub fn take_sendable(
         &mut self,
@@ -146,17 +148,19 @@ impl Reliable {
                 continue;
             };
 
+            // 2^5 × MIN_RTO(50ms)가 MAX_RTO를 넘으므로 5에서 자른다.
+            let interval = rto.saturating_mul(1 << pending.retries.min(5)).min(MAX_RTO);
             match pending.last_sent_at {
                 None => {}
-                Some(t) if now.saturating_duration_since(t) >= rto => {
+                Some(t) if now.saturating_duration_since(t) >= interval => {
                     if pending.retries >= max_retries {
                         // 재전송 한도 초과
                         return Err(DisconnectReason::RetriesExceeded);
                     }
                     pending.retries += 1;
-                    debug!(channel = ?self.channel, msg_id, retries = pending.retries, ?rto, "retransmit");
+                    debug!(channel = ?self.channel, msg_id, retries = pending.retries, ?interval, "retransmit");
                 }
-                // rto가 아직 지나지 않은 메시지
+                // 재전송 간격이 아직 지나지 않은 메시지
                 Some(_) => {
                     self.order.push_back(msg_id);
                     continue;
@@ -253,6 +257,7 @@ impl RecvWindow {
 mod tests {
     use super::*;
     use crate::net::udp::packet::MsgChannel::{Ordered, Unordered, Unreliable};
+    use crate::net::udp::peer::MAX_RETRIES;
 
     const RTO: Duration = Duration::from_millis(200);
 
@@ -315,26 +320,49 @@ mod tests {
     }
 
     #[test]
+    fn send_doubles_retransmit_interval_up_to_max_rto() {
+        let mut channel = Reliable::new(Ordered, true);
+        let mut t = Instant::now();
+        channel.enqueue(Bytes::new(), Bytes::from_static(b"ping"));
+        assert_eq!(sendable(&mut channel, t, MAX_RETRIES).unwrap().len(), 1);
+
+        // RTO(200ms)에서 두 배씩 늘다가 MAX_RTO(1s)에서 멈춘다.
+        for ms in [200, 400, 800, 1000, 1000] {
+            let interval = Duration::from_millis(ms);
+            let early = t + interval - Duration::from_millis(1);
+            assert!(
+                sendable(&mut channel, early, MAX_RETRIES)
+                    .unwrap()
+                    .is_empty()
+            );
+            t += interval;
+            assert_eq!(sendable(&mut channel, t, MAX_RETRIES).unwrap().len(), 1);
+        }
+    }
+
+    #[test]
     fn send_fails_after_max_retries() {
         let mut channel = Reliable::new(Ordered, true);
-        let t0 = Instant::now();
-
-        // 최초 전송(retries 0) + 1차 재전송(retries 1) + 2차 재전송(retries 2)
+        let mut t = Instant::now();
         channel.enqueue(Bytes::new(), Bytes::from_static(b"ping"));
-        assert_eq!(sendable(&mut channel, t0, 2).unwrap().len(), 1);
+        assert_eq!(sendable(&mut channel, t, MAX_RETRIES).unwrap().len(), 1);
 
-        let t1 = t0 + RTO;
-        assert_eq!(sendable(&mut channel, t1, 2).unwrap().len(), 1);
-        assert_eq!(channel.pending[&0].retries, 1);
+        // 간격을 MAX_RTO로 두면 늘어난 간격보다 늘 길어 매번 재전송된다.
+        for _ in 0..MAX_RETRIES {
+            t += MAX_RTO;
+            assert_eq!(sendable(&mut channel, t, MAX_RETRIES).unwrap().len(), 1);
+        }
+        assert_eq!(channel.pending[&0].retries, MAX_RETRIES);
 
-        let t2 = t1 + RTO;
-        assert_eq!(sendable(&mut channel, t2, 2).unwrap().len(), 1);
-        assert_eq!(channel.pending[&0].retries, 2);
-
-        // max_retries(2) 도달 후 다시 rto 경과 시 RetriesExceeded 반환
-        let t3 = t2 + RTO;
+        // 한도만큼 재전송한 뒤 다음 간격이 지나면 RetriesExceeded를 반환한다.
+        let early = t + MAX_RTO - Duration::from_millis(1);
+        assert!(
+            sendable(&mut channel, early, MAX_RETRIES)
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(
-            sendable(&mut channel, t3, 2),
+            sendable(&mut channel, t + MAX_RTO, MAX_RETRIES),
             Err(DisconnectReason::RetriesExceeded)
         );
     }

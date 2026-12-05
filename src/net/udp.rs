@@ -1270,9 +1270,9 @@ mod tests {
 
     #[tokio::test]
     async fn serve_disconnects_peer_after_max_retries() {
-        // timeout(10s)보다 재시도 한도(RTO 150ms × 20회)가 먼저 온다.
+        // 재시도 한도(RTO 150ms에서 두 배씩 늘어 1초에서 멈추는 간격 × 13회, 약 12초)가 timeout(20s)보다 먼저 온다.
         let (server_addr, mut events_rx, shutdown_tx, handle) =
-            spawn_serve(Duration::from_secs(10), Duration::from_millis(20)).await;
+            spawn_serve(Duration::from_secs(20), Duration::from_millis(20)).await;
 
         let client = client_socket(server_addr).await;
         let client_addr = client.local_addr().unwrap();
@@ -1280,7 +1280,7 @@ mod tests {
         let tx = expect_connected(&mut events_rx).await;
 
         tx.send(Channel::Ordered, Bytes::from_static(b"r")).unwrap();
-        let event = tokio::time::timeout(Duration::from_secs(5), events_rx.recv())
+        let event = tokio::time::timeout(Duration::from_secs(20), events_rx.recv())
             .await
             .expect("timed out waiting for Disconnected")
             .unwrap();

@@ -16,8 +16,9 @@ use tracing::debug_span;
 // rnet u6-ordered에서 쓰던 값
 const INITIAL_RTO: Duration = Duration::from_millis(150);
 const MIN_RTO: Duration = Duration::from_millis(50);
-const MAX_RTO: Duration = Duration::from_secs(1);
-const MAX_RETRIES: u32 = 20;
+pub(super) const MAX_RTO: Duration = Duration::from_secs(1);
+// 재전송 간격을 두 배씩 늘려 loopback(RTO 50ms)에서 약 10.6초에 끊긴다. Timeout(10초)에 맞춘 값이다.
+pub(super) const MAX_RETRIES: u32 = 13;
 
 pub struct Peer {
     addr: SocketAddr,
