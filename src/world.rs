@@ -287,7 +287,7 @@ pub async fn run<G: Game>(
                         let channel = if inside(e.x) { Channel::Unreliable } else { Channel::Ordered };
                         let head = Update { id: *id, tick: n, x: e.x, y: e.y, state: Bytes::new() };
                         head.encode_head(e.state.encoded_len(), &mut buf);
-                        e.state.encode_raw(&mut buf);
+                        e.state.encode(&mut buf).expect("BytesMut grows to fit");
                         let _ = hub.send(channel, buf.split().freeze());
                     }
                 }

@@ -6,7 +6,7 @@ impl Update {
         let field = if len == 0 { 0 } else { key_len(5) + encoded_len_varint(len as u64) + len };
         encode_key(1, WireType::LengthDelimited, buf);
         encode_varint((::prost::Message::encoded_len(self) + field) as u64, buf);
-        ::prost::Message::encode_raw(self, buf);
+        ::prost::Message::encode(self, buf).expect("buf has room for the head");
         if len != 0 {
             encode_key(5, WireType::LengthDelimited, buf);
             encode_varint(len as u64, buf);
@@ -20,7 +20,7 @@ impl EntityState {
         let field = key_len(1) + encoded_len_varint(len as u64) + len;
         encode_key(2, WireType::LengthDelimited, buf);
         encode_varint((::prost::Message::encoded_len(self) + field) as u64, buf);
-        ::prost::Message::encode_raw(self, buf);
+        ::prost::Message::encode(self, buf).expect("buf has room for the head");
         encode_key(1, WireType::LengthDelimited, buf);
         encode_varint(len as u64, buf);
     }
@@ -32,7 +32,7 @@ impl FromClient {
         let field = if len == 0 { 0 } else { key_len(2) + encoded_len_varint(len as u64) + len };
         encode_key(10, WireType::LengthDelimited, buf);
         encode_varint((::prost::Message::encoded_len(self) + field) as u64, buf);
-        ::prost::Message::encode_raw(self, buf);
+        ::prost::Message::encode(self, buf).expect("buf has room for the head");
         if len != 0 {
             encode_key(2, WireType::LengthDelimited, buf);
             encode_varint(len as u64, buf);
@@ -46,7 +46,7 @@ impl ToClient {
         let field = if len == 0 { 0 } else { key_len(2) + encoded_len_varint(len as u64) + len };
         encode_key(12, WireType::LengthDelimited, buf);
         encode_varint((::prost::Message::encoded_len(self) + field) as u64, buf);
-        ::prost::Message::encode_raw(self, buf);
+        ::prost::Message::encode(self, buf).expect("buf has room for the head");
         if len != 0 {
             encode_key(2, WireType::LengthDelimited, buf);
             encode_varint(len as u64, buf);

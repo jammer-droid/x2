@@ -110,7 +110,7 @@ fn heads(fds: &FileDescriptorSet) -> String {
         let field = {field_len};
         encode_key({outer}, WireType::LengthDelimited, buf);
         encode_varint((::prost::Message::encoded_len(self) + field) as u64, buf);
-        ::prost::Message::encode_raw(self, buf);
+        ::prost::Message::encode(self, buf).expect("buf has room for the head");
         {field_head}
     }}
 }}
