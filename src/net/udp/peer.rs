@@ -16,7 +16,7 @@ use tracing::debug_span;
 // rnet u6-ordered에서 쓰던 값
 const INITIAL_RTO: Duration = Duration::from_millis(150);
 const MIN_RTO: Duration = Duration::from_millis(50);
-pub(super) const MAX_RTO: Duration = Duration::from_secs(1);
+const MAX_RTO: Duration = Duration::from_secs(1);
 // 재전송 간격을 두 배씩 늘려 loopback(RTO 50ms)에서 약 10.6초에 끊긴다. Timeout(10초)에 맞춘 값이다.
 pub(super) const MAX_RETRIES: u32 = 13;
 
@@ -52,8 +52,7 @@ impl Peer {
         now.duration_since(self.last_seen) >= timeout
     }
 
-    /// 앱의 flush는 이때만 poll한다. 그 밖의 ack, heartbeat, 재전송은 Data tick이 맡고,
-    /// 받은 기록이 ack 창 밖으로 밀리기 전의 ack는 receive가 보낸다.
+    /// 앱의 flush는 이때만 poll한다. 그 밖의 ack, heartbeat, 재전송은 Data tick이 맡는다.
     pub fn has_unflushed(&self) -> bool {
         self.unflushed
     }
@@ -71,7 +70,6 @@ impl Peer {
         }
     }
 
-    /// 받는 중에 보낼 ack 전용 패킷은 buf에 써서 packets에 넣는다.
     pub fn receive(
         &mut self,
         header: &PacketHeader,
@@ -150,7 +148,7 @@ impl DataLink {
         packets: &mut Vec<Bytes>,
     ) {
         let send_ack = &mut self.send_ack;
-        self.recv_ack.receive(header.seq, |ack, ack_bits| {
+        self.recv_ack.receive(header.seq, |(ack, ack_bits)| {
             packets.push(send_ack.build_ack_only(header.token, ack, ack_bits, buf))
         });
 
@@ -190,7 +188,7 @@ impl DataLink {
         msgs.clear();
         let rto = self.send_ack.rto();
         for channel in &mut self.channels {
-            channel.take_sendable(now, rto, MAX_RETRIES, msgs)?;
+            channel.take_sendable(now, rto, MAX_RTO, MAX_RETRIES, msgs)?;
         }
         // 메시지를 패킷으로 묶는다.
         // out에 다른 Link의 패킷이 먼저 들어 있을 수 있어, 이번에 넣은 Data 패킷 수만 센다.

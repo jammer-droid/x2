@@ -5,7 +5,6 @@ use bytes::Bytes;
 use tracing::debug;
 
 use super::packet::{Msg, MsgChannel};
-use super::peer::MAX_RTO;
 use crate::error::Result;
 use crate::net::DisconnectReason;
 use crate::util::seq_gt;
@@ -41,11 +40,12 @@ impl Chan {
         &mut self,
         now: Instant,
         rto: Duration,
+        max_rto: Duration,
         max_retries: u32,
         out: &mut Vec<Msg>,
     ) -> Result<(), DisconnectReason> {
         match self {
-            Chan::Reliable(c) => c.take_sendable(now, rto, max_retries, out),
+            Chan::Reliable(c) => c.take_sendable(now, rto, max_rto, max_retries, out),
             Chan::Unreliable(c) => {
                 c.take_sendable(out);
                 Ok(())
@@ -130,12 +130,13 @@ impl Reliable {
     }
 
     /// pending 상태인 메시지와, 재전송 간격이 지난 메시지를 out에 넣어 돌려준다.
-    /// 간격은 재전송마다 두 배로 늘려 min(rto × 2^retries, MAX_RTO)다. 상대가 살아 있는 동안 Timeout보다 먼저 끊지 않게 한다.
+    /// 간격은 재전송마다 두 배로 늘려 min(rto × 2^retries, max_rto)다. 상대가 살아 있는 동안 Timeout보다 먼저 끊지 않게 한다.
     /// 재시도 한도를 초과한 메시지는 RetriesExceeded를 반환한다.
     pub fn take_sendable(
         &mut self,
         now: Instant,
         rto: Duration,
+        max_rto: Duration,
         max_retries: u32,
         out: &mut Vec<Msg>,
     ) -> Result<(), DisconnectReason> {
@@ -148,8 +149,7 @@ impl Reliable {
                 continue;
             };
 
-            // 2^5 × MIN_RTO(50ms)가 MAX_RTO를 넘으므로 5에서 자른다.
-            let interval = rto.saturating_mul(1 << pending.retries.min(5)).min(MAX_RTO);
+            let interval = rto.saturating_mul(1 << pending.retries).min(max_rto);
             match pending.last_sent_at {
                 None => {}
                 Some(t) if now.saturating_duration_since(t) >= interval => {
@@ -260,6 +260,7 @@ mod tests {
     use crate::net::udp::peer::MAX_RETRIES;
 
     const RTO: Duration = Duration::from_millis(200);
+    const MAX_RTO: Duration = Duration::from_secs(1);
 
     fn msg(channel: MsgChannel, msg_id: u16, payload: &'static [u8]) -> Msg {
         Msg {
@@ -277,7 +278,7 @@ mod tests {
         max_retries: u32,
     ) -> Result<Vec<Msg>, DisconnectReason> {
         let mut out = Vec::new();
-        channel.take_sendable(now, RTO, max_retries, &mut out)?;
+        channel.take_sendable(now, RTO, MAX_RTO, max_retries, &mut out)?;
         Ok(out)
     }
 
@@ -381,7 +382,9 @@ mod tests {
         let now = Instant::now();
         let mut msgs = Vec::new();
         for channel in &mut channels {
-            channel.take_sendable(now, RTO, 3, &mut msgs).unwrap();
+            channel
+                .take_sendable(now, RTO, MAX_RTO, 3, &mut msgs)
+                .unwrap();
         }
         assert_eq!(
             msgs,

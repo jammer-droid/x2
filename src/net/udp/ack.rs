@@ -60,18 +60,16 @@ impl RecvAckState {
 
     /// seq를 기록하고, 받은 기록이 ack 창 밖으로 밀리기 전에 보낼 ack를 send에 넘긴다.
     /// 한 번에 ACK_EVERY칸 넘게 건너뛰면 앞쪽 기록이 밀려나므로, 기록하기 전 상태를 먼저 넘긴다.
-    pub fn receive(&mut self, seq: u16, mut send: impl FnMut(u16, u32)) {
+    pub fn receive(&mut self, seq: u16, mut send: impl FnMut((u16, u32))) {
         if let Some(ack) = &self.0
             && seq_gt(seq, ack.latest)
             && seq.wrapping_sub(ack.latest) as u32 > ACK_EVERY
         {
-            let (latest, bits) = self.take_header_ack();
-            send(latest, bits);
+            send(self.take_header_ack());
         }
         self.on_recv(seq);
         if self.0.as_ref().is_some_and(|ack| ack.advanced >= ACK_EVERY) {
-            let (latest, bits) = self.take_header_ack();
-            send(latest, bits);
+            send(self.take_header_ack());
         }
     }
 
@@ -82,7 +80,7 @@ impl RecvAckState {
         }
     }
 
-    /// 헤더에 실을 ack. 헤더를 보낼 때 부르고, 셈을 0으로 돌린다.
+    /// 헤더에 실을 ack. 셈을 0으로 돌린다.
     pub fn take_header_ack(&mut self) -> (u16, u32) {
         if let Some(ack) = &mut self.0 {
             ack.advanced = 0;
@@ -439,7 +437,7 @@ mod tests {
     /// receive가 바로 보내라고 넘긴 ack
     fn receive(ack: &mut RecvAckState, seq: u16) -> Vec<(u16, u32)> {
         let mut sent = Vec::new();
-        ack.receive(seq, |latest, bits| sent.push((latest, bits)));
+        ack.receive(seq, |ack| sent.push(ack));
         sent
     }
 

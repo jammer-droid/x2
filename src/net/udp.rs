@@ -1298,7 +1298,8 @@ mod tests {
         // 메시지마다 패킷 하나를 채워, 받는 쪽 tick마다 ack 창(33개)보다 많은 패킷이 온다.
         // 재전송은 새 메시지보다 앞에 실려, 받는 쪽 tick의 ack에 닿기 전에 창 밖으로 밀린다.
         const BURST: usize = 40;
-        const ROUNDS: usize = 60; // 재시도 한도(MIN_RTO 50ms × 20회)보다 길게 보낸다.
+        // 재전송 간격이 두 배씩 늘어 loopback에서 약 10.6초에 끊기므로(MAX_RETRIES) 그보다 오래(260 × 50ms) 보낸다.
+        const ROUNDS: usize = 260;
         let tick = Duration::from_millis(50);
         let (server_addr, mut server_events, _server_shutdown, _server_handle) =
             spawn_serve(Duration::from_secs(10), tick).await;
