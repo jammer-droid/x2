@@ -136,12 +136,19 @@ pub struct ToClient {
     #[prost(bytes = "bytes", tag = "2")]
     pub payload: ::prost::bytes::Bytes,
 }
+/// gw→클라이언트. Large. 클라이언트가 붙으면 한 번 보낸다. 클라이언트는 이것을 받은 뒤에 Spawn을 보낸다(0017).
+/// content는 gw가 설정의 맵 파일에서 읽은 그대로다. 게임이 정하고 월드 계층은 풀지 않는다.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Map {
+    #[prost(bytes = "bytes", tag = "1")]
+    pub content: ::prost::bytes::Bytes,
+}
 /// payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Packet {
     #[prost(
         oneof = "packet::Body",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17"
     )]
     pub body: ::core::option::Option<packet::Body>,
 }
@@ -181,5 +188,7 @@ pub mod packet {
         JoinRejected(super::JoinRejected),
         #[prost(message, tag = "16")]
         Input(super::Input),
+        #[prost(message, tag = "17")]
+        Map(super::Map),
     }
 }

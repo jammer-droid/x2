@@ -29,10 +29,14 @@ namespace X2.Visualizer {
             "CgtQbGF5ZXJJbnB1dBIrCglkaXJlY3Rpb24YASABKA4yGC54Mi52aXN1YWxp",
             "emVyLkRpcmVjdGlvbipuCglEaXJlY3Rpb24SEgoORElSRUNUSU9OX05PTkUQ",
             "ABIQCgxESVJFQ1RJT05fVVAQARISCg5ESVJFQ1RJT05fRE9XThACEhIKDkRJ",
-            "UkVDVElPTl9MRUZUEAMSEwoPRElSRUNUSU9OX1JJR0hUEARiBnByb3RvMw=="));
+            "UkVDVElPTl9MRUZUEAMSEwoPRElSRUNUSU9OX1JJR0hUEAQqigEKCFRpbGVL",
+            "aW5kEhMKD1RJTEVfS0lORF9HUkFTUxAAEhIKDlRJTEVfS0lORF9ST0FEEAES",
+            "EwoPVElMRV9LSU5EX1BMQVpBEAISFAoQVElMRV9LSU5EX0ZMT1dFUhADEhIK",
+            "DlRJTEVfS0lORF9XRUVEEAQSFgoSVElMRV9LSU5EX01VU0hST09NEAViBnBy",
+            "b3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
-          new pbr::GeneratedClrTypeInfo(new[] {typeof(global::X2.Visualizer.Direction), }, null, new pbr::GeneratedClrTypeInfo[] {
+          new pbr::GeneratedClrTypeInfo(new[] {typeof(global::X2.Visualizer.Direction), typeof(global::X2.Visualizer.TileKind), }, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Player), global::X2.Visualizer.Player.Parser, new[]{ "Direction" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.PlayerInput), global::X2.Visualizer.PlayerInput.Parser, new[]{ "Direction" }, null, null, null, null)
           }));
@@ -50,6 +54,19 @@ namespace X2.Visualizer {
     [pbr::OriginalName("DIRECTION_DOWN")] Down = 2,
     [pbr::OriginalName("DIRECTION_LEFT")] Left = 3,
     [pbr::OriginalName("DIRECTION_RIGHT")] Right = 4,
+  }
+
+  /// <summary>
+  /// 맵의 타일 한 칸에 있는 것. Map.content는 WORLD_MAX × WORLD_MAX 바이트이고, (x, y) 칸은 y × WORLD_MAX + x번째 바이트에 이 값으로 적는다.
+  /// 어떤 그림으로 그릴지는 클라이언트가 정한다.
+  /// </summary>
+  public enum TileKind {
+    [pbr::OriginalName("TILE_KIND_GRASS")] Grass = 0,
+    [pbr::OriginalName("TILE_KIND_ROAD")] Road = 1,
+    [pbr::OriginalName("TILE_KIND_PLAZA")] Plaza = 2,
+    [pbr::OriginalName("TILE_KIND_FLOWER")] Flower = 3,
+    [pbr::OriginalName("TILE_KIND_WEED")] Weed = 4,
+    [pbr::OriginalName("TILE_KIND_MUSHROOM")] Mushroom = 5,
   }
 
   #endregion

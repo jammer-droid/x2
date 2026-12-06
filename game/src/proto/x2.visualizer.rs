@@ -47,3 +47,43 @@ impl Direction {
         }
     }
 }
+/// 맵의 타일 한 칸에 있는 것. Map.content는 WORLD_MAX × WORLD_MAX 바이트이고, (x, y) 칸은 y × WORLD_MAX + x번째 바이트에 이 값으로 적는다.
+/// 어떤 그림으로 그릴지는 클라이언트가 정한다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TileKind {
+    Grass = 0,
+    Road = 1,
+    Plaza = 2,
+    Flower = 3,
+    Weed = 4,
+    Mushroom = 5,
+}
+impl TileKind {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Grass => "TILE_KIND_GRASS",
+            Self::Road => "TILE_KIND_ROAD",
+            Self::Plaza => "TILE_KIND_PLAZA",
+            Self::Flower => "TILE_KIND_FLOWER",
+            Self::Weed => "TILE_KIND_WEED",
+            Self::Mushroom => "TILE_KIND_MUSHROOM",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TILE_KIND_GRASS" => Some(Self::Grass),
+            "TILE_KIND_ROAD" => Some(Self::Road),
+            "TILE_KIND_PLAZA" => Some(Self::Plaza),
+            "TILE_KIND_FLOWER" => Some(Self::Flower),
+            "TILE_KIND_WEED" => Some(Self::Weed),
+            "TILE_KIND_MUSHROOM" => Some(Self::Mushroom),
+            _ => None,
+        }
+    }
+}

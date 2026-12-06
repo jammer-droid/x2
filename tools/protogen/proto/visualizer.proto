@@ -19,3 +19,14 @@ message Player {
 message PlayerInput {
   Direction direction = 1;
 }
+
+// 맵의 타일 한 칸에 있는 것. Map.content는 WORLD_MAX × WORLD_MAX 바이트이고, (x, y) 칸은 y × WORLD_MAX + x번째 바이트에 이 값으로 적는다.
+// 어떤 그림으로 그릴지는 클라이언트가 정한다.
+enum TileKind {
+  TILE_KIND_GRASS = 0;
+  TILE_KIND_ROAD = 1;
+  TILE_KIND_PLAZA = 2;
+  TILE_KIND_FLOWER = 3;
+  TILE_KIND_WEED = 4;
+  TILE_KIND_MUSHROOM = 5;
+}

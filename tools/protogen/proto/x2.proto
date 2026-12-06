@@ -104,6 +104,12 @@ message ToClient {
   bytes payload = 2;
 }
 
+// gw→클라이언트. Large. 클라이언트가 붙으면 한 번 보낸다. 클라이언트는 이것을 받은 뒤에 Spawn을 보낸다(0017).
+// content는 gw가 설정의 맵 파일에서 읽은 그대로다. 게임이 정하고 월드 계층은 풀지 않는다.
+message Map {
+  bytes content = 1;
+}
+
 // payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
 message Packet {
   oneof body {
@@ -123,5 +129,6 @@ message Packet {
     Probe probe = 14;
     JoinRejected join_rejected = 15;
     Input input = 16;
+    Map map = 17;
   }
 }

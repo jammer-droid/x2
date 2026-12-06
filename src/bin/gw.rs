@@ -13,7 +13,7 @@ use tracing::{info, warn};
 use x2::error::{Error, Result};
 use x2::net::{Channel, DisconnectReason, Event, PeerId, PeerSender, batch, udp};
 use x2::proto::packet::Body;
-use x2::proto::{ClientLeft, FromClient, Packet, ToClient};
+use x2::proto::{ClientLeft, FromClient, Map, Packet, ToClient};
 
 const HUB_TIMEOUT: Duration = Duration::from_secs(10);
 const HUB_NET_TICK: Duration = Duration::from_millis(50);
@@ -27,6 +27,7 @@ struct Config {
     hubs: Vec<String>, // 붙을 hub 주소들. hub 샤딩의 이음매로, 지금은 1개다(ADR 0008).
     client_addr: String, // 클라이언트가 붙는 bind 주소
     metrics_addr: Option<SocketAddr>, // `/metrics`를 여는 주소. 없으면 열지 않는다.
+    map: Option<String>, // 클라이언트가 붙으면 보낼 맵 파일. 없으면 보내지 않는다(0017).
 }
 
 impl Default for Config {
@@ -35,6 +36,7 @@ impl Default for Config {
             hubs: vec!["127.0.0.1:9002".into()],
             client_addr: "127.0.0.1:9003".into(),
             metrics_addr: None,
+            map: None,
         }
     }
 }
@@ -49,7 +51,7 @@ fn to_hubs(hubs: &HashMap<PeerId, PeerSender>, channel: Channel, head: Bytes, pa
 }
 
 /// hub에서 온 Packet은 엔벨로프를 보려고 풀되 다시 인코딩하지 않는다. `ToClient`면 payload를 그 클라이언트에, 나머지는 받은 bytes 그대로 붙어 있는 모든 클라이언트에 받은 채널로 넘긴다.
-/// 클라이언트 메시지는 `FromClient`로 감싸 hub에 넘기고, 끊기면 `ClientLeft`를 보낸다.
+/// 클라이언트가 붙으면 map을 Large로 보낸다. 클라이언트 메시지는 `FromClient`로 감싸 hub에 넘기고, 끊기면 `ClientLeft`를 보낸다.
 /// 깨운 쪽에 쌓인 이벤트를 `MAX_EVENT_BATCH`까지 처리한 뒤 모든 hub와 클라이언트에 flush해, 묶여 온 메시지를 묶어 넘긴다.
 /// hub 연결 하나가 shutdown 신호 없이 끝나거나 connect 하나가 `Disconnected` 없이 `Err`로 끝나면(hub가 처음부터 없어 Timeout) `Err`로,
 /// connect가 모두 끝나면(Ctrl-C) `Ok`로 돌아온다.
@@ -57,6 +59,7 @@ async fn run(
     mut hub_events: mpsc::UnboundedReceiver<Event>,
     hub_conns: &mut JoinSet<Result<()>>,
     mut client_events: mpsc::UnboundedReceiver<Event>,
+    map: Option<Bytes>,
 ) -> Result<()> {
     let mut hubs: HashMap<PeerId, PeerSender> = HashMap::new();
     let mut clients: HashMap<u32, PeerSender> = HashMap::new(); // 클라이언트 번호 → sender
@@ -112,6 +115,12 @@ async fn run(
                     Event::Connected { peer, tx } => {
                         let client = next_client;
                         next_client += 1;
+                        // Bytes clone은 참조 카운트만 늘린다.
+                        if let Some(map) = &map
+                            && let Err(e) = tx.send(Channel::Large, map.clone())
+                        {
+                            warn!(client, error = %e, "send map failed");
+                        }
                         clients.insert(client, tx);
                         client_of.insert(peer, client);
                         info!(?peer, client, total = clients.len(), "client connected");
@@ -149,6 +158,18 @@ async fn main() -> Result<()> {
     if let Some(addr) = config.metrics_addr {
         x2::metrics::init(addr)?;
     }
+    // 맵 파일은 Packet 하나로 한 번 인코딩해 두고 클라이언트마다 같은 bytes를 보낸다.
+    let map = match &config.map {
+        Some(path) => {
+            let content = Bytes::from(std::fs::read(path)?);
+            info!(path, len = content.len(), "map loaded");
+            let packet = Packet {
+                body: Some(Body::Map(Map { content })),
+            };
+            Some(Bytes::from(packet.encode_to_vec()))
+        }
+        None => None,
+    };
     let client_socket = UdpSocket::bind(&config.client_addr).await?;
     let (hub_tx, hub_rx) = mpsc::unbounded_channel();
     // run이 돌아오면 done을 drop해 남은 connect와 serve를 닫는다. serve는 붙은 클라이언트에 disconnect를 보낸다.
@@ -186,7 +207,7 @@ async fn main() -> Result<()> {
         CLIENT_TIMEOUT,
         CLIENT_NET_TICK,
     ));
-    let relayed = run(hub_rx, &mut hub_conns, client_rx).await;
+    let relayed = run(hub_rx, &mut hub_conns, client_rx, map).await;
     drop(done);
     client_serve.await.expect("client udp::serve panicked")?;
     while let Some(ended) = hub_conns.join_next().await {

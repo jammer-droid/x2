@@ -2,3 +2,4 @@
 hubs = ["127.0.0.1:9002"]       # 붙을 hub 주소들
 client_addr = "127.0.0.1:9003"  # 클라이언트가 붙는 bind 주소
 metrics_addr = "127.0.0.1:9101" # /metrics를 여는 주소. 없으면 열지 않는다
+map = "config/map.bin"          # 클라이언트가 붙으면 보낼 맵 파일. `cargo run --bin map`이 쓴다

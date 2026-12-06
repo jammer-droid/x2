@@ -10,7 +10,8 @@ using X2;
 using X2.Visualizer;
 using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.PlayerInput과 이름이 겹친다.
 
-/// gw에 붙어 내 플레이어를 spawn하고, WASD로 누르고 있는 방향을 입력으로 보내고, 받은 EntityState로 entity를 그린다.
+/// gw에 붙어 맵을 받고, 맵을 그린 뒤에 내 플레이어를 spawn한다. 맵이 올 때까지는 로딩 화면이다.
+/// WASD로 누르고 있는 방향을 입력으로 보내고, 받은 EntityState로 entity를 그린다.
 /// 서버 좌표 (x, y)를 Unity (x, y)에 그대로 놓는다. 서버 좌표 1이 타일 한 칸이다.
 /// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다.
 public class X2Client : MonoBehaviour
@@ -42,17 +43,18 @@ public class X2Client : MonoBehaviour
     const int World = 1000;
     // 한 번에 채우는 바닥 조각의 한 변(타일). World를 나눈다.
     const int Chunk = 25;
-    // 시작 지점. 로컬 구역 배치(config/hub.toml)의 네 구역이 만나는 (500, 500)에서 왼쪽 아래로 5칸이다.
+    // 시작 지점. 맵(game/src/bin/map.rs)의 광장 한가운데다.
     static readonly Vector2Int start = new(495, 495);
     static readonly (Key key, Direction direction)[] keys =
     {
         (Key.W, Direction.Up), (Key.S, Direction.Down), (Key.A, Direction.Left), (Key.D, Direction.Right),
     };
-
-    /// 바닥의 종류
-    enum Ground { Grass, Road, Plaza }
-    // 전체 맵에서 바닥 종류마다 칠하는 색. Ground 순서다.
-    static readonly Color32[] groundColors = { new(139, 181, 50, 255), new(171, 124, 82, 255), new(163, 172, 178, 255) };
+    // 전체 맵에서 타일 종류마다 칠하는 색. TileKind 순서다.
+    static readonly Color32[] colors =
+    {
+        new(139, 181, 50, 255), new(171, 124, 82, 255), new(163, 172, 178, 255),
+        new(196, 142, 170, 255), new(139, 181, 50, 255), new(139, 181, 50, 255),
+    };
 
     /// 화면의 entity 하나. 받은 위치로 바로 옮기지 않고, 그리던 자리 from에서 받은 위치 to까지 sim tick 하나 동안 이어 그린다.
     class Entity
@@ -70,16 +72,19 @@ public class X2Client : MonoBehaviour
     readonly List<Direction> held = new(); // 눌려 있는 방향 키. 누른 순서대로다.
     readonly HashSet<Vector2Int> filled = new(); // 바닥을 채운 조각
     IntPtr client;
+    ByteString map; // 서버가 준 맵. (x, y) 칸의 타일 종류가 y × World + x번째 바이트다. 받기 전에는 null이다.
     bool spawnSent;
     uint? mine; // Spawned로 받은 내 entity id
     uint seq; // 마지막으로 보낸 입력의 번호
     float nextInput; // 다음 입력을 보낼 시각
     Camera cam;
+    Image loading; // 로딩 화면. 맵을 받으면 끈다.
     Image mapScreen; // 전체 맵 화면. 화면을 어둡게 덮는 바탕이고 M으로 켜고 끈다.
     RawImage fullMap; // 전체 맵 화면 안의 맵 그림. 처음 켤 때 그린다.
     readonly Sprite[] characters = new Sprite[14];
     Tilemap ground, decor;
-    Tile[] grass, road, plaza, flowers, weeds;
+    // 타일 종류마다 바닥 그림들과 그 위에 얹는 그림들. TileKind 순서다. 그림이 여럿이면 칸마다 하나를 고르고, 없으면 얹지 않는다.
+    Tile[][] grounds, props;
 
     void Start()
     {
@@ -90,26 +95,35 @@ public class X2Client : MonoBehaviour
         var grid = new GameObject("Map").AddComponent<Grid>();
         ground = Layer(grid, "Ground", 0);
         decor = Layer(grid, "Decor", 1);
-        grass = new[] { Floor(5, 0), Floor(5, 1) };
-        road = new[] { Floor(6, 0), Floor(6, 1) };
-        plaza = new[] { Floor(7, 0), Floor(7, 1) };
-        flowers = new[] { Floor(28, 9), Floor(29, 9), Floor(30, 9), Floor(31, 9) };
-        weeds = new[] { Floor(22, 10), Floor(48, 2), Floor(48, 4) };
-        // UI 레이어. 카메라 앞에 그려 월드를 덮는다. 전체 맵 화면은 화면을 덮는 어두운 바탕과 그 안에 화면 높이에 맞춘 정사각형 맵 그림이고, 꺼 둔다.
+        var plain = Floor(5, 0);
+        var grass = new[] { plain, plain, plain, Floor(5, 1) };
+        var none = new Tile[0];
+        grounds = new[] { grass, new[] { Floor(6, 0), Floor(6, 1) }, new[] { Floor(7, 0), Floor(7, 1) }, grass, grass, grass };
+        props = new[]
+        {
+            none, none, none,
+            new[] { Floor(28, 9), Floor(29, 9), Floor(30, 9), Floor(31, 9) }, new[] { Floor(22, 10) }, new[] { Floor(48, 2), Floor(48, 4) },
+        };
+        // UI 레이어. 카메라 앞에 그려 월드를 덮는다.
         var canvas = new GameObject("UI").AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceCamera;
         canvas.worldCamera = cam;
         canvas.sortingOrder = 3;
-        mapScreen = new GameObject("Full Map").AddComponent<Image>();
-        mapScreen.transform.SetParent(canvas.transform, false);
-        mapScreen.rectTransform.anchorMin = Vector2.zero;
-        mapScreen.rectTransform.anchorMax = Vector2.one;
-        mapScreen.rectTransform.sizeDelta = Vector2.zero;
+        // 전체 맵 화면은 화면을 덮는 어두운 바탕과 그 안에 화면 높이에 맞춘 정사각형 맵 그림이고, 꺼 둔다.
+        mapScreen = Cover<Image>("Full Map", canvas.transform);
         mapScreen.color = new Color(0, 0, 0, 0.6f);
         fullMap = new GameObject("Picture").AddComponent<RawImage>();
         fullMap.transform.SetParent(mapScreen.transform, false);
         fullMap.gameObject.AddComponent<AspectRatioFitter>().aspectMode = AspectRatioFitter.AspectMode.FitInParent;
         mapScreen.gameObject.SetActive(false);
+        // 로딩 화면은 화면을 덮는 검은 바탕과 글자다. 전체 맵 화면보다 뒤에 만들어 그 위에 그린다.
+        loading = Cover<Image>("Loading", canvas.transform);
+        loading.color = Color.black;
+        var label = Cover<Text>("Label", loading.transform);
+        label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        label.fontSize = 24;
+        label.alignment = TextAnchor.MiddleCenter;
+        label.text = "맵을 받는 중";
 
         client = x2_connect(gwAddress);
         if (client == IntPtr.Zero)
@@ -122,6 +136,17 @@ public class X2Client : MonoBehaviour
         layer.transform.SetParent(grid.transform);
         layer.GetComponent<TilemapRenderer>().sortingOrder = order;
         return layer.GetComponent<Tilemap>();
+    }
+
+    /// parent를 다 덮는 UI 요소
+    static T Cover<T>(string name, Transform parent) where T : Graphic
+    {
+        var graphic = new GameObject(name).AddComponent<T>();
+        graphic.transform.SetParent(parent, false);
+        graphic.rectTransform.anchorMin = Vector2.zero;
+        graphic.rectTransform.anchorMax = Vector2.one;
+        graphic.rectTransform.sizeDelta = Vector2.zero;
+        return graphic;
     }
 
     /// 시트 from의 (col, row) 칸. 두 시트 모두 칸은 16px이고 칸 사이에 1px이 있다. row는 위에서부터 센다.
@@ -146,6 +171,13 @@ public class X2Client : MonoBehaviour
             var packet = Packet.Parser.ParseFrom(buf, 0, n);
             switch (packet.BodyCase)
             {
+                case Packet.BodyOneofCase.Map:
+                    // 시작 지점 둘레의 바닥을 먼저 채우고 로딩 화면을 걷는다.
+                    map = packet.Map.Content;
+                    cam.transform.position = new Vector3(start.x, start.y, -10);
+                    FillAround(start);
+                    loading.gameObject.SetActive(false);
+                    break;
                 case Packet.BodyOneofCase.EntityState:
                     Receive(packet.EntityState);
                     break;
@@ -168,7 +200,9 @@ public class X2Client : MonoBehaviour
             client = IntPtr.Zero;
             return;
         }
-        // 연결되기 전(x2_poll이 Connected를 꺼내기 전)에는 X2_NOT_CONNECTED가 오므로 보낼 때까지 frame마다 다시 시도한다.
+        // 맵을 받기 전에는 게임 화면에 들어가지 않는다(docs/adr/0017).
+        if (map == null)
+            return;
         if (!spawnSent)
         {
             var spawn = new Packet { Spawn = new Spawn { X = start.x, Y = start.y } }.ToByteArray();
@@ -261,48 +295,33 @@ public class X2Client : MonoBehaviour
                     Fill(cx * Chunk, cy * Chunk);
     }
 
-    /// (x0, y0)에서 시작하는 조각을 채운다.
+    /// (x0, y0)에서 시작하는 조각을 맵의 타일 종류대로 채운다.
+    /// 바닥 그림은 칸마다, 얹는 그림은 16칸 구획마다 하나를 골라 꽃밭 하나에 한 가지 꽃이 핀다.
     void Fill(int x0, int y0)
     {
         var bounds = new BoundsInt(x0, y0, 0, Chunk, Chunk, 1);
         var below = new TileBase[Chunk * Chunk];
         var above = new TileBase[Chunk * Chunk];
         for (int i = 0; i < below.Length; i++)
-            (below[i], above[i]) = Tiles(x0 + i % Chunk, y0 + i / Chunk);
+        {
+            int x = x0 + i % Chunk, y = y0 + i / Chunk;
+            int kind = map[y * World + x];
+            below[i] = Pick(grounds[kind], Hash(x, y));
+            above[i] = Pick(props[kind], Hash(x >> 4, y >> 4));
+        }
         ground.SetTilesBlock(bounds, below);
         decor.SetTilesBlock(bounds, above);
     }
 
-    /// (x, y) 칸의 바닥과 그 위에 얹을 것(없으면 null).
-    /// 풀 위에는 드문드문 풀포기와 버섯이 나고, 16칸 구획 넷 가운데 하나는 한 가지 꽃이 피는 꽃밭이다. 장애물은 없다.
-    (Tile, Tile) Tiles(int x, int y)
-    {
-        uint h = Hash(x, y);
-        switch (GroundAt(x, y))
-        {
-            case Ground.Plaza: return (plaza[h % 2], null);
-            case Ground.Road: return (road[h % 2], null);
-        }
-        uint area = Hash(x >> 4, y >> 4);
-        var on = area % 4 == 0 && h % 5 == 1 ? flowers[area / 4 % flowers.Length]
-            : h % 61 == 2 ? weeds[h / 61 % weeds.Length]
-            : null;
-        return (grass[h % 4 == 0 ? 1 : 0], on);
-    }
+    static Tile Pick(Tile[] from, uint h) => from.Length == 0 ? null : from[h % from.Length];
 
-    /// (x, y) 칸의 바닥 종류. 시작 지점 둘레는 돌 광장이고, 시작 지점을 지나는 가로세로 길은 흙이고, 나머지는 풀이다.
-    static Ground GroundAt(int x, int y)
-    {
-        int dx = Math.Abs(x - start.x), dy = Math.Abs(y - start.y);
-        return dx <= 4 && dy <= 4 ? Ground.Plaza : dx <= 1 || dy <= 1 ? Ground.Road : Ground.Grass;
-    }
-
-    /// 전체 맵 그림. 타일 한 칸이 1px이고 바닥 종류마다 한 색이다. 바닥은 화면 둘레만 채우므로 타일맵을 찍지 않고 같은 규칙으로 그린다.
-    static Texture2D DrawMap()
+    /// 전체 맵 그림. 타일 한 칸이 1px이고 타일 종류마다 한 색이다.
+    Texture2D DrawMap()
     {
         var pixels = new Color32[World * World];
+        var kinds = map.Span;
         for (int i = 0; i < pixels.Length; i++)
-            pixels[i] = groundColors[(int)GroundAt(i % World, i / World)];
+            pixels[i] = colors[kinds[i]];
         var texture = new Texture2D(World, World);
         texture.SetPixels32(pixels);
         texture.Apply();

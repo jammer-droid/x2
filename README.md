@@ -17,7 +17,7 @@ flowchart LR
 
 ### 게임(`game/`)
 
-- `x2-game`: 게임 계층. `x2`의 `Game`을 구현하고 그 게임으로 `node` 바이너리를 만든다.
+- `x2-game`: 게임 계층. `x2`의 `Game`을 구현하고 그 게임으로 `node` 바이너리를 만든다. 맵은 `cargo run --bin map`이 `config/map.bin`으로 쓰고, gw가 그 파일을 읽어 붙는 클라이언트에 보낸다.
 
 ### 클라이언트(`client/`)
 

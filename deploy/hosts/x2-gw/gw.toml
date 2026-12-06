@@ -1,3 +1,4 @@
 # x2-gw 호스트 gw 설정. 키는 src/bin/gw.rs의 Config
 hubs = ["x2.private.slopcannon.oraclevcn.com:9002"] # x2 hub의 VCN 주소
 client_addr = "0.0.0.0:9003"                        # 클라이언트가 붙는 bind 주소
+map = "/opt/x2/config/map.bin"                      # 클라이언트가 붙으면 보낼 맵 파일. ship.sh가 config/map.bin을 설치한다
