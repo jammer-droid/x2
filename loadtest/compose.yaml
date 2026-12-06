@@ -1,7 +1,7 @@
 # 부하 시험 환경. hub, gw, node를 프로세스마다 컨테이너로 띄운다. 일상 개발은 process-compose로 한다.
 # 바이너리는 호스트에서 cargo zigbuild로 만든 target/aarch64-unknown-linux-gnu/release를 그대로 쓴다.
 x-x2: &x2
-  image: debian:bookworm-slim
+  image: ubuntu:24.04 # 서버(x2, x2-gw)와 같은 배포판
   init: true # PID 1이 SIGTERM을 받아 바로 끝나게 한다.
   restart: on-failure
   volumes:
