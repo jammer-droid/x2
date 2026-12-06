@@ -1,0 +1,111 @@
+using System;
+using Google.Protobuf;
+using X2.Visualizer;
+
+/// 맵 보기. 받은 맵으로 칸마다 무엇이 어떤 바닥 위에 있는지 답한다.
+/// Unity를 모르게 두어 서버와 화면 없이 테스트한다. 그림을 고르고 놓는 것은 답을 받는 쪽이 한다.
+public class MapView
+{
+    // 한 번에 채우는 타일 조각의 한 변(타일). 맵의 한 변을 나눈다.
+    public const int Chunk = 25;
+    // 길과 물 시트에 그림이 놓인 배치. 그림마다 같은 바닥으로 이어지는 이웃의 비트(Neighbors)이고 -1은 빈 칸이다.
+    // Ninja Adventure의 바닥 시트들이 이 배치를 함께 쓴다.
+    static readonly int[,] edges =
+    {
+        { 28, 124, 112, 16, 20, 116, 92, 80, 84, 221, -1 },
+        { 31, 255, 241, 17, 23, 247, 223, 209, 215, 119, -1 },
+        { 7, 199, 193, 1, 29, 253, 127, 113, 125, 93, 117 },
+        { 4, 68, 64, 0, 5, 197, 71, 65, 69, 87, 213 },
+        { -1, -1, -1, -1, 21, 245, 95, 81, 85, -1, -1 },
+    };
+    // 이웃의 비트마다 edges에서 그 그림의 (열, 행). 배치에 없는 비트는 null이다.
+    static readonly (int col, int row)?[] cells = new (int, int)?[256];
+    // 이웃 여덟 칸. 위부터 시계 방향이고 Neighbors의 비트 순서다.
+    static readonly (int x, int y)[] around = { (0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1) };
+
+    readonly ByteString tiles; // (x, y) 칸의 타일 종류가 y × width + x번째 바이트다.
+    readonly TileSpec[] specs; // 타일 종류마다 그림이 덮는 칸 수와 그 밑에 깔린 바닥. TileKind 순서다.
+    readonly int width, height;
+    readonly int reach; // 그림이 가장 큰 타일 종류의 한 변(타일)
+
+    static MapView()
+    {
+        for (int r = 0; r < edges.GetLength(0); r++)
+            for (int c = 0; c < edges.GetLength(1); c++)
+                if (edges[r, c] >= 0)
+                    cells[edges[r, c]] = (c, r);
+    }
+
+    public MapView(MapContent content, int width, int height)
+    {
+        specs = new TileSpec[Enum.GetValues(typeof(TileKind)).Length];
+        foreach (var spec in content.Kinds)
+        {
+            specs[(int)spec.Kind] = spec;
+            reach = Math.Max(reach, (int)Math.Max(spec.Width, spec.Height));
+        }
+        tiles = content.Tiles;
+        this.width = width;
+        this.height = height;
+    }
+
+    public TileSpec Spec(TileKind kind) => specs[(int)kind];
+
+    /// (x, y) 칸에 적힌 타일 종류. 바닥인 종류면 그 위에 얹힌 것이 없다.
+    public TileKind Kind(int x, int y) => (TileKind)tiles[y * width + x];
+
+    /// (x, y) 칸에 깔린 바닥
+    public TileKind Ground(int x, int y) => specs[tiles[y * width + x]].Ground;
+
+    /// (x, y)의 이웃 여덟 칸 가운데 바닥이 (x, y)의 바닥과 같은 칸의 비트. around 순서다.
+    /// 대각선 칸은 그 양옆의 두 칸도 같은 바닥일 때만 센다. 맵 밖은 같은 바닥으로 본다.
+    public int Neighbors(int x, int y)
+    {
+        var kind = Ground(x, y);
+        int bits = 0;
+        for (int i = 0; i < 8; i++)
+        {
+            int nx = x + around[i].x, ny = y + around[i].y;
+            if (nx < 0 || ny < 0 || nx >= width || ny >= height || Ground(nx, ny) == kind)
+                bits |= 1 << i;
+        }
+        for (int i = 1; i < 8; i += 2)
+            if ((bits & (1 << (i - 1))) == 0 || (bits & (1 << ((i + 1) % 8))) == 0)
+                bits &= ~(1 << i);
+        return bits;
+    }
+
+    /// 이웃의 비트 neighbors에 맞는 그림이 바닥 시트의 배치에서 놓인 (열, 행). Neighbors가 내지 않는 비트는 null이다.
+    public static (int col, int row)? Edge(int neighbors) => cells[neighbors];
+
+    /// 범위 (left, bottom)–(right, top)에 그림이 걸치는 조각들. 조각 번호로 양 끝을 넣은 범위이고, 없으면 x0 > x1이거나 y0 > y1이다.
+    /// 큰 것은 놓인 칸에서 오른쪽과 위로 뻗으므로, 범위의 왼쪽과 아래로 가장 큰 것의 한 변만큼 밖에 놓인 것까지 걸친다.
+    public (int x0, int y0, int x1, int y1) Chunks(float left, float bottom, float right, float top) => (
+        Math.Max((int)Math.Floor((left - reach) / Chunk), 0),
+        Math.Max((int)Math.Floor((bottom - reach) / Chunk), 0),
+        Math.Min((int)Math.Floor(right / Chunk), width / Chunk - 1),
+        Math.Min((int)Math.Floor(top / Chunk), height / Chunk - 1));
+
+    /// 맵 전체에서 칸마다 보이는 타일 종류. (x, y) 칸이 y × width + x번째다. 한 칸보다 큰 것은 덮는 칸을 모두 차지한다.
+    public TileKind[] Visible()
+    {
+        var kinds = new TileKind[width * height];
+        // 뒤에서부터 적어, 덮인 칸의 바닥을 큰 것이 덮게 한다.
+        for (int i = kinds.Length - 1; i >= 0; i--)
+        {
+            var spec = specs[tiles[i]];
+            for (int dy = 0; dy < spec.Height; dy++)
+                for (int dx = 0; dx < spec.Width; dx++)
+                    kinds[i + dy * width + dx] = spec.Kind;
+        }
+        return kinds;
+    }
+
+    /// 칸마다 정해진 난수. 같은 종류의 그림 가운데 하나를 고를 때 쓰고, 같은 칸은 늘 같은 그림이다.
+    public static uint Hash(int x, int y)
+    {
+        uint h = (uint)x * 374761393u + (uint)y * 668265263u;
+        h = (h ^ (h >> 13)) * 1274126177u;
+        return h ^ (h >> 16);
+    }
+}
