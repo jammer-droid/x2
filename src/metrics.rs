@@ -18,11 +18,16 @@ const SIM_TICK_BUCKETS: [f64; 19] = [
     2.0, 5.0, 10.0, 20.0, 50.0,
 ];
 
+/// sim tick 하나를 처리한 시간(깬 때부터 flush한 뒤까지). world가 기록하고 `init`이 bucket을 정한다.
+pub const SIM_TICK_DURATION: &str = "sim_tick_duration_seconds";
+/// sim tick이 시작할 때부터 깬 때까지 늦은 시간.
+pub const SIM_TICK_START_DELAY: &str = "sim_tick_start_delay_seconds";
+
 /// recorder를 전역에 설치하고 `addr`에 `/metrics`를 연다. tokio 런타임 안에서 부른다.
 /// recorder는 프로세스에 하나라 테스트에서 부르면 안 된다.
 pub fn init(addr: SocketAddr) -> Result<()> {
     let mut builder = PrometheusBuilder::new().with_http_listener(addr);
-    for name in ["sim_tick_duration_seconds", "sim_tick_start_delay_seconds"] {
+    for name in [SIM_TICK_DURATION, SIM_TICK_START_DELAY] {
         builder = builder
             .set_buckets_for_metric(Matcher::Full(name.into()), &SIM_TICK_BUCKETS)
             .expect("SIM_TICK_BUCKETS is not empty");

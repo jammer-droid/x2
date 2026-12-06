@@ -12,6 +12,7 @@ use tokio::time::{Instant, MissedTickBehavior, sleep, sleep_until};
 use tracing::{info, warn};
 
 use crate::SIM_TICK;
+use crate::metrics::{SIM_TICK_DURATION, SIM_TICK_START_DELAY};
 use crate::net::{Channel, DisconnectReason, Event, PeerSender};
 use crate::proto::packet::Body;
 use crate::proto::{Join, Packet, TimeSync, Update};
@@ -296,8 +297,8 @@ pub async fn run<G: Game>(
                 }
                 // tick을 마치며 flush해 net tick을 기다리지 않고 보낸다.
                 let _ = hub.flush();
-                histogram!("sim_tick_duration_seconds").record(woke.elapsed());
-                histogram!("sim_tick_start_delay_seconds").record(woke.duration_since(due));
+                histogram!(SIM_TICK_DURATION).record(woke.elapsed());
+                histogram!(SIM_TICK_START_DELAY).record(woke.duration_since(due));
                 n += 1;
             }
             _ = resync.tick() => {
