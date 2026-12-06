@@ -289,7 +289,7 @@ async fn run(
                             body: Some(Body::TimeSync(sync)),
                         }) => {
                             // 받는 즉시 시각을 적고 보내, 답이 net tick을 기다리지 않게 한다.
-                            let reply = TimeSyncReply { node_time: sync.node_time, hub_time: micros() };
+                            let reply = TimeSyncReply { sender_time: sync.sender_time, hub_time: micros() };
                             if let Err(e) = nodes[&peer].1.send_now(Channel::Unreliable, Bytes::from(Packet { body: Some(Body::TimeSyncReply(reply)) }.encode_to_vec())) {
                                 warn!(?peer, error = %e, "send to node failed");
                             }
@@ -419,17 +419,28 @@ async fn run(
                                     }
                                 }
                             }
-                            // 그 entity를 spawn한 클라이언트의 입력만, hub가 아는 위치를 담은 구역을 지금 tick에 맡은 node에 받은 바이트 그대로 넘긴다(docs/adr/0014).
+                            // 그 entity를 spawn한 클라이언트의 입력만, hub가 아는 위치를 담은 구역을 입력의 tick에 맡은 node에 받은 바이트 그대로 넘긴다(docs/adr/0018).
+                            // 이양은 미래 tick으로 미리 정해져 있어, 이양 tick 뒤의 입력은 새 소유 node로 간다.
                             // 없는 entity나 남의 entity를 가리킨 입력, 권한 node가 없는 구역의 입력은 버린다.
                             Ok(Packet {
-                                body: Some(Body::Input(Input { id, .. })),
+                                body: Some(Body::Input(Input { id, tick, .. })),
                             }) => {
                                 if let Some(e) = entities.get(&id)
                                     && e.client == (peer, client)
-                                    && let Some(node) = zones.authority(zones.zone_of(e.update.x, e.update.y), now_tick())
+                                    && let Some(node) = zones.authority(zones.zone_of(e.update.x, e.update.y), tick)
                                     && let Err(e) = nodes[&node].1.send(Channel::Unreliable, payload)
                                 {
                                     warn!(peer = ?node, error = %e, "send to node failed");
+                                }
+                            }
+                            // 클라이언트도 node처럼 hub 시계에 맞춘다(docs/adr/0019). 받는 즉시 시각을 적고 그 클라이언트에 보낸다.
+                            Ok(Packet {
+                                body: Some(Body::TimeSync(sync)),
+                            }) => {
+                                let reply = Packet { body: Some(Body::TimeSyncReply(TimeSyncReply { sender_time: sync.sender_time, hub_time: micros() })) };
+                                let to_client = Packet { body: Some(Body::ToClient(ToClient { client, payload: Bytes::from(reply.encode_to_vec()) })) };
+                                if let Err(e) = gws[&peer].send_now(Channel::Unreliable, Bytes::from(to_client.encode_to_vec())) {
+                                    warn!(?peer, error = %e, "send to gw failed");
                                 }
                             }
                             Ok(packet) => warn!(?peer, client, ?packet, "unexpected packet from client"),

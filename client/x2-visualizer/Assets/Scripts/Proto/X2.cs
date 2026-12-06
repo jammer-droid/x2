@@ -27,41 +27,41 @@ namespace X2 {
             "Cgh4Mi5wcm90bxICeDIiRwoGVXBkYXRlEgoKAmlkGAEgASgNEgwKBHRpY2sY",
             "AiABKAQSCQoBeBgDIAEoAhIJCgF5GAQgASgCEg0KBXN0YXRlGAUgASgMIjcK",
             "C0VudGl0eVN0YXRlEhoKBnVwZGF0ZRgBIAEoCzIKLngyLlVwZGF0ZRIMCgR6",
-            "b25lGAIgASgNIh0KCFRpbWVTeW5jEhEKCW5vZGVfdGltZRgBIAEoBCI0Cg1U",
-            "aW1lU3luY1JlcGx5EhEKCW5vZGVfdGltZRgBIAEoBBIQCghodWJfdGltZRgC",
-            "IAEoBCIUCgRKb2luEgwKBHpvbmUYASABKA0icQoHV2VsY29tZRIMCgRub2Rl",
-            "GAEgASgNEg0KBXhfbWluGAIgASgCEg0KBXhfbWF4GAMgASgCEhwKCGVudGl0",
-            "aWVzGAQgAygLMgoueDIuVXBkYXRlEg0KBXlfbWluGAUgASgCEg0KBXlfbWF4",
-            "GAYgASgCIg4KDEpvaW5SZWplY3RlZCI6Cglab25lT3duZXISDAoEem9uZRgB",
-            "IAEoDRIMCgRub2RlGAIgASgNEhEKCWZyb21fdGljaxgDIAEoBCIZCgVQcm9i",
-            "ZRIQCghodWJfdGltZRgBIAEoBCIpCgVTcGF3bhIKCgJpZBgBIAEoDRIJCgF4",
-            "GAIgASgCEgkKAXkYAyABKAIiFQoHU3Bhd25lZBIKCgJpZBgBIAEoDSIVCgdE",
-            "ZXNwYXduEgoKAmlkGAEgASgNIjEKBUlucHV0EgoKAmlkGAEgASgNEgsKA3Nl",
-            "cRgCIAEoDRIPCgdjb250ZW50GAMgASgMIi0KCkZyb21DbGllbnQSDgoGY2xp",
-            "ZW50GAEgASgNEg8KB3BheWxvYWQYAiABKAwiHAoKQ2xpZW50TGVmdBIOCgZj",
-            "bGllbnQYASABKA0iKwoIVG9DbGllbnQSDgoGY2xpZW50GAEgASgNEg8KB3Bh",
-            "eWxvYWQYAiABKAwiFgoDTWFwEg8KB2NvbnRlbnQYASABKAwizwQKBlBhY2tl",
-            "dBIcCgZ1cGRhdGUYASABKAsyCi54Mi5VcGRhdGVIABInCgxlbnRpdHlfc3Rh",
-            "dGUYAiABKAsyDy54Mi5FbnRpdHlTdGF0ZUgAEiEKCXRpbWVfc3luYxgDIAEo",
-            "CzIMLngyLlRpbWVTeW5jSAASLAoPdGltZV9zeW5jX3JlcGx5GAQgASgLMhEu",
-            "eDIuVGltZVN5bmNSZXBseUgAEh4KB3dlbGNvbWUYBSABKAsyCy54Mi5XZWxj",
-            "b21lSAASIwoKem9uZV9vd25lchgGIAEoCzINLngyLlpvbmVPd25lckgAEhoK",
-            "BXNwYXduGAcgASgLMgkueDIuU3Bhd25IABIeCgdzcGF3bmVkGAggASgLMgsu",
-            "eDIuU3Bhd25lZEgAEh4KB2Rlc3Bhd24YCSABKAsyCy54Mi5EZXNwYXduSAAS",
-            "JQoLZnJvbV9jbGllbnQYCiABKAsyDi54Mi5Gcm9tQ2xpZW50SAASJQoLY2xp",
-            "ZW50X2xlZnQYCyABKAsyDi54Mi5DbGllbnRMZWZ0SAASIQoJdG9fY2xpZW50",
-            "GAwgASgLMgwueDIuVG9DbGllbnRIABIYCgRqb2luGA0gASgLMggueDIuSm9p",
-            "bkgAEhoKBXByb2JlGA4gASgLMgkueDIuUHJvYmVIABIpCg1qb2luX3JlamVj",
-            "dGVkGA8gASgLMhAueDIuSm9pblJlamVjdGVkSAASGgoFaW5wdXQYECABKAsy",
-            "CS54Mi5JbnB1dEgAEhYKA21hcBgRIAEoCzIHLngyLk1hcEgAQgYKBGJvZHli",
-            "BnByb3RvMw=="));
+            "b25lGAIgASgNIh8KCFRpbWVTeW5jEhMKC3NlbmRlcl90aW1lGAEgASgEIjYK",
+            "DVRpbWVTeW5jUmVwbHkSEwoLc2VuZGVyX3RpbWUYASABKAQSEAoIaHViX3Rp",
+            "bWUYAiABKAQiFAoESm9pbhIMCgR6b25lGAEgASgNInEKB1dlbGNvbWUSDAoE",
+            "bm9kZRgBIAEoDRINCgV4X21pbhgCIAEoAhINCgV4X21heBgDIAEoAhIcCghl",
+            "bnRpdGllcxgEIAMoCzIKLngyLlVwZGF0ZRINCgV5X21pbhgFIAEoAhINCgV5",
+            "X21heBgGIAEoAiIOCgxKb2luUmVqZWN0ZWQiOgoJWm9uZU93bmVyEgwKBHpv",
+            "bmUYASABKA0SDAoEbm9kZRgCIAEoDRIRCglmcm9tX3RpY2sYAyABKAQiGQoF",
+            "UHJvYmUSEAoIaHViX3RpbWUYASABKAQiKQoFU3Bhd24SCgoCaWQYASABKA0S",
+            "CQoBeBgCIAEoAhIJCgF5GAMgASgCIhUKB1NwYXduZWQSCgoCaWQYASABKA0i",
+            "FQoHRGVzcGF3bhIKCgJpZBgBIAEoDSIzCgVJbnB1dBIKCgJpZBgBIAEoDRIM",
+            "CgR0aWNrGAIgASgEEhAKCGNvbnRlbnRzGAMgAygMIi0KCkZyb21DbGllbnQS",
+            "DgoGY2xpZW50GAEgASgNEg8KB3BheWxvYWQYAiABKAwiHAoKQ2xpZW50TGVm",
+            "dBIOCgZjbGllbnQYASABKA0iKwoIVG9DbGllbnQSDgoGY2xpZW50GAEgASgN",
+            "Eg8KB3BheWxvYWQYAiABKAwiFgoDTWFwEg8KB2NvbnRlbnQYASABKAwizwQK",
+            "BlBhY2tldBIcCgZ1cGRhdGUYASABKAsyCi54Mi5VcGRhdGVIABInCgxlbnRp",
+            "dHlfc3RhdGUYAiABKAsyDy54Mi5FbnRpdHlTdGF0ZUgAEiEKCXRpbWVfc3lu",
+            "YxgDIAEoCzIMLngyLlRpbWVTeW5jSAASLAoPdGltZV9zeW5jX3JlcGx5GAQg",
+            "ASgLMhEueDIuVGltZVN5bmNSZXBseUgAEh4KB3dlbGNvbWUYBSABKAsyCy54",
+            "Mi5XZWxjb21lSAASIwoKem9uZV9vd25lchgGIAEoCzINLngyLlpvbmVPd25l",
+            "ckgAEhoKBXNwYXduGAcgASgLMgkueDIuU3Bhd25IABIeCgdzcGF3bmVkGAgg",
+            "ASgLMgsueDIuU3Bhd25lZEgAEh4KB2Rlc3Bhd24YCSABKAsyCy54Mi5EZXNw",
+            "YXduSAASJQoLZnJvbV9jbGllbnQYCiABKAsyDi54Mi5Gcm9tQ2xpZW50SAAS",
+            "JQoLY2xpZW50X2xlZnQYCyABKAsyDi54Mi5DbGllbnRMZWZ0SAASIQoJdG9f",
+            "Y2xpZW50GAwgASgLMgwueDIuVG9DbGllbnRIABIYCgRqb2luGA0gASgLMggu",
+            "eDIuSm9pbkgAEhoKBXByb2JlGA4gASgLMgkueDIuUHJvYmVIABIpCg1qb2lu",
+            "X3JlamVjdGVkGA8gASgLMhAueDIuSm9pblJlamVjdGVkSAASGgoFaW5wdXQY",
+            "ECABKAsyCS54Mi5JbnB1dEgAEhYKA21hcBgRIAEoCzIHLngyLk1hcEgAQgYK",
+            "BGJvZHliBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Update), global::X2.Update.Parser, new[]{ "Id", "Tick", "X", "Y", "State" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.EntityState), global::X2.EntityState.Parser, new[]{ "Update", "Zone" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.TimeSync), global::X2.TimeSync.Parser, new[]{ "NodeTime" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.TimeSyncReply), global::X2.TimeSyncReply.Parser, new[]{ "NodeTime", "HubTime" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.TimeSync), global::X2.TimeSync.Parser, new[]{ "SenderTime" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.TimeSyncReply), global::X2.TimeSyncReply.Parser, new[]{ "SenderTime", "HubTime" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Join), global::X2.Join.Parser, new[]{ "Zone" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Welcome), global::X2.Welcome.Parser, new[]{ "Node", "XMin", "XMax", "Entities", "YMin", "YMax" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.JoinRejected), global::X2.JoinRejected.Parser, null, null, null, null, null),
@@ -70,7 +70,7 @@ namespace X2 {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Spawn), global::X2.Spawn.Parser, new[]{ "Id", "X", "Y" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Spawned), global::X2.Spawned.Parser, new[]{ "Id" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Despawn), global::X2.Despawn.Parser, new[]{ "Id" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Input), global::X2.Input.Parser, new[]{ "Id", "Seq", "Content" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Input), global::X2.Input.Parser, new[]{ "Id", "Tick", "Contents" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.FromClient), global::X2.FromClient.Parser, new[]{ "Client", "Payload" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.ClientLeft), global::X2.ClientLeft.Parser, new[]{ "Client" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.ToClient), global::X2.ToClient.Parser, new[]{ "Client", "Payload" }, null, null, null, null),
@@ -682,7 +682,7 @@ namespace X2 {
   }
 
   /// <summary>
-  /// node→hub. Unreliable. 시각은 µs이고 보낸 쪽 프로세스가 시작한 때부터 센다.
+  /// node→hub, 클라이언트→gw→hub(FromClient). Unreliable. 시각은 µs이고 보낸 쪽 프로세스가 시작한 때부터 센다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TimeSync : pb::IMessage<TimeSync>
@@ -719,7 +719,7 @@ namespace X2 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public TimeSync(TimeSync other) : this() {
-      nodeTime_ = other.nodeTime_;
+      senderTime_ = other.senderTime_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -729,15 +729,15 @@ namespace X2 {
       return new TimeSync(this);
     }
 
-    /// <summary>Field number for the "node_time" field.</summary>
-    public const int NodeTimeFieldNumber = 1;
-    private ulong nodeTime_;
+    /// <summary>Field number for the "sender_time" field.</summary>
+    public const int SenderTimeFieldNumber = 1;
+    private ulong senderTime_;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public ulong NodeTime {
-      get { return nodeTime_; }
+    public ulong SenderTime {
+      get { return senderTime_; }
       set {
-        nodeTime_ = value;
+        senderTime_ = value;
       }
     }
 
@@ -756,7 +756,7 @@ namespace X2 {
       if (ReferenceEquals(other, this)) {
         return true;
       }
-      if (NodeTime != other.NodeTime) return false;
+      if (SenderTime != other.SenderTime) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -764,7 +764,7 @@ namespace X2 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
-      if (NodeTime != 0UL) hash ^= NodeTime.GetHashCode();
+      if (SenderTime != 0UL) hash ^= SenderTime.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -783,9 +783,9 @@ namespace X2 {
     #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       output.WriteRawMessage(this);
     #else
-      if (NodeTime != 0UL) {
+      if (SenderTime != 0UL) {
         output.WriteRawTag(8);
-        output.WriteUInt64(NodeTime);
+        output.WriteUInt64(SenderTime);
       }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
@@ -797,9 +797,9 @@ namespace X2 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (NodeTime != 0UL) {
+      if (SenderTime != 0UL) {
         output.WriteRawTag(8);
-        output.WriteUInt64(NodeTime);
+        output.WriteUInt64(SenderTime);
       }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
@@ -811,8 +811,8 @@ namespace X2 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
-      if (NodeTime != 0UL) {
-        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(NodeTime);
+      if (SenderTime != 0UL) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(SenderTime);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -826,8 +826,8 @@ namespace X2 {
       if (other == null) {
         return;
       }
-      if (other.NodeTime != 0UL) {
-        NodeTime = other.NodeTime;
+      if (other.SenderTime != 0UL) {
+        SenderTime = other.SenderTime;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -849,7 +849,7 @@ namespace X2 {
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
             break;
           case 8: {
-            NodeTime = input.ReadUInt64();
+            SenderTime = input.ReadUInt64();
             break;
           }
         }
@@ -872,7 +872,7 @@ namespace X2 {
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
             break;
           case 8: {
-            NodeTime = input.ReadUInt64();
+            SenderTime = input.ReadUInt64();
             break;
           }
         }
@@ -883,7 +883,7 @@ namespace X2 {
   }
 
   /// <summary>
-  /// hub→node. Unreliable. node_time은 받은 값을 그대로 돌려준다.
+  /// hub→node, hub→gw→클라이언트(ToClient). Unreliable. sender_time은 받은 값을 그대로 돌려준다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TimeSyncReply : pb::IMessage<TimeSyncReply>
@@ -920,7 +920,7 @@ namespace X2 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public TimeSyncReply(TimeSyncReply other) : this() {
-      nodeTime_ = other.nodeTime_;
+      senderTime_ = other.senderTime_;
       hubTime_ = other.hubTime_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
@@ -931,15 +931,15 @@ namespace X2 {
       return new TimeSyncReply(this);
     }
 
-    /// <summary>Field number for the "node_time" field.</summary>
-    public const int NodeTimeFieldNumber = 1;
-    private ulong nodeTime_;
+    /// <summary>Field number for the "sender_time" field.</summary>
+    public const int SenderTimeFieldNumber = 1;
+    private ulong senderTime_;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public ulong NodeTime {
-      get { return nodeTime_; }
+    public ulong SenderTime {
+      get { return senderTime_; }
       set {
-        nodeTime_ = value;
+        senderTime_ = value;
       }
     }
 
@@ -970,7 +970,7 @@ namespace X2 {
       if (ReferenceEquals(other, this)) {
         return true;
       }
-      if (NodeTime != other.NodeTime) return false;
+      if (SenderTime != other.SenderTime) return false;
       if (HubTime != other.HubTime) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
@@ -979,7 +979,7 @@ namespace X2 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
-      if (NodeTime != 0UL) hash ^= NodeTime.GetHashCode();
+      if (SenderTime != 0UL) hash ^= SenderTime.GetHashCode();
       if (HubTime != 0UL) hash ^= HubTime.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
@@ -999,9 +999,9 @@ namespace X2 {
     #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       output.WriteRawMessage(this);
     #else
-      if (NodeTime != 0UL) {
+      if (SenderTime != 0UL) {
         output.WriteRawTag(8);
-        output.WriteUInt64(NodeTime);
+        output.WriteUInt64(SenderTime);
       }
       if (HubTime != 0UL) {
         output.WriteRawTag(16);
@@ -1017,9 +1017,9 @@ namespace X2 {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (NodeTime != 0UL) {
+      if (SenderTime != 0UL) {
         output.WriteRawTag(8);
-        output.WriteUInt64(NodeTime);
+        output.WriteUInt64(SenderTime);
       }
       if (HubTime != 0UL) {
         output.WriteRawTag(16);
@@ -1035,8 +1035,8 @@ namespace X2 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
-      if (NodeTime != 0UL) {
-        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(NodeTime);
+      if (SenderTime != 0UL) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(SenderTime);
       }
       if (HubTime != 0UL) {
         size += 1 + pb::CodedOutputStream.ComputeUInt64Size(HubTime);
@@ -1053,8 +1053,8 @@ namespace X2 {
       if (other == null) {
         return;
       }
-      if (other.NodeTime != 0UL) {
-        NodeTime = other.NodeTime;
+      if (other.SenderTime != 0UL) {
+        SenderTime = other.SenderTime;
       }
       if (other.HubTime != 0UL) {
         HubTime = other.HubTime;
@@ -1079,7 +1079,7 @@ namespace X2 {
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
             break;
           case 8: {
-            NodeTime = input.ReadUInt64();
+            SenderTime = input.ReadUInt64();
             break;
           }
           case 16: {
@@ -1106,7 +1106,7 @@ namespace X2 {
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
             break;
           case 8: {
-            NodeTime = input.ReadUInt64();
+            SenderTime = input.ReadUInt64();
             break;
           }
           case 16: {
@@ -3018,8 +3018,9 @@ namespace X2 {
   }
 
   /// <summary>
-  /// 클라이언트→hub→권한 node. Unreliable. 클라이언트가 Spawned로 받은 id의 entity에 대해 sim tick 간격으로 보낸다(0014).
-  /// seq는 1부터 보낼 때마다 늘리고, node는 앞서 받은 것보다 큰 것만 쓴다. content는 게임이 정하고 월드 계층은 풀지 않는다.
+  /// 클라이언트→hub→권한 node. Unreliable. 클라이언트가 Spawned로 받은 id의 entity에 대해 로직 tick마다 보낸다(0018).
+  /// tick은 가장 최근 내용의 tick 번호다. contents는 최근 tick들의 내용을 오래된 것부터 tick의 것까지 싣는다.
+  /// 내용은 게임이 정하고 월드 계층은 풀지 않는다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class Input : pb::IMessage<Input>
@@ -3057,8 +3058,8 @@ namespace X2 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public Input(Input other) : this() {
       id_ = other.id_;
-      seq_ = other.seq_;
-      content_ = other.content_;
+      tick_ = other.tick_;
+      contents_ = other.contents_.Clone();
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -3080,28 +3081,27 @@ namespace X2 {
       }
     }
 
-    /// <summary>Field number for the "seq" field.</summary>
-    public const int SeqFieldNumber = 2;
-    private uint seq_;
+    /// <summary>Field number for the "tick" field.</summary>
+    public const int TickFieldNumber = 2;
+    private ulong tick_;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public uint Seq {
-      get { return seq_; }
+    public ulong Tick {
+      get { return tick_; }
       set {
-        seq_ = value;
+        tick_ = value;
       }
     }
 
-    /// <summary>Field number for the "content" field.</summary>
-    public const int ContentFieldNumber = 3;
-    private pb::ByteString content_ = pb::ByteString.Empty;
+    /// <summary>Field number for the "contents" field.</summary>
+    public const int ContentsFieldNumber = 3;
+    private static readonly pb::FieldCodec<pb::ByteString> _repeated_contents_codec
+        = pb::FieldCodec.ForBytes(26);
+    private readonly pbc::RepeatedField<pb::ByteString> contents_ = new pbc::RepeatedField<pb::ByteString>();
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public pb::ByteString Content {
-      get { return content_; }
-      set {
-        content_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
+    public pbc::RepeatedField<pb::ByteString> Contents {
+      get { return contents_; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -3120,8 +3120,8 @@ namespace X2 {
         return true;
       }
       if (Id != other.Id) return false;
-      if (Seq != other.Seq) return false;
-      if (Content != other.Content) return false;
+      if (Tick != other.Tick) return false;
+      if(!contents_.Equals(other.contents_)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -3130,8 +3130,8 @@ namespace X2 {
     public override int GetHashCode() {
       int hash = 1;
       if (Id != 0) hash ^= Id.GetHashCode();
-      if (Seq != 0) hash ^= Seq.GetHashCode();
-      if (Content.Length != 0) hash ^= Content.GetHashCode();
+      if (Tick != 0UL) hash ^= Tick.GetHashCode();
+      hash ^= contents_.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -3154,14 +3154,11 @@ namespace X2 {
         output.WriteRawTag(8);
         output.WriteUInt32(Id);
       }
-      if (Seq != 0) {
+      if (Tick != 0UL) {
         output.WriteRawTag(16);
-        output.WriteUInt32(Seq);
+        output.WriteUInt64(Tick);
       }
-      if (Content.Length != 0) {
-        output.WriteRawTag(26);
-        output.WriteBytes(Content);
-      }
+      contents_.WriteTo(output, _repeated_contents_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -3176,14 +3173,11 @@ namespace X2 {
         output.WriteRawTag(8);
         output.WriteUInt32(Id);
       }
-      if (Seq != 0) {
+      if (Tick != 0UL) {
         output.WriteRawTag(16);
-        output.WriteUInt32(Seq);
+        output.WriteUInt64(Tick);
       }
-      if (Content.Length != 0) {
-        output.WriteRawTag(26);
-        output.WriteBytes(Content);
-      }
+      contents_.WriteTo(ref output, _repeated_contents_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -3197,12 +3191,10 @@ namespace X2 {
       if (Id != 0) {
         size += 1 + pb::CodedOutputStream.ComputeUInt32Size(Id);
       }
-      if (Seq != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(Seq);
+      if (Tick != 0UL) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(Tick);
       }
-      if (Content.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeBytesSize(Content);
-      }
+      size += contents_.CalculateSize(_repeated_contents_codec);
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -3218,12 +3210,10 @@ namespace X2 {
       if (other.Id != 0) {
         Id = other.Id;
       }
-      if (other.Seq != 0) {
-        Seq = other.Seq;
+      if (other.Tick != 0UL) {
+        Tick = other.Tick;
       }
-      if (other.Content.Length != 0) {
-        Content = other.Content;
-      }
+      contents_.Add(other.contents_);
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -3248,11 +3238,11 @@ namespace X2 {
             break;
           }
           case 16: {
-            Seq = input.ReadUInt32();
+            Tick = input.ReadUInt64();
             break;
           }
           case 26: {
-            Content = input.ReadBytes();
+            contents_.AddEntriesFrom(input, _repeated_contents_codec);
             break;
           }
         }
@@ -3279,11 +3269,11 @@ namespace X2 {
             break;
           }
           case 16: {
-            Seq = input.ReadUInt32();
+            Tick = input.ReadUInt64();
             break;
           }
           case 26: {
-            Content = input.ReadBytes();
+            contents_.AddEntriesFrom(ref input, _repeated_contents_codec);
             break;
           }
         }

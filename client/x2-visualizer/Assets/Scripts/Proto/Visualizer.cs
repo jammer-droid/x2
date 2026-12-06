@@ -302,7 +302,7 @@ namespace X2.Visualizer {
   }
 
   /// <summary>
-  /// 플레이어 입력의 내용. Input.content에 싣는다. 클라이언트가 지금 누르고 있는 방향이다.
+  /// 플레이어 입력의 내용 하나. Input.contents에 싣는다. 클라이언트가 그 tick에 누르고 있던 방향이다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class PlayerInput : pb::IMessage<PlayerInput>

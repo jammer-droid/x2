@@ -1,33 +1,27 @@
-//! 월드 계층의 node 쪽: hub 시계 동기화, sim tick 루프. 게임은 `Game`으로 꽂는다(docs/adr/0009).
+//! 월드 계층의 node 쪽: sim tick 루프. hub 시계는 `clock`이 맞춘다. 게임은 `Game`으로 꽂는다(docs/adr/0009).
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
 use metrics::histogram;
 use prost::Message;
 use tokio::sync::mpsc;
-use tokio::time::{Instant, MissedTickBehavior, sleep, sleep_until};
+use tokio::time::{Instant, sleep_until};
 use tracing::{info, warn};
 
 use crate::SIM_TICK;
+use crate::clock::{Clock, micros};
 use crate::metrics::{SIM_TICK_DURATION, SIM_TICK_START_DELAY};
 use crate::net::{Channel, DisconnectReason, Event, PeerSender};
 use crate::proto::packet::Body;
-use crate::proto::{Join, Packet, TimeSync, Update};
+use crate::proto::{Join, Packet, Update};
 
 /// 월드의 한 변. 좌표는 x, y 모두 0 이상 WORLD_MAX 이하다.
 pub const WORLD_MAX: f32 = 1000.0;
-// 동기화 묶음: TimeSync를 SYNC_GAP 간격으로 하나씩 flush한다. 한 번에 flush하면 한 패킷에 묶여 샘플이 독립이 아니다.
-const SYNC_SAMPLES: u32 = 8;
-const SYNC_GAP: Duration = Duration::from_millis(10);
-// 첫 동기화가 마지막 TimeSync 뒤 답을 모으는 시간. 손실 프록시의 최대 RTT(160ms)보다 길다.
-const SYNC_WAIT: Duration = Duration::from_millis(200);
-// 재동기화는 직전 묶음을 다음 묶음을 보낼 때 마감한다.
-const RESYNC_EVERY: Duration = Duration::from_secs(5);
-// 새 offset이 쓰는 offset과 이만큼 넘게 다를 때만 바꾼다. 측정 잡음(localhost 1ms 미만)은 따르지 않는다.
-const RESYNC_THRESHOLD_US: i64 = 2_000;
+// 지금 tick보다 이만큼 넘게 앞선 tick의 입력 내용은 버린다. 잘못된 시계가 node에 내용을 쌓지 않는다(docs/adr/0018).
+const MAX_INPUT_LEAD: u64 = 10;
 // Update를 쓰는 버퍼 덩어리. net의 송수신 버퍼 덩어리와 같은 크기다.
 const UPDATE_BUF: usize = 64 * 1024;
 
@@ -42,7 +36,7 @@ pub trait Game {
     type State: Message + Default;
     /// (x, y)에 만들 entity 하나의 게임 상태를 돌려준다. id와 위치는 월드 계층이 정한다.
     fn spawn(&mut self, x: f32, y: f32) -> Self::State;
-    /// 클라이언트가 보낸 입력의 내용을 그 entity의 게임 상태에 적는다(docs/adr/0014).
+    /// 클라이언트가 보낸 그 tick의 입력 내용을 entity의 게임 상태에 적는다. 권한 node가 step 앞에 부른다(docs/adr/0018).
     fn input(&mut self, state: &mut Self::State, content: Bytes);
     /// entity 하나를 dt초만큼 움직인다.
     fn step(&mut self, x: &mut f32, y: &mut f32, state: &mut Self::State, dt: f32);
@@ -53,7 +47,8 @@ struct Entity<S> {
     x: f32,
     y: f32,
     state: S,
-    seq: u32, // 게임에 넘긴 마지막 입력의 번호. 다른 node가 움직이는 동안에는 Update로 다시 만들어져 0이다.
+    tick: u64,                    // 이 상태를 만든 sim tick의 번호. spawn한 entity는 0이다.
+    inputs: BTreeMap<u64, Bytes>, // 아직 오지 않은 tick의 입력 내용. tick 번호 → 내용
 }
 
 /// 맡은 구역에서 node가 있는 단계. ZoneOwner가 바꾸고, tick마다 step할지와 끝낼지를 정한다(docs/adr/0010).
@@ -77,51 +72,17 @@ impl Phase {
     }
 }
 
-/// node 시계: start부터 흐른 µs
-fn micros(start: Instant) -> u64 {
-    start.elapsed().as_micros() as u64
-}
-
 /// tick n이 시작하는 node 시각. hub 시각 n × SIM_TICK에서 offset을 뺀다.
 fn tick_start(start: Instant, n: u64, offset: i64) -> Instant {
     start + Duration::from_micros((n as i64 * SIM_TICK.as_micros() as i64 - offset) as u64)
 }
 
-/// TimeSync 답 하나. offset = hub 시계 − node 시계(µs)
-#[derive(Clone, Copy)]
-struct Sample {
-    rtt: u64,
-    offset: i64,
-}
-
-/// TimeSync 패킷 묶음을 보낸다. 답은 run이 events에서 받는다.
-fn send_sync(hub: PeerSender, start: Instant) {
-    tokio::spawn(async move {
-        for _ in 0..SYNC_SAMPLES {
-            let packet = Packet {
-                body: Some(Body::TimeSync(TimeSync {
-                    node_time: micros(start),
-                })),
-            };
-            if hub
-                .send_now(Channel::Unreliable, Bytes::from(packet.encode_to_vec()))
-                .is_err()
-            {
-                return;
-            }
-            sleep(SYNC_GAP).await;
-        }
-    });
-}
-
-/// TimeSyncReploy는 받는 즉시 동기화 샘플을 만들고, 가장 작은 RTT를 best로 갱신한다.
-/// Probe는 받는 즉시 그대로 돌려보낸다. tick 시작까지 미루면 그 대기가 hub가 재는 RTT에 섞인다.
+/// TimeSyncReply는 받는 즉시 clock에 넘긴다. Probe는 받는 즉시 그대로 돌려보낸다. tick 시작까지 미루면 그 대기가 hub가 재는 RTT에 섞인다.
 /// 다른 메시지는 pending에 추가한다. hub 연결이 끝났으면 그 이유를 돌려준다. event가 None이면 connect가 끝나 events가 닫힌 것이다.
 fn on_event(
     event: Option<Event>,
     hub: &PeerSender,
-    start: Instant,
-    best: &mut Option<Sample>,
+    clock: &mut Clock,
     pending: &mut Vec<Body>,
 ) -> Option<DisconnectReason> {
     let payload = match event {
@@ -134,24 +95,14 @@ fn on_event(
     let Ok(Packet { body: Some(body) }) = Packet::decode(payload.clone()) else {
         return None;
     };
-    let reply = match body {
-        Body::TimeSyncReply(reply) => reply,
+    match body {
+        Body::TimeSyncReply(reply) => clock.reply(reply),
         Body::Probe(_) => {
             if let Err(e) = hub.send_now(Channel::Unordered, payload) {
                 warn!(error = %e, "send probe failed");
             }
-            return None;
         }
-        body => {
-            pending.push(body);
-            return None;
-        }
-    };
-    let recv = micros(start);
-    let rtt = recv - reply.node_time;
-    let offset = (reply.hub_time + rtt / 2) as i64 - recv as i64;
-    if best.is_none_or(|b| rtt < b.rtt) {
-        *best = Some(Sample { rtt, offset });
+        body => pending.push(body),
     }
     None
 }
@@ -163,7 +114,8 @@ fn decode<S: Message + Default>(u: Update) -> Option<Entity<S>> {
             x: u.x,
             y: u.y,
             state,
-            seq: 0,
+            tick: u.tick,
+            inputs: BTreeMap::new(),
         }),
         Err(e) => {
             warn!(id = u.id, error = %e, "bad game state");
@@ -193,24 +145,18 @@ pub async fn run<G: Game>(
     mut game: G,
 ) -> End {
     // 첫 동기화: 답이 하나라도 올 때까지 묶음을 보낸다. 그 전에는 시뮬레이션을 시작하지 않는다.
-    let mut best = None;
+    let mut clock = Clock::new(&hub, start);
     let mut pending = Vec::new(); // tick 시작에 반영할 hub 메시지
     let mut offset = loop {
-        send_sync(hub.clone(), start);
-        let deadline = Instant::now() + SYNC_GAP * (SYNC_SAMPLES - 1) + SYNC_WAIT;
-        loop {
-            tokio::select! {
-                event = events.recv() => if let Some(reason) = on_event(event, &hub, start, &mut best, &mut pending) {
-                    return End::Disconnected(reason);
-                },
-                _ = sleep_until(deadline) => break,
-            }
-        }
-        if let Some(sample) = best.take() {
-            break sample.offset;
+        tokio::select! {
+            event = events.recv() => if let Some(reason) = on_event(event, &hub, &mut clock, &mut pending) {
+                return End::Disconnected(reason);
+            },
+            _ = sleep_until(clock.due()) => if let Some(sample) = clock.close(&hub) {
+                break sample.offset;
+            },
         }
     };
-    // 다음 hub tick부터 돈다.
     let mut n = ((micros(start) as i64 + offset) / SIM_TICK.as_micros() as i64 + 1) as u64;
     info!(offset_us = offset, tick = n, "synced");
     // hub는 join한 node의 tick이 이미 돌고 있다고 보고 소유를 넘길 tick을 정한다. 그래서 동기화를 마친 뒤 보낸다.
@@ -226,9 +172,6 @@ pub async fn run<G: Game>(
     let mut despawned = Vec::new(); // Welcome 전에 받은 Despawn id. 스냅샷에서 되살리지 않는다.
     let mut entities: HashMap<u32, Entity<G::State>> = HashMap::new(); // 아는 entity의 최신 상태
     let dt = SIM_TICK.as_secs_f32();
-    let mut resync = tokio::time::interval_at(Instant::now() + RESYNC_EVERY, RESYNC_EVERY);
-    // 매번 tick이 깨어나는 순간을 기점으로 다시 interval만큼 대기
-    resync.set_missed_tick_behavior(MissedTickBehavior::Delay);
     // 보낼 Update를 앞에서부터 잘라 쓴다. 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
     let mut buf = BytesMut::with_capacity(UPDATE_BUF);
     loop {
@@ -255,7 +198,7 @@ pub async fn run<G: Game>(
                         }
                         Body::Spawn(s) => {
                             info!(id = s.id, x = s.x, y = s.y, tick = n, "spawn");
-                            entities.insert(s.id, Entity { x: s.x, y: s.y, state: game.spawn(s.x, s.y), seq: 0 });
+                            entities.insert(s.id, Entity { x: s.x, y: s.y, state: game.spawn(s.x, s.y), tick: 0, inputs: BTreeMap::new() });
                         }
                         Body::Despawn(d) => {
                             info!(id = d.id, tick = n, "despawn");
@@ -264,19 +207,25 @@ pub async fn run<G: Game>(
                                 despawned.push(d.id);
                             }
                         }
+                        // 다른 node가 움직인 상태다. 넘겨받을 tick의 입력 내용을 먼저 받아 두었으면 그대로 둔다(docs/adr/0018).
                         Body::Update(u) => {
                             let id = u.id;
-                            if let Some(e) = decode(u) {
+                            if let Some(mut e) = decode(u) {
+                                if let Some(old) = entities.remove(&id) {
+                                    e.inputs = old.inputs;
+                                }
                                 entities.insert(id, e);
                             }
                         }
-                        // 앞서 받은 것보다 번호가 큰 입력만 게임에 넘긴다. 늦게 온 옛 입력이 새 입력을 덮지 않는다(docs/adr/0014).
+                        // 내용은 오래된 것부터 i.tick의 것까지 한 tick에 하나다. 지난 tick과 너무 먼 tick의 것은 버리고,
+                        // 같은 tick의 것이 다시 오면 앞서 받은 것을 둔다(docs/adr/0018).
                         Body::Input(i) => {
-                            if let Some(e) = entities.get_mut(&i.id)
-                                && i.seq > e.seq
-                            {
-                                e.seq = i.seq;
-                                game.input(&mut e.state, i.content);
+                            if let Some(e) = entities.get_mut(&i.id) {
+                                for (t, content) in (0..=i.tick).rev().zip(i.contents.into_iter().rev()) {
+                                    if (n..=n + MAX_INPUT_LEAD).contains(&t) {
+                                        e.inputs.entry(t).or_insert(content);
+                                    }
+                                }
                             }
                         }
                         // hub는 Welcome을 모두 받은 node에만 소유를 넘기므로, 내 node id는 이미 안다.
@@ -301,12 +250,28 @@ pub async fn run<G: Game>(
                 {
                     let inside = |x: f32, y: f32| within(xs, x) && within(ys, y);
                     for (id, e) in &mut entities {
-                        if !inside(e.x, e.y) {
+                        // n번 내용을 꺼내고, 그보다 앞선 것은 지난 tick의 것이라 버린다.
+                        let content = e.inputs.remove(&n);
+                        e.inputs.retain(|&t, _| t > n);
+                        // 이 tick의 상태를 이미 받았으면 움직이지 않는다. 구역을 넘는 tick에 옛 권한 node의 Update가
+                        // 내 tick보다 먼저 닿으면, 그 tick에 두 번 걷는다.
+                        if !inside(e.x, e.y) || e.tick >= n {
                             continue;
                         }
+                        // n번 내용이 있으면 게임 상태에 적고 걷는다. 없으면 게임 상태의 직전 방향으로 걷는다.
+                        if let Some(content) = content {
+                            game.input(&mut e.state, content);
+                        }
                         game.step(&mut e.x, &mut e.y, &mut e.state, dt);
+                        e.tick = n;
                         // 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 보낸다.
-                        let channel = if inside(e.x, e.y) { Channel::Unreliable } else { Channel::Ordered };
+                        // 넘었으면 쥐고 있던 내용을 버린다. 새 권한 node는 다음 입력에 겹쳐 실린 내용으로 메운다.
+                        let channel = if inside(e.x, e.y) {
+                            Channel::Unreliable
+                        } else {
+                            e.inputs.clear();
+                            Channel::Ordered
+                        };
                         let head = Update { id: *id, tick: n, x: e.x, y: e.y, state: Bytes::new() };
                         head.encode_head(e.state.encoded_len(), &mut buf);
                         e.state.encode(&mut buf).expect("BytesMut grows to fit");
@@ -319,16 +284,13 @@ pub async fn run<G: Game>(
                 histogram!(SIM_TICK_START_DELAY).record(woke.duration_since(due));
                 n += 1;
             }
-            _ = resync.tick() => {
-                if let Some(sample) = best.take()
-                    && (sample.offset - offset).abs() > RESYNC_THRESHOLD_US
-                {
-                    info!(from_us = offset, to_us = sample.offset, tick = n, "offset moved");
-                    offset = sample.offset;
-                }
-                send_sync(hub.clone(), start);
-            }
-            event = events.recv() => if let Some(reason) = on_event(event, &hub, start, &mut best, &mut pending) {
+            _ = sleep_until(clock.due()) => if let Some(sample) = clock.close(&hub)
+                && sample.offset != offset
+            {
+                info!(from_us = offset, to_us = sample.offset, tick = n, "offset moved");
+                offset = sample.offset;
+            },
+            event = events.recv() => if let Some(reason) = on_event(event, &hub, &mut clock, &mut pending) {
                 return End::Disconnected(reason);
             },
         }

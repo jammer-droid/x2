@@ -11,7 +11,8 @@ using X2.Visualizer;
 using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.PlayerInput과 이름이 겹친다.
 
 /// gw에 붙어 맵을 받고, 맵을 그린 뒤에 내 플레이어를 spawn한다. 맵이 올 때까지는 로딩 화면이다.
-/// WASD로 누르고 있는 방향을 입력으로 보내고, 받은 EntityState로 entity를 그린다.
+/// hub 시계에 맞춘 로직 tick마다 WASD로 누르고 있는 방향을 입력으로 보내고, 내 플레이어는 서버 답을 기다리지 않고 예측해 그린다.
+/// 다른 entity는 받은 EntityState로 그린다.
 /// 서버 좌표 (x, y)를 Unity (x, y)에 그대로 놓는다. 서버 좌표 1이 타일 한 칸이다.
 /// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다.
 public class X2Client : MonoBehaviour
@@ -27,6 +28,7 @@ public class X2Client : MonoBehaviour
     [DllImport("x2")] static extern int x2_poll(IntPtr c, byte[] buf, UIntPtr cap);
     [DllImport("x2")] static extern int x2_send(IntPtr c, uint channel, byte[] buf, UIntPtr len);
     [DllImport("x2")] static extern void x2_close(IntPtr c);
+    [DllImport("x2")] static extern int x2_clock(IntPtr c, out ulong tick, out float progress, out float rtt);
 
     // src/ffi.rs의 반환 상태. 이름과 값을 그대로 옮긴다.
     const int X2_OK = 0;
@@ -36,12 +38,22 @@ public class X2Client : MonoBehaviour
     const int X2_NOT_CONNECTED = -3;
     const int X2_TOO_LARGE = -4;
     const int X2_BAD_CHANNEL = -5;
+    const int X2_NOT_SYNCED = -6;
 
     // net의 Channel 선언 순서
     const uint Ordered = 0;
     const uint Unreliable = 2;
     // 서버의 SIM_TICK(초)
     const float SimTick = 0.05f;
+    // 서버의 걸음 규칙(game/src/visualizer.rs의 SPEED, x2의 WORLD_MAX)을 옮긴 값이다. 서버를 바꾸면 함께 바꾼다.
+    const float Speed = 5; // 1초에 가는 칸 수
+    const float WorldMax = 1000; // 월드 끝. 좌표는 0 이상 이 값 이하다.
+    // 입력에 겹쳐 싣는 최근 tick 수. 사라진 입력의 내용을 다음 입력이 메운다(docs/adr/0018).
+    const int Overlap = 3;
+    // 걷는 중에는 예측이 서버 위치와 이만큼(칸) 이상 어긋날 때만 고친다.
+    const float Tolerance = 0.5f;
+    // 예측 기록의 칸 수. 서버 답이 돌아오는 동안 도는 로직 tick 수보다 넉넉하다.
+    const int History = 64;
     // 걷는 프레임이 1초에 넘어가는 장 수
     const float WalkRate = 8;
     // 움직이는 타일의 프레임이 1초에 넘어가는 장 수
@@ -108,6 +120,14 @@ public class X2Client : MonoBehaviour
         public Sprite[] walk; // 캐릭터의 걷는 그림. 열 × 4 + 프레임 순서다.
         public int facing; // 보는 쪽의 열
         public bool walking;
+
+        /// 걷는지와 보는 쪽을 direction으로 정한다. 서 있으면 보던 쪽을 그대로 본다.
+        public void Face(Direction direction)
+        {
+            walking = direction != Direction.None;
+            if (walking)
+                facing = columns[(int)direction];
+        }
     }
 
     /// 프레임이 도는 타일. 칸마다 다른 때에 시작해 함께 움직이지 않는다.
@@ -140,8 +160,12 @@ public class X2Client : MonoBehaviour
     MapView view; // 서버가 준 맵. 받기 전에는 null이다.
     bool spawnSent;
     uint? mine; // Spawned로 받은 내 entity id
-    uint seq; // 마지막으로 보낸 입력의 번호
-    float nextInput; // 다음 입력을 보낼 시각
+    ulong? logicTick; // 마지막으로 돈 로직 tick의 번호(T). 로직 tick을 시작하기 전에는 null이다.
+    ulong ranAt; // T를 돈 hub tick
+    ulong confirmed; // 조정에 쓴 가장 늦은 서버 tick. 그 이하의 EntityState는 쓰지 않는다.
+    float progress; // 지금 hub tick 안에서 지난 비율
+    // 로직 tick마다 그 tick의 방향과 예측 위치. tick % History번째 칸에 둔다.
+    readonly (ulong tick, Direction direction, Vector2 at)[] history = new (ulong, Direction, Vector2)[History];
     Camera cam;
     Image loading; // 로딩 화면. 맵을 받으면 끈다.
     Image mapScreen; // 전체 맵 화면. 화면을 어둡게 덮는 바탕이고 M으로 켜고 끈다.
@@ -314,7 +338,8 @@ public class X2Client : MonoBehaviour
             var spawn = new Packet { Spawn = new Spawn { X = view.Start.x, Y = view.Start.y } }.ToByteArray();
             spawnSent = x2_send(client, Ordered, spawn, (UIntPtr)spawn.Length) == X2_OK;
         }
-        SendInput();
+        ReadKeys();
+        RunLogicTicks();
         if (Keyboard.current.mKey.wasPressedThisFrame)
         {
             if (fullMap.texture == null)
@@ -344,17 +369,17 @@ public class X2Client : MonoBehaviour
         e.to = to;
         e.at = Time.time;
         e.zone = state.Zone;
-        // 게임 상태의 방향으로 걷는지와 보는 쪽을 정한다. 서 있으면 보던 쪽을 그대로 본다.
+        // 게임 상태의 방향으로 걷는지와 보는 쪽을 정한다. 예측하는 내 플레이어는 로컬 입력의 방향을 따른다(Draw).
         var direction = Player.Parser.ParseFrom(u.State).Direction;
-        e.walking = direction != Direction.None;
-        if (e.walking)
-            e.facing = columns[(int)direction];
+        if (u.Id != mine || logicTick == null)
+            e.Face(direction);
+        if (u.Id == mine)
+            Reconcile(u.Tick, to, direction);
     }
 
-    /// 누르고 있는 방향을 sim tick 간격으로 보낸다. 서 있어도 보내고, Spawned로 id를 받은 뒤부터 보낸다(docs/adr/0014).
-    void SendInput()
+    /// 눌린 방향 키를 누른 순서대로 적는다. 둘 이상 누르고 있으면 마지막에 누른 키를 따르고, 그 키를 떼면 아직 눌린 키로 돌아간다.
+    void ReadKeys()
     {
-        // 방향 키를 둘 이상 누르고 있으면 마지막에 누른 키를 따른다. 그 키를 떼면 아직 눌린 키로 돌아간다.
         var keyboard = Keyboard.current;
         foreach (var (key, direction) in keys)
         {
@@ -363,22 +388,102 @@ public class X2Client : MonoBehaviour
             else if (!held.Contains(direction))
                 held.Add(direction);
         }
-        if (mine is not uint id || Time.time < nextInput)
+    }
+
+    /// hub tick 경계에 맞춰 로직 tick을 돈다. 로직 tick의 번호는 hub tick보다 앞서고 되돌아가지 않는다.
+    /// 밀렸으면 연달아 돌고, 뒤로 가야 하면 hub tick이 따라올 때까지 쉰다.
+    /// 내 플레이어의 Spawned와 첫 EntityState를 받고 시계를 맞춘 뒤에 시작하고, 예측은 그 위치에서 시작한다.
+    void RunLogicTicks()
+    {
+        if (mine is not uint id || x2_clock(client, out var now, out progress, out var rtt) != X2_OK)
             return;
-        nextInput = Mathf.Max(nextInput + SimTick, Time.time);
-        var content = new PlayerInput { Direction = held.Count > 0 ? held[^1] : Direction.None };
-        var input = new Packet { Input = new X2.Input { Id = id, Seq = ++seq, Content = content.ToByteString() } }.ToByteArray();
-        x2_send(client, Unreliable, input, (UIntPtr)input.Length);
+        // 입력이 그 tick 전에 권한 node에 닿도록 편도(RTT/2)에 sim tick 하나를 여유로 더한 만큼 앞선다.
+        var target = now + (ulong)Mathf.CeilToInt((rtt / 2 + SimTick) / SimTick);
+        if (logicTick == null)
+        {
+            if (!entities.TryGetValue(id, out var e))
+                return;
+            logicTick = target - 1;
+            history[(target - 1) % History] = (target - 1, Direction.None, e.to);
+        }
+        while (logicTick < target)
+        {
+            logicTick++;
+            LogicTick(id, logicTick.Value);
+            ranAt = now;
+        }
+        // 이 hub tick에 돈 로직 tick이 없으면(앞서는 tick 수가 줄어 쉬는 동안) 기록[T]에 서 있는다.
+        // 지난 비율로 이어 그리면 기록[T−1]로 되돌아간다.
+        if (ranAt != now)
+            progress = 1;
+    }
+
+    /// 로직 tick t: 눌린 키로 방향을 정해 입력을 보내고, 한 걸음 예측해 기록에 남긴다.
+    /// 입력에는 최근 Overlap tick의 방향을 오래된 것부터 싣는다. 시작 전 tick은 기록에 없어 싣지 않는다.
+    void LogicTick(uint id, ulong t)
+    {
+        var direction = held.Count > 0 ? held[^1] : Direction.None;
+        history[t % History] = (t, direction, Step(history[(t - 1) % History].at, direction));
+        var input = new X2.Input { Id = id, Tick = t };
+        for (var k = t >= Overlap ? t - Overlap + 1 : 0; k <= t; k++)
+            if (history[k % History].tick == k)
+                input.Contents.Add(new PlayerInput { Direction = history[k % History].direction }.ToByteString());
+        var packet = new Packet { Input = input }.ToByteArray();
+        x2_send(client, Unreliable, packet, (UIntPtr)packet.Length);
+    }
+
+    /// 서버의 걸음(game/src/visualizer.rs의 step)을 옮긴 것: 한 sim tick에 네 방향 가운데 하나로 Speed × SimTick칸 가고, 월드 끝에서 멈춘다.
+    /// 장애물이 생기면 서버와 같은 맵으로 같은 검사를 여기서 한다.
+    static Vector2 Step(Vector2 p, Direction direction)
+    {
+        var (dx, dy) = direction switch
+        {
+            Direction.Up => (0f, 1f),
+            Direction.Down => (0f, -1f),
+            Direction.Left => (-1f, 0f),
+            Direction.Right => (1f, 0f),
+            _ => (0f, 0f),
+        };
+        return new Vector2(Mathf.Clamp(p.x + dx * Speed * SimTick, 0, WorldMax), Mathf.Clamp(p.y + dy * Speed * SimTick, 0, WorldMax));
+    }
+
+    /// 내 플레이어의 서버 위치를 같은 tick n의 예측과 비교한다(조정). 걷는 중에는 Tolerance 이상 어긋날 때만,
+    /// 지금 내 입력과 서버 게임 상태의 방향이 모두 멈춤이면 조금이라도 어긋나면 고친다.
+    /// 고칠 때는 n의 위치를 서버 값으로 바꾸고 기록된 n 뒤의 방향으로 다시 걷는다. 화면은 그 frame부터 새 위치로 그린다.
+    /// 기록에 없는 tick(시작 전, 이미 조정에 쓴 tick 이하)은 쓰지 않는다.
+    void Reconcile(ulong n, Vector2 server, Direction serverDirection)
+    {
+        if (logicTick is not ulong t || n <= confirmed || n > t || history[n % History].tick != n)
+            return;
+        confirmed = n;
+        var error = Vector2.Distance(server, history[n % History].at);
+        var walking = serverDirection != Direction.None || history[t % History].direction != Direction.None;
+        if (walking ? error < Tolerance : error == 0)
+            return;
+        history[n % History].at = server;
+        for (var k = n + 1; k <= t; k++)
+            history[k % History].at = Step(history[(k - 1) % History].at, history[k % History].direction);
+        Debug.Log($"reconciled tick={n} error={error:F2}");
     }
 
     /// entity마다 from에서 to로 이어 그리고, 카메라를 내 플레이어에 맞춘다. 다음 위치가 늦게 오면 to에 멈춰 있다.
+    /// 로직 tick을 시작한 뒤의 내 플레이어는 기록[T−1]과 기록[T]의 예측 위치 사이를 지금 hub tick 안에서 지난 비율만큼 이어 그리고,
+    /// 보는 쪽과 걷는 그림을 로컬 입력의 방향으로 정한다.
     /// 걷는 동안 보는 쪽의 걷는 프레임을 돌리고, 서 있으면 첫 프레임이다.
     /// 전체 맵이 켜져 있으면 그 위의 점도 옮긴다. 내 플레이어의 점은 빨갛다.
     void Draw()
     {
         foreach (var (id, e) in entities)
         {
-            Vector2 p = Vector2.Lerp(e.from, e.to, (Time.time - e.at) / SimTick);
+            Vector2 p;
+            if (id == mine && logicTick is ulong t)
+            {
+                var (_, direction, at) = history[t % History];
+                p = Vector2.Lerp(history[(t - 1) % History].at, at, progress);
+                e.Face(direction);
+            }
+            else
+                p = Vector2.Lerp(e.from, e.to, (Time.time - e.at) / SimTick);
             e.renderer.transform.position = p;
             e.renderer.sprite = e.walk[e.facing * 4 + (e.walking ? (int)(Time.time * WalkRate) % 4 : 0)];
             if (mapScreen.gameObject.activeSelf)

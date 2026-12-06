@@ -22,17 +22,17 @@ pub struct EntityState {
     #[prost(uint32, tag = "2")]
     pub zone: u32,
 }
-/// node→hub. Unreliable. 시각은 µs이고 보낸 쪽 프로세스가 시작한 때부터 센다.
+/// node→hub, 클라이언트→gw→hub(FromClient). Unreliable. 시각은 µs이고 보낸 쪽 프로세스가 시작한 때부터 센다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TimeSync {
     #[prost(uint64, tag = "1")]
-    pub node_time: u64,
+    pub sender_time: u64,
 }
-/// hub→node. Unreliable. node_time은 받은 값을 그대로 돌려준다.
+/// hub→node, hub→gw→클라이언트(ToClient). Unreliable. sender_time은 받은 값을 그대로 돌려준다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TimeSyncReply {
     #[prost(uint64, tag = "1")]
-    pub node_time: u64,
+    pub sender_time: u64,
     #[prost(uint64, tag = "2")]
     pub hub_time: u64,
 }
@@ -103,16 +103,17 @@ pub struct Despawn {
     #[prost(uint32, tag = "1")]
     pub id: u32,
 }
-/// 클라이언트→hub→권한 node. Unreliable. 클라이언트가 Spawned로 받은 id의 entity에 대해 sim tick 간격으로 보낸다(0014).
-/// seq는 1부터 보낼 때마다 늘리고, node는 앞서 받은 것보다 큰 것만 쓴다. content는 게임이 정하고 월드 계층은 풀지 않는다.
+/// 클라이언트→hub→권한 node. Unreliable. 클라이언트가 Spawned로 받은 id의 entity에 대해 로직 tick마다 보낸다(0018).
+/// tick은 가장 최근 내용의 tick 번호다. contents는 최근 tick들의 내용을 오래된 것부터 tick의 것까지 싣는다.
+/// 내용은 게임이 정하고 월드 계층은 풀지 않는다.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Input {
     #[prost(uint32, tag = "1")]
     pub id: u32,
-    #[prost(uint32, tag = "2")]
-    pub seq: u32,
-    #[prost(bytes = "bytes", tag = "3")]
-    pub content: ::prost::bytes::Bytes,
+    #[prost(uint64, tag = "2")]
+    pub tick: u64,
+    #[prost(bytes = "bytes", repeated, tag = "3")]
+    pub contents: ::prost::alloc::vec::Vec<::prost::bytes::Bytes>,
 }
 /// gw→hub. 클라이언트가 보낸 채널 그대로. client는 gw가 매긴 클라이언트 번호다.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

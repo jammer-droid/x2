@@ -1,19 +1,26 @@
 //! Unity 플러그인용 C 인터페이스. dylib는 `cargo rustc --lib --release --crate-type cdylib`로 따로 빌드한다.
-//! 플러그인 스레드(tokio 런타임)가 `udp::connect`를 돌려 events에 쌓고, Unity 메인 스레드가 `x2_poll`로 꺼낸다.
+//! 플러그인 스레드(tokio 런타임)가 `udp::connect`를 돌리고, relay가 그 events를 넘겨 쌓으면 Unity 메인 스레드가 `x2_poll`로 꺼낸다.
+//! relay는 연결되면 hub 시계 맞추기를 돌린다. 답을 받는 즉시 시각을 찍어 추정이 frame 간격에 묶이지 않는다(docs/adr/0019).
 
 use std::ffi::{CStr, c_char};
 use std::net::SocketAddr;
 use std::time::Duration;
 
 use bytes::Bytes;
+use prost::Message;
 use tokio::net::UdpSocket;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::error::TryRecvError;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
+use tokio::time::{Instant, sleep_until};
 
+use crate::SIM_TICK;
+use crate::clock::{Clock, Sample, micros};
 use crate::error::{Error, Result};
 use crate::net::{Channel, Event, PeerSender, udp};
+use crate::proto::Packet;
+use crate::proto::packet::Body;
 
 const GW_TIMEOUT: Duration = Duration::from_secs(10);
 const GW_NET_TICK: Duration = Duration::from_millis(50);
@@ -33,13 +40,55 @@ pub const X2_NOT_CONNECTED: i32 = -3;
 pub const X2_TOO_LARGE: i32 = -4;
 /// x2_send: 없는 channel 번호
 pub const X2_BAD_CHANNEL: i32 = -5;
+/// x2_clock: 첫 시계 동기화를 아직 마치지 않았다.
+pub const X2_NOT_SYNCED: i32 = -6;
 
 pub struct Client {
     runtime: Runtime,
     events: mpsc::UnboundedReceiver<Event>,
     tx: Option<PeerSender>, // x2_poll이 Connected를 꺼내면 생긴다.
+    start: Instant,         // 플러그인 시계의 0
+    clock: watch::Receiver<Option<Sample>>, // relay가 쓰는 offset과 RTT. 첫 동기화 전에는 None
     stop: oneshot::Sender<()>,
     conn: JoinHandle<Result<()>>,
+}
+
+/// net의 events를 Unity로 넘긴다. 연결되면 hub 시계 맞추기를 시작하고, TimeSyncReply는 넘기지 않고 받는 즉시 clock에 적는다.
+/// connect가 끝나 net이 닫히면 돌아오고, unity가 닫혀 x2_poll이 끊김을 안다.
+async fn relay(
+    mut net: mpsc::UnboundedReceiver<Event>,
+    unity: mpsc::UnboundedSender<Event>,
+    start: Instant,
+    synced: watch::Sender<Option<Sample>>,
+) {
+    // connect가 Connected 없이 끝나면(Timeout) None이 온다.
+    let Some(Event::Connected { peer, tx: gw }) = net.recv().await else {
+        return;
+    };
+    let mut clock = Clock::new(&gw, start);
+    let _ = unity.send(Event::Connected {
+        peer,
+        tx: gw.clone(),
+    });
+    loop {
+        tokio::select! {
+            event = net.recv() => {
+                let Some(event) = event else {
+                    return;
+                };
+                if let Event::Message { payload, .. } = &event
+                    && let Ok(Packet { body: Some(Body::TimeSyncReply(reply)) }) = Packet::decode(payload.clone())
+                {
+                    clock.reply(reply);
+                    continue;
+                }
+                let _ = unity.send(event);
+            }
+            _ = sleep_until(clock.due()) => {
+                synced.send_replace(clock.close(&gw));
+            }
+        }
+    }
 }
 
 /// gw에 연결을 시작하고 바로 돌아온다. 핸드셰이크는 플러그인 스레드에서 이어진다.
@@ -67,26 +116,58 @@ pub unsafe extern "C" fn x2_connect(addr: *const c_char) -> *mut Client {
     let Ok(socket) = runtime.block_on(UdpSocket::bind("0.0.0.0:0")) else {
         return std::ptr::null_mut();
     };
+    let (net_tx, net) = mpsc::unbounded_channel();
     let (events_tx, events) = mpsc::unbounded_channel();
+    let (synced, clock) = watch::channel(None);
+    let start = Instant::now();
     let (stop, stop_rx) = oneshot::channel::<()>();
     let conn = runtime.spawn(udp::connect(
         socket,
         "gw",
         gw,
-        events_tx,
+        net_tx,
         async {
             let _ = stop_rx.await;
         },
         GW_TIMEOUT,
         GW_NET_TICK,
     ));
+    runtime.spawn(relay(net, events_tx, start, synced));
     Box::into_raw(Box::new(Client {
         runtime,
         events,
         tx: None,
+        start,
+        clock,
         stop,
         conn,
     }))
+}
+
+/// 지금 hub tick 번호, 그 tick 안에서 지난 비율(0 이상 1 미만), RTT(초)를 적고 `X2_OK`를 돌려준다.
+/// 첫 시계 동기화를 마치기 전에는 아무것도 적지 않고 `X2_NOT_SYNCED`를 돌려준다.
+///
+/// # Safety
+/// `c`는 `x2_connect`가 돌려준 값이고 아직 닫지 않았어야 한다. 나머지는 쓸 수 있는 포인터여야 한다.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn x2_clock(
+    c: *mut Client,
+    tick: *mut u64,
+    progress: *mut f32,
+    rtt: *mut f32,
+) -> i32 {
+    let c = unsafe { &*c };
+    let Some(sample) = *c.clock.borrow() else {
+        return X2_NOT_SYNCED;
+    };
+    let now = (micros(c.start) as i64 + sample.offset) as u64; // hub 시각(µs)
+    let tick_us = SIM_TICK.as_micros() as u64;
+    unsafe {
+        *tick = now / tick_us;
+        *progress = (now % tick_us) as f32 / tick_us as f32;
+        *rtt = sample.rtt as f32 / 1e6;
+    }
+    X2_OK
 }
 
 /// 받은 메시지 하나를 buf에 복사하고 길이를 돌려준다. 기다리지 않는다.
