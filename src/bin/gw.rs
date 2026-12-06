@@ -3,6 +3,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
+use metrics::gauge;
 use prost::Message;
 use serde::Deserialize;
 use tokio::net::UdpSocket;
@@ -61,6 +62,7 @@ async fn run(
     let mut clients: HashMap<u32, PeerSender> = HashMap::new(); // 클라이언트 번호 → sender
     let mut client_of: HashMap<PeerId, u32> = HashMap::new(); // peer → 클라이언트 번호
     let mut next_client = 0;
+    let client_count = gauge!("clients");
     loop {
         tokio::select! {
             Some(ended) = hub_conns.join_next() => ended.expect("hub udp::connect panicked")?,
@@ -136,6 +138,7 @@ async fn run(
         for tx in hubs.values().chain(clients.values()) {
             let _ = tx.flush();
         }
+        client_count.set(clients.len() as f64);
     }
 }
 

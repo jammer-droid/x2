@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use bytes::{Bytes, BytesMut};
+use metrics::{counter, gauge};
 use prost::Message;
 use serde::Deserialize;
 use tokio::net::UdpSocket;
@@ -239,6 +240,20 @@ async fn run(
     let mut gws: HashMap<PeerId, PeerSender> = HashMap::new(); // peer → sender
     // EntityState의 머리를 앞에서부터 잘라 쓴다. 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
     let mut heads = BytesMut::with_capacity(HEAD_BUF);
+    let entity_count = gauge!("entities");
+    let updates_received = counter!("updates_received_total");
+    // 이유마다 미리 등록해 0부터 낸다. 처음 나타난 시계열의 첫 증가는 rate에 잡히지 않는다.
+    let dropped_for = |reason: &'static str| {
+        (
+            reason,
+            counter!("updates_dropped_total", "reason" => reason),
+        )
+    };
+    let unknown_id = dropped_for("unknown_id");
+    let not_authority = dropped_for("not_authority");
+    let late_or_duplicate = dropped_for("late_or_duplicate");
+    let too_far_ahead = dropped_for("too_far_ahead");
+    let not_single_field = dropped_for("not_single_field");
     loop {
         tokio::select! {
             Some(first) = node_events.recv() => for event in batch(first, &mut node_events) {
@@ -301,21 +316,35 @@ async fn run(
                         Ok(Packet {
                             body: Some(Body::Update(u)),
                         }) => {
+                            updates_received.increment(1);
                             let now_tick = now_tick();
-                            // table에 없는 id(despawn된 entity의 늦은 Update 포함), 권한 node가 아닌 node가 보낸 것, 늦게 온 것, 중복은 버린다.
+                            // table에 없는 id(despawn된 entity의 늦은 Update 포함), 권한 node가 아닌 node가 보낸 것, 늦게 온 것, 중복, 너무 앞선 것은 버린다.
                             // 권한 node는 hub가 아는 최신 위치를 담은 구역을 그 tick에 맡은 node다.
+                            // 여러 이유에 걸려도 아래 순서로 처음 걸린 하나로만 세어, 받은 수가 받아들인 수와 버린 수의 합이 된다.
                             let Some(e) = entities.get_mut(&u.id) else {
                                 debug!(?peer, id = u.id, tick = u.tick, "update dropped: unknown id");
+                                unknown_id.1.increment(1);
                                 continue;
                             };
                             let from = zones.zone_of(e.update.x);
-                            if zones.authority(from, u.tick) != Some(peer) || u.tick <= e.update.tick || u.tick > now_tick + MAX_LEAD_TICKS {
-                                debug!(?peer, zone = from, id = u.id, tick = u.tick, now_tick, "update dropped");
+                            let dropped = if zones.authority(from, u.tick) != Some(peer) {
+                                Some(&not_authority)
+                            } else if u.tick <= e.update.tick {
+                                Some(&late_or_duplicate)
+                            } else if u.tick > now_tick + MAX_LEAD_TICKS {
+                                Some(&too_far_ahead)
+                            } else {
+                                None
+                            };
+                            if let Some((reason, counter)) = dropped {
+                                debug!(?peer, zone = from, id = u.id, tick = u.tick, now_tick, reason, "update dropped");
+                                counter.increment(1);
                                 continue;
                             }
                             // Update는 EntityState의 payload로 다시 인코딩하지 않고 넘긴다. node가 보낸 Packet에는 Update 필드 하나만 있다.
                             let Some(update) = body_of(payload.clone()) else {
                                 warn!(?peer, id = u.id, "update dropped: not a single-field packet");
+                                not_single_field.1.increment(1);
                                 continue;
                             };
                             let to = zones.zone_of(u.x);
@@ -408,6 +437,8 @@ async fn run(
         for tx in nodes.values().map(|(_, tx)| tx).chain(gws.values()) {
             let _ = tx.flush();
         }
+        // entity table을 바꾸는 곳이 여럿이라 묶음마다 크기를 적는다.
+        entity_count.set(entities.len() as f64);
     }
 }
 

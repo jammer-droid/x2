@@ -81,6 +81,76 @@
           "legendFormat": "{{process}} p99"
         }
       ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "hub가 받은 Update",
+      "gridPos": { "x": 0, "y": 20, "w": 12, "h": 10 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "rate(updates_received_total{job=\"x2\"}[$__rate_interval])",
+          "legendFormat": "받은 수"
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "entities{job=\"x2\"} * 20",
+          "legendFormat": "entity 수 × 20"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "hub가 버린 Update",
+      "gridPos": { "x": 12, "y": 20, "w": 12, "h": 10 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "rate(updates_dropped_total{job=\"x2\"}[$__rate_interval])",
+          "legendFormat": "{{reason}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "entity 수",
+      "gridPos": { "x": 0, "y": 30, "w": 12, "h": 10 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "entities{job=\"x2\"}",
+          "legendFormat": "{{process}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "클라이언트 수",
+      "gridPos": { "x": 12, "y": 30, "w": 12, "h": 10 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "clients{job=\"x2\"}",
+          "legendFormat": "{{process}}"
+        }
+      ]
     }
   ]
 }
