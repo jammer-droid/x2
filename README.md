@@ -49,6 +49,21 @@ git config core.hooksPath .githooks
 process-compose up
 ```
 
+## 부하 시험 환경
+
+hub, gw, node ×4를 프로세스마다 Linux 컨테이너(colima)로 띄운다. 나중에 node에 컨테이너의 CPU 제한을 걸기 위한 환경이라, 일상 개발과 나눠 `loadtest/compose.yaml`로 따로 띄운다.
+
+- 바이너리는 `cargo zigbuild`로 만든 `target/aarch64-unknown-linux-gnu/release`를 컨테이너에 마운트한다. 처음 한 번 `rustup target add aarch64-unknown-linux-gnu`.
+- 설정은 `loadtest/config/`에 둔다. bind는 `0.0.0.0`, 붙는 주소의 호스트 이름은 compose 서비스 이름이다.
+- 같은 compose에서 Prometheus(`loadtest/prometheus.yml`)와 Grafana가 뜬다. 주소는 로컬 지표와 같다(`docs/guide/monitoring.md`). `monitoring/compose.yaml`과 포트가 겹쳐 하나씩 띄운다.
+- 시험 도구는 컨테이너 안에서 돈다. 호스트에서 붙으면 VM의 UDP 포트 포워딩이 측정에 섞인다.
+
+```sh
+cargo zigbuild --release --target aarch64-unknown-linux-gnu --bins --example batch_check && docker compose -f loadtest/compose.yaml up -d
+docker compose -f loadtest/compose.yaml run --rm batch_check gw   # 또는 client
+docker compose -f loadtest/compose.yaml down
+```
+
 ## 서버
 
 - 호스트 목록은 `deploy/hosts/<Tailscale 이름>/` 디렉터리들이다. 디렉터리마다 그 호스트의 `process-compose.yaml`과 프로세스 설정 TOML을 가지고 있다. x2는 hub·gw·node를, x2-gw(E2.1.Micro)는 gw만 실행한다.

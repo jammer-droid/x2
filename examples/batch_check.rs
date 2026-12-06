@@ -1,18 +1,19 @@
 //! 링크 하나에서 sim tick당 datagram 수와 datagram당 EntityState 수를 잰다.
 //!
 //! 세기만 하고 그대로 넘기는 프록시를 사이에 두고, hub에 gw로 또는 gw에 클라이언트로 붙어 entity를 spawn한다.
-//! 사용: hub, gw, node를 띄우고 `cargo run --example batch_check -- <gw|client> [entity 수, 기본 128]`
+//! 사용: hub, gw, node를 띄우고 `cargo run --example batch_check -- <gw|client> [entity 수, 기본 128] [--config <TOML>]`
 //! 정상: spawn한 entity의 EntityState가 빠짐없이 오고, EntityState가 datagram의 두 배 이상이다(아니면 exit 1).
 //! 평균이 둘 이상이면 여러 개를 실은 datagram이 있다. 구간의 처음과 끝에서 세는 시점이 한 sim tick만큼 어긋나도 판정이 바뀌지 않는다.
 
 use std::collections::HashSet;
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
 use prost::Message;
+use serde::Deserialize;
 use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, oneshot};
 use x2::SIM_TICK;
@@ -29,6 +30,23 @@ const ENTITIES: u32 = 128;
 const WINDOW: Duration = Duration::from_secs(3);
 /// ack만 든 Data 패킷의 길이(crc32 4 + 패킷 헤더 17). 이보다 긴 datagram만 세어 net tick의 heartbeat를 뺀다.
 const ACK_ONLY_LEN: usize = 21;
+
+/// `--config`로 읽는 설정. 빠진 값은 기본값(로컬 실행 주소)이다.
+#[derive(Deserialize)]
+#[serde(default)]
+struct Config {
+    hub_addr: String, // gw 모드에서 붙을 hub 주소
+    gw_addr: String,  // client 모드에서 붙을 gw 주소
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            hub_addr: "127.0.0.1:9002".into(),
+            gw_addr: "127.0.0.1:9003".into(),
+        }
+    }
+}
 
 /// 세기만 하고 그대로 넘기는 프록시. server가 보낸 datagram 가운데 메시지가 실린 것을 센다.
 /// 클라이언트는 마지막으로 패킷을 보낸 주소 하나만 기억한다.
@@ -71,22 +89,34 @@ async fn recv(events: &mut mpsc::UnboundedReceiver<Event>) -> Result<Body> {
 #[tokio::main]
 async fn main() -> Result<()> {
     x2::log::init();
+    let config: Config = x2::config::load()?;
+    // `--config <path>`는 config::load가 읽으므로 위치 인자에서 뺀다.
     let mut args = std::env::args().skip(1);
+    let mut positional = Vec::new();
+    while let Some(a) = args.next() {
+        if a == "--config" {
+            args.next();
+        } else {
+            positional.push(a);
+        }
+    }
+    let mut args = positional.into_iter();
     let (as_gw, link, server) = match args.next().as_deref() {
-        Some("gw") => (true, "hub->gw", "127.0.0.1:9002"),
-        Some("client") => (false, "gw->client", "127.0.0.1:9003"),
-        _ => panic!("usage: batch_check <gw|client> [entities]"),
+        Some("gw") => (true, "hub->gw", config.hub_addr),
+        Some("client") => (false, "gw->client", config.gw_addr),
+        _ => panic!("usage: batch_check <gw|client> [entities] [--config <path>]"),
     };
     let entities = args
         .next()
         .map_or(ENTITIES, |v| v.parse().expect("entities must be u32"));
 
-    let proxy_socket = UdpSocket::bind("127.0.0.1:0").await?;
-    let proxy_addr = proxy_socket.local_addr()?;
+    // 서버가 다른 호스트일 수 있어 gw, node의 보내는 소켓처럼 0.0.0.0에 bind한다.
+    let proxy_socket = UdpSocket::bind("0.0.0.0:0").await?;
+    let proxy_addr = SocketAddr::from((Ipv4Addr::LOCALHOST, proxy_socket.local_addr()?.port()));
     let datagrams = Arc::new(AtomicU64::new(0));
     tokio::spawn(proxy(
         proxy_socket,
-        server.parse().unwrap(),
+        x2::config::resolve(&server).await?,
         Arc::clone(&datagrams),
     ));
     let (events_tx, mut events) = mpsc::unbounded_channel();

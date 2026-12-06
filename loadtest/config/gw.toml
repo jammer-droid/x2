@@ -1,0 +1,4 @@
+# 컨테이너 gw 설정. 키는 src/bin/gw.rs의 Config
+hubs = ["hub:9002"]           # 붙을 hub 주소들
+client_addr = "0.0.0.0:9003"  # 클라이언트가 붙는 bind 주소
+metrics_addr = "0.0.0.0:9101" # /metrics를 여는 주소

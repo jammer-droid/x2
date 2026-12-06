@@ -1,0 +1,14 @@
+# 컨테이너 hub 설정. 키는 src/bin/hub/main.rs의 Config
+node_addr = "0.0.0.0:9001"    # node가 붙는 bind 주소
+gw_addr = "0.0.0.0:9002"      # gw가 붙는 bind 주소
+metrics_addr = "0.0.0.0:9100" # /metrics를 여는 주소
+
+# 구역 배치. config/hub.toml과 같다.
+[[zones]]
+x = [0, 250]
+[[zones]]
+x = [250, 500]
+[[zones]]
+x = [500, 750]
+[[zones]]
+x = [750, 1000]

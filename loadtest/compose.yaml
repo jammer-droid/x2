@@ -1,0 +1,51 @@
+# 부하 시험 환경. hub, gw, node를 프로세스마다 컨테이너로 띄운다. 일상 개발은 process-compose로 한다.
+# 바이너리는 호스트에서 cargo zigbuild로 만든 target/aarch64-unknown-linux-gnu/release를 그대로 쓴다.
+x-x2: &x2
+  image: debian:bookworm-slim
+  init: true # PID 1이 SIGTERM을 받아 바로 끝나게 한다.
+  restart: on-failure
+  volumes:
+    - ../target/aarch64-unknown-linux-gnu/release:/x2:ro
+    - ./config:/config:ro
+
+x-node: &node
+  <<: *x2
+  depends_on: [hub]
+
+services:
+  hub:
+    <<: *x2
+    command: /x2/hub --config /config/hub.toml
+
+  gw:
+    <<: *x2
+    command: /x2/gw --config /config/gw.toml
+    depends_on: [hub]
+
+  node-0:
+    <<: *node
+    command: /x2/node --config /config/node-0.toml
+  node-1:
+    <<: *node
+    command: /x2/node --config /config/node-1.toml
+  node-2:
+    <<: *node
+    command: /x2/node --config /config/node-2.toml
+  node-3:
+    <<: *node
+    command: /x2/node --config /config/node-3.toml
+
+  # 시험 도구. up으로는 뜨지 않고 docker compose run으로 돈다.
+  batch_check:
+    <<: *x2
+    restart: "no"
+    profiles: [tool]
+    entrypoint: [/x2/examples/batch_check, --config, /config/batch_check.toml]
+
+  prometheus:
+    extends: { file: ../monitoring/compose.yaml, service: prometheus }
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    extends: { file: ../monitoring/compose.yaml, service: grafana }

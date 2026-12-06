@@ -1,0 +1,3 @@
+# 컨테이너 batch_check 설정. 키는 examples/batch_check.rs의 Config
+hub_addr = "hub:9002" # gw 모드에서 붙을 hub 주소
+gw_addr = "gw:9003"   # client 모드에서 붙을 gw 주소
