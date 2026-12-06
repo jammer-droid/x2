@@ -18,7 +18,8 @@ public class X2Client : MonoBehaviour
 {
     [SerializeField] string gwAddress = "127.0.0.1:9003";
     [SerializeField] Texture2D sheet; // Kenney Roguelike/RPG pack의 타일 시트
-    [SerializeField] Texture2D characterSheet; // Kenney Roguelike Characters pack의 시트
+    // Ninja Adventure pack(CC0) 캐릭터들의 걷는 그림. 16px 칸이 4×4이고, 열은 아래·위·왼쪽·오른쪽을 보는 그림, 행은 걷는 프레임이다.
+    [SerializeField] Texture2D[] characters;
 
     [DllImport("x2")] static extern IntPtr x2_connect(string addr);
     [DllImport("x2")] static extern int x2_poll(IntPtr c, byte[] buf, UIntPtr cap);
@@ -41,6 +42,8 @@ public class X2Client : MonoBehaviour
     const float SimTick = 0.05f;
     // 서버의 WORLD_MAX. 월드 한 변의 타일 수다.
     const int World = 1000;
+    // 걷는 프레임이 1초에 넘어가는 장 수
+    const float WalkRate = 8;
     // 한 번에 채우는 바닥 조각의 한 변(타일). World를 나눈다.
     const int Chunk = 25;
     // 시작 지점. 맵(game/src/bin/map.rs)의 광장 한가운데다.
@@ -49,6 +52,8 @@ public class X2Client : MonoBehaviour
     {
         (Key.W, Direction.Up), (Key.S, Direction.Down), (Key.A, Direction.Left), (Key.D, Direction.Right),
     };
+    // 방향마다 캐릭터 그림에서 그쪽을 보는 열. Direction 순서다.
+    static readonly int[] columns = { 0, 1, 0, 2, 3 };
     // 전체 맵에서 타일 종류마다 칠하는 색. TileKind 순서다.
     static readonly Color32[] colors =
     {
@@ -64,6 +69,9 @@ public class X2Client : MonoBehaviour
         public Vector2 from, to;
         public float at; // to를 받은 시각
         public uint zone; // to를 담은 구역 번호
+        public Sprite[] walk; // 캐릭터의 걷는 그림. 열 × 4 + 프레임 순서다.
+        public int facing; // 보는 쪽의 열
+        public bool walking;
     }
 
     // net의 MAX_LARGE_LEN. 어느 채널로 온 메시지든 담긴다.
@@ -81,7 +89,7 @@ public class X2Client : MonoBehaviour
     Image loading; // 로딩 화면. 맵을 받으면 끈다.
     Image mapScreen; // 전체 맵 화면. 화면을 어둡게 덮는 바탕이고 M으로 켜고 끈다.
     RawImage fullMap; // 전체 맵 화면 안의 맵 그림. 처음 켤 때 그린다.
-    readonly Sprite[] characters = new Sprite[14];
+    Sprite[][] walks; // 캐릭터마다 걷는 그림 16장. 열 × 4 + 프레임 순서다.
     Tilemap ground, decor;
     // 타일 종류마다 바닥 그림들과 그 위에 얹는 그림들. TileKind 순서다. 그림이 여럿이면 칸마다 하나를 고르고, 없으면 얹지 않는다.
     Tile[][] grounds, props;
@@ -89,9 +97,13 @@ public class X2Client : MonoBehaviour
     void Start()
     {
         cam = Camera.main;
-        // 캐릭터 시트 왼쪽 두 열의 5~11행이 미리 조합된 캐릭터다.
-        for (int i = 0; i < characters.Length; i++)
-            characters[i] = Cell(characterSheet, i % 2, 5 + i / 2);
+        walks = new Sprite[characters.Length][];
+        for (int i = 0; i < walks.Length; i++)
+        {
+            walks[i] = new Sprite[16];
+            for (int k = 0; k < 16; k++)
+                walks[i][k] = Cell(characters[i], k / 4, k % 4, 16);
+        }
         var grid = new GameObject("Map").AddComponent<Grid>();
         ground = Layer(grid, "Ground", 0);
         decor = Layer(grid, "Decor", 1);
@@ -149,15 +161,15 @@ public class X2Client : MonoBehaviour
         return graphic;
     }
 
-    /// 시트 from의 (col, row) 칸. 두 시트 모두 칸은 16px이고 칸 사이에 1px이 있다. row는 위에서부터 센다.
-    static Sprite Cell(Texture2D from, int col, int row) =>
-        Sprite.Create(from, new Rect(col * 17, from.height - row * 17 - 16, 16, 16), new Vector2(0.5f, 0.5f), 16, 0, SpriteMeshType.FullRect);
+    /// 그림 from의 (col, row) 칸. 칸은 16px이고 pitch마다 하나씩 있다. row는 위에서부터 센다.
+    static Sprite Cell(Texture2D from, int col, int row, int pitch) =>
+        Sprite.Create(from, new Rect(col * pitch, from.height - row * pitch - 16, 16, 16), new Vector2(0.5f, 0.5f), 16, 0, SpriteMeshType.FullRect);
 
-    /// 타일 시트의 (col, row) 칸으로 만든 타일
+    /// 타일 시트의 (col, row) 칸으로 만든 타일. 타일 시트는 칸 사이에 1px이 있다.
     Tile Floor(int col, int row)
     {
         var tile = ScriptableObject.CreateInstance<Tile>();
-        tile.sprite = Cell(sheet, col, row);
+        tile.sprite = Cell(sheet, col, row, 17);
         return tile;
     }
 
@@ -225,20 +237,24 @@ public class X2Client : MonoBehaviour
         if (!entities.TryGetValue(u.Id, out var e))
         {
             var renderer = new GameObject($"entity {u.Id}").AddComponent<SpriteRenderer>();
-            // entity마다 id로 캐릭터 하나를 고른다.
-            renderer.sprite = characters[u.Id % characters.Length];
             renderer.sortingOrder = 2;
             renderer.transform.position = to;
             var marker = new GameObject($"marker {u.Id}").AddComponent<Image>();
             marker.transform.SetParent(fullMap.transform, false);
             marker.rectTransform.sizeDelta = new Vector2(8, 8);
-            e = new Entity { renderer = renderer, marker = marker };
+            // entity마다 id로 캐릭터 하나를 고른다.
+            e = new Entity { renderer = renderer, marker = marker, walk = walks[u.Id % walks.Length] };
             entities.Add(u.Id, e);
         }
         e.from = e.renderer.transform.position;
         e.to = to;
         e.at = Time.time;
         e.zone = state.Zone;
+        // 게임 상태의 방향으로 걷는지와 보는 쪽을 정한다. 서 있으면 보던 쪽을 그대로 본다.
+        var direction = Player.Parser.ParseFrom(u.State).Direction;
+        e.walking = direction != Direction.None;
+        if (e.walking)
+            e.facing = columns[(int)direction];
     }
 
     /// 누르고 있는 방향을 sim tick 간격으로 보낸다. 서 있어도 보내고, Spawned로 id를 받은 뒤부터 보낸다(docs/adr/0014).
@@ -262,6 +278,7 @@ public class X2Client : MonoBehaviour
     }
 
     /// entity마다 from에서 to로 이어 그리고, 카메라를 내 플레이어에 맞춘다. 다음 위치가 늦게 오면 to에 멈춰 있다.
+    /// 걷는 동안 보는 쪽의 걷는 프레임을 돌리고, 서 있으면 첫 프레임이다.
     /// 전체 맵이 켜져 있으면 그 위의 점도 옮긴다. 내 플레이어의 점은 빨갛다.
     void Draw()
     {
@@ -269,6 +286,7 @@ public class X2Client : MonoBehaviour
         {
             Vector2 p = Vector2.Lerp(e.from, e.to, (Time.time - e.at) / SimTick);
             e.renderer.transform.position = p;
+            e.renderer.sprite = e.walk[e.facing * 4 + (e.walking ? (int)(Time.time * WalkRate) % 4 : 0)];
             if (mapScreen.gameObject.activeSelf)
             {
                 // 점의 anchor를 맵 그림 안의 비율로 둔다. 화면 크기가 바뀌어도 제자리다.

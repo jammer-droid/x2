@@ -1,10 +1,10 @@
 fileFormatVersion: 2
-guid: 59a925e3dba54d489462370b7c29d60a
+guid: 968589cbff6a41e848414e41d77da7d6
 TextureImporter:
   internalIDToNameTable:
   - first:
-      213: 7117352459926733294
-    second: roguelikeChar_transparent_0
+      213: -2478889539282618257
+    second: Samurai_0
   externalObjects: {}
   serializedVersion: 13
   mipmaps:
@@ -115,13 +115,13 @@ TextureImporter:
     serializedVersion: 2
     sprites:
     - serializedVersion: 2
-      name: roguelikeChar_transparent_0
+      name: Samurai_0
       rect:
         serializedVersion: 2
         x: 0
         y: 0
-        width: 918
-        height: 203
+        width: 64
+        height: 64
       alignment: 0
       pivot: {x: 0, y: 0}
       border: {x: 0, y: 0, z: 0, w: 0}
@@ -130,8 +130,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: -1
       bones: []
-      spriteID: ee18f2b5a5ae5c260800000000000000
-      internalID: 7117352459926733294
+      spriteID: f68b0a50917399dd0800000000000000
+      internalID: -2478889539282618257
       vertices: []
       indices: 
       edges: []
