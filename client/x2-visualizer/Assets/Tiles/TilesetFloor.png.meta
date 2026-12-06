@@ -1,10 +1,10 @@
 fileFormatVersion: 2
-guid: 1af7775dd4e264d5d85881b0ac1f1cf8
+guid: aed9717ea6f4cac63381b2a6e732ac10
 TextureImporter:
   internalIDToNameTable:
   - first:
-      213: 2531549922278074774
-    second: roguelikeSheet_transparent_0
+      213: 1842926534897299343
+    second: TilesetFloor_0
   externalObjects: {}
   serializedVersion: 13
   mipmaps:
@@ -115,13 +115,13 @@ TextureImporter:
     serializedVersion: 2
     sprites:
     - serializedVersion: 2
-      name: roguelikeSheet_transparent_0
+      name: TilesetFloor_0
       rect:
         serializedVersion: 2
         x: 0
         y: 0
-        width: 968
-        height: 526
+        width: 352
+        height: 417
       alignment: 0
       pivot: {x: 0, y: 0}
       border: {x: 0, y: 0, z: 0, w: 0}
@@ -130,8 +130,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: -1
       bones: []
-      spriteID: 6996d88dd3fd12320800000000000000
-      internalID: 2531549922278074774
+      spriteID: f8fe1b35be3639910800000000000000
+      internalID: 1842926534897299343
       vertices: []
       indices: 
       edges: []

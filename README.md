@@ -27,6 +27,8 @@ flowchart LR
 cargo rustc --lib --release --crate-type cdylib && cp target/release/libx2.dylib client/x2-visualizer/Assets/Plugins/
 ```
 
+- 그림(`Assets/Tiles`, `Assets/Characters`)은 [Ninja Adventure pack](https://pixel-boy.itch.io/ninja-adventure-asset-pack)(CC0)의 파일을 고치지 않고 가져온 것이다.
+
 ### 툴(`tools/`)
 
 - `tools/protogen`: 메시지 스키마(`proto/x2.proto`)를 바탕으로 패킷 코드를 생성한다. `cargo run -p protogen`으로 실행한다.

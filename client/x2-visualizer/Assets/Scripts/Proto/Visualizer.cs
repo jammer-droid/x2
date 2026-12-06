@@ -29,11 +29,15 @@ namespace X2.Visualizer {
             "CgtQbGF5ZXJJbnB1dBIrCglkaXJlY3Rpb24YASABKA4yGC54Mi52aXN1YWxp",
             "emVyLkRpcmVjdGlvbipuCglEaXJlY3Rpb24SEgoORElSRUNUSU9OX05PTkUQ",
             "ABIQCgxESVJFQ1RJT05fVVAQARISCg5ESVJFQ1RJT05fRE9XThACEhIKDkRJ",
-            "UkVDVElPTl9MRUZUEAMSEwoPRElSRUNUSU9OX1JJR0hUEAQqigEKCFRpbGVL",
+            "UkVDVElPTl9MRUZUEAMSEwoPRElSRUNUSU9OX1JJR0hUEAQq2AIKCFRpbGVL",
             "aW5kEhMKD1RJTEVfS0lORF9HUkFTUxAAEhIKDlRJTEVfS0lORF9ST0FEEAES",
-            "EwoPVElMRV9LSU5EX1BMQVpBEAISFAoQVElMRV9LSU5EX0ZMT1dFUhADEhIK",
-            "DlRJTEVfS0lORF9XRUVEEAQSFgoSVElMRV9LSU5EX01VU0hST09NEAViBnBy",
-            "b3RvMw=="));
+            "EwoPVElMRV9LSU5EX1dBVEVSEAISFAoQVElMRV9LSU5EX0ZMT1dFUhADEhIK",
+            "DlRJTEVfS0lORF9UVUZUEAQSEgoOVElMRV9LSU5EX0JVU0gQBRISCg5USUxF",
+            "X0tJTkRfUk9DSxAGEhIKDlRJTEVfS0lORF9UUkVFEAcSFgoSVElMRV9LSU5E",
+            "X0JJR19UUkVFEAgSEwoPVElMRV9LSU5EX0hPVVNFEAkSEgoOVElMRV9LSU5E",
+            "X1NIT1AQChITCg9USUxFX0tJTkRfU1RBTEwQCxIUChBUSUxFX0tJTkRfQkFS",
+            "UkVMEAwSEgoOVElMRV9LSU5EX0ZMQUcQDRIUChBUSUxFX0tJTkRfU1RBVFVF",
+            "EA4SEgoOVElMRV9LSU5EX0dBVEUQD2IGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::X2.Visualizer.Direction), typeof(global::X2.Visualizer.TileKind), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -59,14 +63,50 @@ namespace X2.Visualizer {
   /// <summary>
   /// 맵의 타일 한 칸에 있는 것. Map.content는 WORLD_MAX × WORLD_MAX 바이트이고, (x, y) 칸은 y × WORLD_MAX + x번째 바이트에 이 값으로 적는다.
   /// 어떤 그림으로 그릴지는 클라이언트가 정한다.
+  /// 풀, 길, 물은 바닥이고 나머지는 바닥 위에 놓인 것이다. 놓인 것은 풀 위에 서고, 조각상과 문만 길 위에 선다.
+  /// 한 칸보다 큰 것은 적힌 칸에서 오른쪽과 위로 적어 둔 칸 수(가로×세로)만큼 뻗는다. 맵에는 그 한 칸에만 적고, 덮인 나머지 칸에는 바닥을 적는다.
   /// </summary>
   public enum TileKind {
     [pbr::OriginalName("TILE_KIND_GRASS")] Grass = 0,
     [pbr::OriginalName("TILE_KIND_ROAD")] Road = 1,
-    [pbr::OriginalName("TILE_KIND_PLAZA")] Plaza = 2,
+    [pbr::OriginalName("TILE_KIND_WATER")] Water = 2,
     [pbr::OriginalName("TILE_KIND_FLOWER")] Flower = 3,
-    [pbr::OriginalName("TILE_KIND_WEED")] Weed = 4,
-    [pbr::OriginalName("TILE_KIND_MUSHROOM")] Mushroom = 5,
+    /// <summary>
+    /// 풀포기
+    /// </summary>
+    [pbr::OriginalName("TILE_KIND_TUFT")] Tuft = 4,
+    [pbr::OriginalName("TILE_KIND_BUSH")] Bush = 5,
+    [pbr::OriginalName("TILE_KIND_ROCK")] Rock = 6,
+    /// <summary>
+    /// 2×2
+    /// </summary>
+    [pbr::OriginalName("TILE_KIND_TREE")] Tree = 7,
+    /// <summary>
+    /// 3×3
+    /// </summary>
+    [pbr::OriginalName("TILE_KIND_BIG_TREE")] BigTree = 8,
+    /// <summary>
+    /// 4×3
+    /// </summary>
+    [pbr::OriginalName("TILE_KIND_HOUSE")] House = 9,
+    /// <summary>
+    /// 3×3
+    /// </summary>
+    [pbr::OriginalName("TILE_KIND_SHOP")] Shop = 10,
+    /// <summary>
+    /// 3×2. 장터의 좌판
+    /// </summary>
+    [pbr::OriginalName("TILE_KIND_STALL")] Stall = 11,
+    [pbr::OriginalName("TILE_KIND_BARREL")] Barrel = 12,
+    [pbr::OriginalName("TILE_KIND_FLAG")] Flag = 13,
+    /// <summary>
+    /// 2×3
+    /// </summary>
+    [pbr::OriginalName("TILE_KIND_STATUE")] Statue = 14,
+    /// <summary>
+    /// 3×2
+    /// </summary>
+    [pbr::OriginalName("TILE_KIND_GATE")] Gate = 15,
   }
 
   #endregion

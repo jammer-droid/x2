@@ -462,7 +462,13 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::X2Client
   gwAddress: 127.0.0.1:9003
-  sheet: {fileID: 2800000, guid: 1af7775dd4e264d5d85881b0ac1f1cf8, type: 3}
+  floor: {fileID: 2800000, guid: aed9717ea6f4cac63381b2a6e732ac10, type: 3}
+  water: {fileID: 2800000, guid: 112f1c5e0981ec04ab7bb78684466648, type: 3}
+  nature: {fileID: 2800000, guid: d0ca36e7d7dbb8527220b09b3d34b5ce, type: 3}
+  house: {fileID: 2800000, guid: d23afcaaa1236f18516a931b94742592, type: 3}
+  plant: {fileID: 2800000, guid: 1aae51140328581a20a05e103478bf6c, type: 3}
+  ripples: {fileID: 2800000, guid: ab2582bc378b0777e4d8a541938f0ab5, type: 3}
+  flag: {fileID: 2800000, guid: eac6a531c5e0def8e2b301521c5a5b8f, type: 3}
   characters:
   - {fileID: 2800000, guid: 9a7bcf7546c74d42b8b85a3784f49ce7, type: 3}
   - {fileID: 2800000, guid: c111706fa03f5f4b66d4b723ea83a569, type: 3}
