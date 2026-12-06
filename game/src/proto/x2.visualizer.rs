@@ -26,7 +26,7 @@ pub struct TileSpec {
     pub ground: i32,
 }
 /// 맵. Map.content에 싣는 맵 파일의 내용이다(0017).
-/// kinds에는 타일 종류마다 항목이 하나씩 있다. 생성 도구(game/src/bin/map.rs)의 표가 원본이다.
+/// kinds에는 타일 종류마다 항목이 하나씩 있다. 맵 생성(game/src/map.rs)의 표가 원본이다.
 /// tiles는 WORLD_MAX × WORLD_MAX 바이트이고, (x, y) 칸의 타일 종류가 y × WORLD_MAX + x번째 바이트다.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct MapContent {
