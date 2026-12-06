@@ -25,6 +25,7 @@ async fn main() -> Result<()> {
     let (events_tx, mut events) = mpsc::unbounded_channel();
     tokio::spawn(udp::serve(
         socket,
+        "client",
         events_tx,
         std::future::pending::<()>(),
         IDLE,

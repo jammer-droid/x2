@@ -67,7 +67,14 @@ async fn main() -> Result<()> {
             IDLE,
             done_tx
         ),
-        udp::serve(socket, events_tx, tokio::signal::ctrl_c(), IDLE, TICK),
+        udp::serve(
+            socket,
+            "client",
+            events_tx,
+            tokio::signal::ctrl_c(),
+            IDLE,
+            TICK
+        ),
     )?;
 
     // 읽지 않는 TCP 클라이언트가 있으면 쓰기 task가 write_all에서 끝나지 않는다.

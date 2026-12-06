@@ -30,6 +30,7 @@ async fn main() -> Result<()> {
 
     let net = tokio::spawn(udp::connect(
         socket,
+        "server",
         server,
         events_tx,
         async {

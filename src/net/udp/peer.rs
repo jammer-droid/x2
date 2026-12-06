@@ -11,6 +11,7 @@ use super::large::LargeLink;
 use super::packet::{Fragment, Msg, MsgChannel, PacketHeader, Slice, SliceBits};
 use crate::error::Result;
 use crate::net::{Channel, DisconnectReason, joined};
+use metrics::{Counter, counter};
 use tracing::debug_span;
 
 // rnet u6-ordered에서 쓰던 값
@@ -19,6 +20,24 @@ const MIN_RTO: Duration = Duration::from_millis(50);
 const MAX_RTO: Duration = Duration::from_secs(1);
 // 재전송 간격을 두 배씩 늘려 loopback(RTO 50ms)에서 약 10.6초에 끊긴다. Timeout(10초)에 맞춘 값이다.
 pub(super) const MAX_RETRIES: u32 = 13;
+
+/// 링크 하나의 채널별 재전송 counter. 링크를 시작할 때 한 번 만들고 연결마다 핸들을 복제해 나눠 준다.
+pub struct Retransmits {
+    ordered: Counter,
+    unordered: Counter,
+    large: Counter,
+}
+
+impl Retransmits {
+    pub fn new(link: &'static str) -> Self {
+        let counter = |channel: Channel| counter!("retransmits_total", "link" => link, "channel" => channel.as_str());
+        Self {
+            ordered: counter(Channel::Ordered),
+            unordered: counter(Channel::Unordered),
+            large: counter(Channel::Large),
+        }
+    }
+}
 
 pub struct Peer {
     addr: SocketAddr,
@@ -32,13 +51,13 @@ pub struct Peer {
 }
 
 impl Peer {
-    pub fn new(addr: SocketAddr, token: u64, now: Instant) -> Self {
+    pub fn new(addr: SocketAddr, token: u64, now: Instant, retransmits: &Retransmits) -> Self {
         Self {
             addr,
             token,
             last_seen: now,
-            data: DataLink::new(),
-            large: LargeLink::new(),
+            data: DataLink::new(retransmits),
+            large: LargeLink::new(retransmits.large.clone()),
             fragment: FragmentLink::new(),
             unflushed: false,
         }
@@ -124,11 +143,11 @@ struct DataLink {
 }
 
 impl DataLink {
-    fn new() -> Self {
+    fn new(retransmits: &Retransmits) -> Self {
         Self {
             recv_ack: RecvAckState::new(),
             send_ack: SendAckState::new(INITIAL_RTO, MIN_RTO, MAX_RTO),
-            channels: channel::new_all(),
+            channels: channel::new_all(retransmits.ordered.clone(), retransmits.unordered.clone()),
         }
     }
 
@@ -212,19 +231,22 @@ impl DataLink {
 pub struct PeerTable {
     pub peers: HashMap<SocketAddr, Peer>,
     timeout: Duration,
+    retransmits: Retransmits,
 }
 
 impl PeerTable {
-    pub fn new(timeout: Duration) -> Self {
+    pub fn new(timeout: Duration, retransmits: Retransmits) -> Self {
         Self {
             peers: HashMap::new(),
             timeout,
+            retransmits,
         }
     }
 
     /// 새 연결을 등록한다. 같은 주소에 있던 연결 상태는 버린다.
     pub fn insert(&mut self, addr: SocketAddr, token: u64, now: Instant) {
-        self.peers.insert(addr, Peer::new(addr, token, now));
+        self.peers
+            .insert(addr, Peer::new(addr, token, now, &self.retransmits));
     }
 
     /// 연결된 주소이고 token이 그 연결의 것이면 last_seen을 갱신하고 peer를 돌려준다.
@@ -264,7 +286,7 @@ mod tests {
     fn test_touch_refreshes_only_connected_peers() {
         let addr1 = addr(10001);
         let addr2 = addr(10002);
-        let mut table = PeerTable::new(Duration::from_millis(200));
+        let mut table = PeerTable::new(Duration::from_millis(200), Retransmits::new("test"));
         let t0 = Instant::now();
 
         table.insert(addr1, 1, t0);
@@ -283,7 +305,7 @@ mod tests {
     #[test]
     fn test_expired_boundary() {
         let addr1 = addr(10001);
-        let mut table = PeerTable::new(Duration::from_millis(200)); // expired at 200
+        let mut table = PeerTable::new(Duration::from_millis(200), Retransmits::new("test")); // expired at 200
         let t0 = Instant::now();
         table.insert(addr1, 1, t0); // t = 0
 
@@ -299,7 +321,7 @@ mod tests {
 
     #[test]
     fn test_partial_peer_touch() {
-        let mut table = PeerTable::new(Duration::from_millis(200));
+        let mut table = PeerTable::new(Duration::from_millis(200), Retransmits::new("test"));
         let addr1 = addr(10001);
         let addr2 = addr(10002);
         let t0 = Instant::now();
@@ -325,7 +347,7 @@ mod tests {
 
     #[test]
     fn test_multiple_peers_expire_together() {
-        let mut table = PeerTable::new(Duration::from_millis(200));
+        let mut table = PeerTable::new(Duration::from_millis(200), Retransmits::new("test"));
         let addr1 = addr(10001);
         let addr2 = addr(10002);
         let t0 = Instant::now();
@@ -342,7 +364,7 @@ mod tests {
 
     #[test]
     fn test_touch_after_expire_needs_new_connect() {
-        let mut table = PeerTable::new(Duration::from_millis(200));
+        let mut table = PeerTable::new(Duration::from_millis(200), Retransmits::new("test"));
         let addr1 = addr(10001);
         let t0 = Instant::now();
 

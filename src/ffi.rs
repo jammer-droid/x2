@@ -71,6 +71,7 @@ pub unsafe extern "C" fn x2_connect(addr: *const c_char) -> *mut Client {
     let (stop, stop_rx) = oneshot::channel::<()>();
     let conn = runtime.spawn(udp::connect(
         socket,
+        "gw",
         gw,
         events_tx,
         async {

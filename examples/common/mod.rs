@@ -48,6 +48,7 @@ pub async fn start() -> Result<(PeerSender, mpsc::UnboundedReceiver<Event>)> {
     let (server_events_tx, server_events) = mpsc::unbounded_channel();
     tokio::spawn(udp::serve(
         server_sock,
+        "client",
         server_events_tx,
         std::future::pending::<()>(),
         IDLE,
@@ -75,6 +76,7 @@ async fn connect(
     let (events_tx, mut events) = mpsc::unbounded_channel();
     tokio::spawn(udp::connect(
         socket,
+        "server",
         server,
         events_tx,
         std::future::pending::<()>(),

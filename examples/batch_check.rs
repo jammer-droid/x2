@@ -94,6 +94,7 @@ async fn main() -> Result<()> {
     let (done, done_rx) = oneshot::channel::<()>();
     let net = tokio::spawn(udp::connect(
         UdpSocket::bind("127.0.0.1:0").await?,
+        if as_gw { "hub" } else { "gw" },
         proxy_addr,
         events_tx,
         async move {

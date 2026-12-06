@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use bytes::{Bytes, BytesMut};
+use metrics::Counter;
 
 use super::ack::RttEstimator;
 use super::packet::{Packet, SLICE_LEN, Slice, SliceBits};
@@ -34,7 +35,7 @@ pub struct LargeLink {
 }
 
 impl LargeLink {
-    pub fn new() -> Self {
+    pub fn new(retransmits: Counter) -> Self {
         Self {
             send: ChunkSender {
                 queue: VecDeque::new(),
@@ -42,6 +43,7 @@ impl LargeLink {
                 next_chunk_id: 0,
                 rtt: RttEstimator::new(INITIAL_RTO, MIN_RTO, MAX_RTO),
                 credit: 0,
+                retransmits,
             },
             recv: ChunkReceiver {
                 chunk_id: 0,
@@ -172,7 +174,10 @@ impl LargeLink {
                 buf,
             );
             out.push(buf.split().freeze());
-            s.resent[i] = s.last_sent[i].is_some();
+            if s.last_sent[i].is_some() {
+                s.resent[i] = true;
+                send.retransmits.increment(1);
+            }
             s.last_sent[i] = Some(now);
             send.credit -= 1;
         }
@@ -249,6 +254,7 @@ struct ChunkSender {
     next_chunk_id: u16,
     rtt: RttEstimator, // chunk를 넘어 유지한다
     credit: usize,     // 이번 tick에 보낼 수 있는 SLICE 수
+    retransmits: Counter,
 }
 
 struct Sending {

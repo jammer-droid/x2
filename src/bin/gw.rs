@@ -169,6 +169,7 @@ async fn main() -> Result<()> {
     for hub in &config.hubs {
         hub_conns.spawn(udp::connect(
             UdpSocket::bind("0.0.0.0:0").await?,
+            "hub",
             x2::config::resolve(hub).await?,
             hub_tx.clone(),
             shutdown(),
@@ -179,6 +180,7 @@ async fn main() -> Result<()> {
     drop(hub_tx); // connect가 모두 끝나면 hub_rx가 닫히게 한다.
     let client_serve = tokio::spawn(udp::serve(
         client_socket,
+        "client",
         client_tx,
         shutdown(),
         CLIENT_TIMEOUT,

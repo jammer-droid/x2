@@ -470,6 +470,7 @@ async fn main() -> Result<()> {
     );
     let node_serve = tokio::spawn(udp::serve(
         node_socket,
+        "node",
         node_tx,
         tokio::signal::ctrl_c(),
         NODE_TIMEOUT,
@@ -477,6 +478,7 @@ async fn main() -> Result<()> {
     ));
     let gw_serve = tokio::spawn(udp::serve(
         gw_socket,
+        "gw",
         gw_tx,
         tokio::signal::ctrl_c(),
         GW_TIMEOUT,

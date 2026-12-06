@@ -55,6 +55,7 @@ async fn main() -> Result<()> {
     };
     let conn = tokio::spawn(udp::connect(
         socket,
+        "hub",
         hub_addr,
         events_tx,
         shutdown,

@@ -13,8 +13,9 @@ mod peer;
 use crate::error::{Error, Result};
 use crate::net::{Channel, DisconnectReason, Event, PeerId, PeerSender};
 use bytes::{Bytes, BytesMut};
+use metrics::{Counter, counter};
 use packet::{Control, MAX_MSGS_PER_PACKET, Packet};
-use peer::{Peer, PeerTable};
+use peer::{Peer, PeerTable, Retransmits};
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
@@ -37,15 +38,60 @@ pub(crate) enum Out {
     Flush,
 }
 
-async fn send_packets(
-    socket: &UdpSocket,
-    addr: SocketAddr,
-    packets: impl IntoIterator<Item = Bytes>,
-) {
-    for packet in packets {
-        if let Err(e) = socket.send_to(&packet, addr).await {
-            warn!(peer = %addr, error = %e, "send failed");
+/// UdpSocket과 그 링크의 지표.
+/// counter는 datagram마다 macro로 찾지 않도록 링크를 시작할 때 한 번 만든다.
+/// 끊김 counter도 이유마다 미리 만든다. 첫 끊김에 처음 생긴 시계열은 1에서 시작해 Prometheus의 increase가 그 1을 보지 못한다.
+struct Socket {
+    inner: UdpSocket,
+    sent: Counter,
+    received: Counter,
+    disconnects: [Counter; DisconnectReason::ALL.len()],
+}
+
+impl Socket {
+    fn new(inner: UdpSocket, link: &'static str) -> Self {
+        Self {
+            inner,
+            sent: counter!("datagrams_sent_total", "link" => link),
+            received: counter!("datagrams_received_total", "link" => link),
+            disconnects: DisconnectReason::ALL.map(
+                |reason| counter!("disconnects_total", "link" => link, "reason" => reason.as_str()),
+            ),
         }
+    }
+
+    async fn recv(&self, buf: &mut BytesMut) -> std::io::Result<(usize, SocketAddr)> {
+        let received = self.inner.recv_buf_from(buf).await?;
+        self.received.increment(1);
+        Ok(received)
+    }
+
+    async fn send_to(&self, packet: &[u8], addr: SocketAddr) -> std::io::Result<()> {
+        self.inner.send_to(packet, addr).await?;
+        self.sent.increment(1);
+        Ok(())
+    }
+
+    async fn send(&self, addr: SocketAddr, packets: impl IntoIterator<Item = Bytes>) {
+        for packet in packets {
+            if let Err(e) = self.send_to(&packet, addr).await {
+                warn!(peer = %addr, error = %e, "send failed");
+            }
+        }
+    }
+
+    /// 앱에 Disconnected를 올리고 센다.
+    fn disconnected(
+        &self,
+        events: &mpsc::UnboundedSender<Event>,
+        addr: SocketAddr,
+        reason: DisconnectReason,
+    ) -> std::result::Result<(), mpsc::error::SendError<Event>> {
+        self.disconnects[reason as usize].increment(1);
+        events.send(Event::Disconnected {
+            peer: PeerId::Udp(addr),
+            reason,
+        })
     }
 }
 
@@ -66,8 +112,10 @@ fn server_salt(secret: &RandomState, addr: SocketAddr, client_salt: u64) -> u64 
 /// Large는 Data tick과 따로 도는 LARGE_TICK마다 보낸다.
 /// disconnect를 받은 peer, timeout 동안 패킷이 없던 peer, 재시도 한도를 넘긴 peer,
 /// shutdown 때 남아 있던 peer에는 Disconnected를 보낸다.
+/// link는 상대편 종류(node, gw, client, hub)이고 지표의 `link` 라벨 값이다.
 pub async fn serve<F: Future>(
     socket: UdpSocket,
+    link: &'static str,
     events: mpsc::UnboundedSender<Event>,
     shutdown: F,
     timeout: Duration,
@@ -75,8 +123,9 @@ pub async fn serve<F: Future>(
 ) -> Result<()> {
     tokio::pin!(shutdown);
 
+    let socket = Socket::new(socket, link);
     let secret = RandomState::new(); // server secret key
-    let mut table = PeerTable::new(timeout);
+    let mut table = PeerTable::new(timeout, Retransmits::new(link));
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Out)>();
     let mut recv_buf = BytesMut::with_capacity(CHUNK);
     let mut send_buf = BytesMut::with_capacity(CHUNK);
@@ -96,7 +145,7 @@ pub async fn serve<F: Future>(
         // recv_buf_from은 남은 공간에만 쓴다.
         recv_buf.reserve(MAX_PACKET_SIZE);
         tokio::select! {
-            res = socket.recv_buf_from(&mut recv_buf) => {
+            res = socket.recv(&mut recv_buf) => {
                 let (len, addr) = res?;
                 let packet = match Packet::decode(recv_buf.split_to(len).freeze(), &mut msgs) {
                     Ok(packet) => packet,
@@ -111,7 +160,7 @@ pub async fn serve<F: Future>(
                     // 상태를 남기지 않고 challenge로 답만 한다. 같은 request에는 같은 challenge가 간다.
                     Packet::Control(Control::Request { client_salt }) => {
                         let challenge = Control::Challenge { client_salt, server_salt: server_salt(&secret, addr, client_salt) };
-                        send_packets(&socket, addr, [challenge.encode()]).await;
+                        socket.send(addr, [challenge.encode()]).await;
                     }
                     // 2. Client: Response -> Server: Connected
                     Packet::Control(Control::Response { client_salt, server_salt: echoed }) => {
@@ -126,7 +175,7 @@ pub async fn serve<F: Future>(
                             existing => {
                                 // 같은 주소에서 새 token이 오면 상대가 다시 시작한 것이다. 이전 연결은 끊는다.
                                 if existing.is_some()
-                                    && events.send(Event::Disconnected { peer: PeerId::Udp(addr), reason: DisconnectReason::Replaced }).is_err()
+                                    && socket.disconnected(&events, addr, DisconnectReason::Replaced).is_err()
                                 {
                                     return Ok(());
                                 }
@@ -137,13 +186,13 @@ pub async fn serve<F: Future>(
                                 }
                             }
                         }
-                        send_packets(&socket, addr, [Control::Accept { token }.encode()]).await;
+                        socket.send(addr, [Control::Accept { token }.encode()]).await;
                     }
                     // 3. Client: Disconnect
                     Packet::Control(Control::Disconnect { token }) => {
                         if table.peers.get(&addr).is_some_and(|peer| peer.token == token) {
                             table.peers.remove(&addr);
-                            if events.send(Event::Disconnected { peer: PeerId::Udp(addr), reason: DisconnectReason::Remote }).is_err() {
+                            if socket.disconnected(&events, addr, DisconnectReason::Remote).is_err() {
                                 return Ok(());
                             }
                         }
@@ -186,7 +235,7 @@ pub async fn serve<F: Future>(
                             continue;
                         };
                         peer.receive(&header, msgs.drain(..), now, &mut payloads, &mut send_buf, &mut packets);
-                        send_packets(&socket, addr, packets.drain(..)).await;
+                        socket.send(addr, packets.drain(..)).await;
                         for (channel, payload) in payloads.drain(..) {
                             if events.send(Event::Message { peer: PeerId::Udp(addr), channel, payload }).is_err() {
                                 return Ok(());
@@ -209,7 +258,7 @@ pub async fn serve<F: Future>(
                 };
                 if flush && peer.has_unflushed() {
                     match peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets) {
-                        Ok(()) => send_packets(&socket, addr, packets.drain(..)).await,
+                        Ok(()) => socket.send(addr, packets.drain(..)).await,
                         Err(reason) => failed.push((addr, reason)),
                     }
                 }
@@ -217,13 +266,13 @@ pub async fn serve<F: Future>(
             _ = interval.tick() => {
                 let now = Instant::now();
                 for addr in table.remove_expired(now) {
-                    if events.send(Event::Disconnected { peer: PeerId::Udp(addr), reason: DisconnectReason::Timeout }).is_err() {
+                    if socket.disconnected(&events, addr, DisconnectReason::Timeout).is_err() {
                         return Ok(());
                     }
                 }
                 for (addr, peer) in &mut table.peers {
                     match peer.poll(now, &mut send_buf, &mut sendable, &mut packets) {
-                        Ok(()) => send_packets(&socket, *addr, packets.drain(..)).await,
+                        Ok(()) => socket.send(*addr, packets.drain(..)).await,
                         Err(reason) => failed.push((*addr, reason)),
                     }
                 }
@@ -232,7 +281,7 @@ pub async fn serve<F: Future>(
                 let now = Instant::now();
                 for (addr, peer) in &mut table.peers {
                     let acked = peer.poll_large(now, &mut send_buf, &mut packets);
-                    send_packets(&socket, *addr, packets.drain(..)).await;
+                    socket.send(*addr, packets.drain(..)).await;
                     if acked && events.send(Event::LargeAcked { peer: PeerId::Udp(*addr) }).is_err() {
                         return Ok(());
                     }
@@ -242,21 +291,15 @@ pub async fn serve<F: Future>(
                 // 남은 peer에 disconnect를 한 번 보내고, TCP처럼 앱에도 Disconnected를 보낸다 (ADR 0002).
                 // disconnect가 유실되면 상대는 자기 timeout으로 끊는다.
                 for (addr, peer) in &table.peers {
-                    send_packets(&socket, *addr, [Control::Disconnect { token: peer.token }.encode()]).await;
-                    let _ = events.send(Event::Disconnected { peer: PeerId::Udp(*addr), reason: DisconnectReason::Shutdown });
+                    socket.send(*addr, [Control::Disconnect { token: peer.token }.encode()]).await;
+                    let _ = socket.disconnected(&events, *addr, DisconnectReason::Shutdown);
                 }
                 return Ok(());
             }
         }
         for (addr, reason) in failed.drain(..) {
             table.peers.remove(&addr);
-            if events
-                .send(Event::Disconnected {
-                    peer: PeerId::Udp(addr),
-                    reason,
-                })
-                .is_err()
-            {
+            if socket.disconnected(&events, addr, reason).is_err() {
                 return Ok(());
             }
         }
@@ -266,14 +309,17 @@ pub async fn serve<F: Future>(
 /// server에 request를 tick마다 보내고, challenge를 받으면 response로 바꿔 보낸다.
 /// accept를 받으면 Connected를 보내고, 그 연결 하나로 serve와 같이 주고받는다.
 /// timeout 안에 accept가 없으면 Error::Timeout을 돌려준다. 연결이 끊기거나 shutdown이 끝나면 Disconnected를 보내고 Ok로 끝난다.
+/// link는 serve와 같다.
 pub async fn connect<F: Future>(
     socket: UdpSocket,
+    link: &'static str,
     server: SocketAddr,
     events: mpsc::UnboundedSender<Event>,
     shutdown: F,
     timeout: Duration,
     tick_interval: Duration,
 ) -> Result<()> {
+    let socket = Socket::new(socket, link);
     let mut shutdown = std::pin::pin!(shutdown);
     // 같은 주소에서 다시 연결해도 상대가 새 연결로 알아보도록 연결마다 다른 값을 쓴다.
     let client_salt = RandomState::new().build_hasher().finish(); // 무작위 난수로 client salt 생성
@@ -300,7 +346,7 @@ pub async fn connect<F: Future>(
                 }
                 socket.send_to(&sending.encode(), server).await?;
             }
-            res = socket.recv_buf_from(&mut recv_buf) => {
+            res = socket.recv(&mut recv_buf) => {
                 let (len, addr) = res?;
                 let datagram = recv_buf.split_to(len).freeze();
                 if addr != server {
@@ -324,7 +370,7 @@ pub async fn connect<F: Future>(
         }
     };
 
-    let mut peer = Peer::new(server, token, Instant::now());
+    let mut peer = Peer::new(server, token, Instant::now(), &Retransmits::new(link));
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Out)>();
     let mut large_interval = tokio::time::interval(large::LARGE_TICK);
     large_interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -343,7 +389,7 @@ pub async fn connect<F: Future>(
     let reason = loop {
         recv_buf.reserve(MAX_PACKET_SIZE);
         tokio::select! {
-            res = socket.recv_buf_from(&mut recv_buf) => {
+            res = socket.recv(&mut recv_buf) => {
                 let (len, addr) = res?;
                 let datagram = recv_buf.split_to(len).freeze();
                 if addr != server {
@@ -391,7 +437,7 @@ pub async fn connect<F: Future>(
                     Packet::Data(header) => {
                         peer.touch(now);
                         peer.receive(&header, msgs.drain(..), now, &mut payloads, &mut send_buf, &mut packets);
-                        send_packets(&socket, server, packets.drain(..)).await;
+                        socket.send(server, packets.drain(..)).await;
                         for (channel, payload) in payloads.drain(..) {
                             if events.send(Event::Message { peer: PeerId::Udp(server), channel, payload }).is_err() {
                                 return Ok(());
@@ -410,7 +456,7 @@ pub async fn connect<F: Future>(
                 };
                 if flush && peer.has_unflushed() {
                     match peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets) {
-                        Ok(()) => send_packets(&socket, server, packets.drain(..)).await,
+                        Ok(()) => socket.send(server, packets.drain(..)).await,
                         Err(reason) => break reason,
                     }
                 }
@@ -421,28 +467,25 @@ pub async fn connect<F: Future>(
                     break DisconnectReason::Timeout;
                 }
                 match peer.poll(now, &mut send_buf, &mut sendable, &mut packets) {
-                    Ok(()) => send_packets(&socket, server, packets.drain(..)).await,
+                    Ok(()) => socket.send(server, packets.drain(..)).await,
                     Err(reason) => break reason,
                 }
             }
             _ = large_interval.tick() => {
                 let acked = peer.poll_large(Instant::now(), &mut send_buf, &mut packets);
-                send_packets(&socket, server, packets.drain(..)).await;
+                socket.send(server, packets.drain(..)).await;
                 if acked && events.send(Event::LargeAcked { peer: PeerId::Udp(server) }).is_err() {
                     return Ok(());
                 }
             }
             _ = &mut shutdown => {
                 // disconnect를 한 번 보낸다. 유실되면 서버는 자기 timeout으로 끊는다.
-                send_packets(&socket, server, [Control::Disconnect { token }.encode()]).await;
+                socket.send(server, [Control::Disconnect { token }.encode()]).await;
                 break DisconnectReason::Shutdown;
             }
         }
     };
-    let _ = events.send(Event::Disconnected {
-        peer: PeerId::Udp(server),
-        reason,
-    });
+    let _ = socket.disconnected(&events, server, reason);
     Ok(())
 }
 
@@ -468,6 +511,7 @@ mod tests {
 
         let handle = tokio::spawn(serve(
             server_sock,
+            "test",
             events_tx,
             async move {
                 let _ = shutdown_rx.await;
@@ -1386,6 +1430,7 @@ mod tests {
         let (client_events_tx, mut client_events) = mpsc::unbounded_channel();
         let client_handle = tokio::spawn(connect(
             client_sock,
+            "test",
             server_addr,
             client_events_tx,
             std::future::pending::<()>(),
@@ -1439,6 +1484,7 @@ mod tests {
         let (client_events_tx, mut client_events) = mpsc::unbounded_channel();
         tokio::spawn(connect(
             client_sock,
+            "test",
             server_addr,
             client_events_tx,
             std::future::pending::<()>(),
@@ -1488,6 +1534,7 @@ mod tests {
         let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
         let handle = tokio::spawn(connect(
             client,
+            "test",
             server.local_addr().unwrap(),
             events_tx,
             async move {
@@ -1556,6 +1603,7 @@ mod tests {
         let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
         let handle = tokio::spawn(connect(
             client,
+            "test",
             server.local_addr().unwrap(),
             events_tx,
             async move {
@@ -1608,6 +1656,7 @@ mod tests {
 
         let err = connect(
             client_sock,
+            "test",
             silent.local_addr().unwrap(),
             events_tx,
             std::future::pending::<()>(),

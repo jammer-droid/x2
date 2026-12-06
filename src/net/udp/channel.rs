@@ -2,6 +2,7 @@ use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use metrics::Counter;
 use tracing::debug;
 
 use super::packet::{Msg, MsgChannel};
@@ -14,10 +15,18 @@ pub const COUNT: usize = 3;
 /// 채널을 MsgChannel 선언 순서대로 하나씩 만든다. Peer는 `channel as usize`로 찾는다.
 /// 이 순서가 DataLink::poll이 패킷을 채우는 순서(Ordered, Unordered, Unreliable)라서 HashMap이 아니라 배열에 둔다.
 /// Ordered와 Unordered는 수신 창이 앞선 메시지를 붙잡는지(hold)만 다르다.
-pub fn new_all() -> [Chan; COUNT] {
+pub fn new_all(ordered_retransmits: Counter, unordered_retransmits: Counter) -> [Chan; COUNT] {
     [
-        Chan::Reliable(Reliable::new(MsgChannel::Ordered, true)),
-        Chan::Reliable(Reliable::new(MsgChannel::Unordered, false)),
+        Chan::Reliable(Reliable::new(
+            MsgChannel::Ordered,
+            true,
+            ordered_retransmits,
+        )),
+        Chan::Reliable(Reliable::new(
+            MsgChannel::Unordered,
+            false,
+            unordered_retransmits,
+        )),
         Chan::Unreliable(Unreliable::default()),
     ]
 }
@@ -96,11 +105,12 @@ pub struct Reliable {
     /// pending에 있는 msg_id 목록
     order: VecDeque<u16>,
     window: RecvWindow,
+    retransmits: Counter,
 }
 
 impl Reliable {
     /// hold: true면 Ordered, false면 Unordered
-    fn new(channel: MsgChannel, hold: bool) -> Self {
+    fn new(channel: MsgChannel, hold: bool, retransmits: Counter) -> Self {
         Self {
             channel,
             next_id: 0,
@@ -110,6 +120,7 @@ impl Reliable {
                 hold,
                 ..Default::default()
             },
+            retransmits,
         }
     }
 
@@ -158,6 +169,7 @@ impl Reliable {
                         return Err(DisconnectReason::RetriesExceeded);
                     }
                     pending.retries += 1;
+                    self.retransmits.increment(1);
                     debug!(channel = ?self.channel, msg_id, retries = pending.retries, ?interval, "retransmit");
                 }
                 // 재전송 간격이 아직 지나지 않은 메시지
@@ -284,7 +296,7 @@ mod tests {
 
     #[test]
     fn send_retransmits_after_rto_until_acked() {
-        let mut channel = Reliable::new(Ordered, true);
+        let mut channel = Reliable::new(Ordered, true, Counter::noop());
         let t0 = Instant::now();
 
         channel.enqueue(Bytes::new(), Bytes::from_static(b"hello"));
@@ -322,7 +334,7 @@ mod tests {
 
     #[test]
     fn send_doubles_retransmit_interval_up_to_max_rto() {
-        let mut channel = Reliable::new(Ordered, true);
+        let mut channel = Reliable::new(Ordered, true, Counter::noop());
         let mut t = Instant::now();
         channel.enqueue(Bytes::new(), Bytes::from_static(b"ping"));
         assert_eq!(sendable(&mut channel, t, MAX_RETRIES).unwrap().len(), 1);
@@ -343,7 +355,7 @@ mod tests {
 
     #[test]
     fn send_fails_after_max_retries() {
-        let mut channel = Reliable::new(Ordered, true);
+        let mut channel = Reliable::new(Ordered, true, Counter::noop());
         let mut t = Instant::now();
         channel.enqueue(Bytes::new(), Bytes::from_static(b"ping"));
         assert_eq!(sendable(&mut channel, t, MAX_RETRIES).unwrap().len(), 1);
@@ -370,7 +382,7 @@ mod tests {
 
     #[test]
     fn send_counts_msg_ids_per_channel() {
-        let mut channels = new_all();
+        let mut channels = new_all(Counter::noop(), Counter::noop());
 
         channels[Ordered as usize].enqueue(Bytes::new(), Bytes::from_static(b"o0"));
         channels[Unordered as usize].enqueue(Bytes::new(), Bytes::from_static(b"u0"));

@@ -26,6 +26,30 @@ pub enum DisconnectReason {
     Error,
 }
 
+impl DisconnectReason {
+    /// 선언 순서다. `reason as usize`로 찾는다.
+    pub const ALL: [Self; 6] = [
+        Self::Remote,
+        Self::Timeout,
+        Self::RetriesExceeded,
+        Self::Replaced,
+        Self::Shutdown,
+        Self::Error,
+    ];
+
+    /// 지표의 `reason` 라벨 값. variant 이름이다.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Remote => "Remote",
+            Self::Timeout => "Timeout",
+            Self::RetriesExceeded => "RetriesExceeded",
+            Self::Replaced => "Replaced",
+            Self::Shutdown => "Shutdown",
+            Self::Error => "Error",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PeerId {
     Tcp(SocketAddr),
@@ -49,6 +73,19 @@ pub enum Channel {
     /// 나눠서는 쓸 수 없고, 다음 것이 덮어쓰는 데이터(통째로 델타 압축한 스냅샷 같은 것)를 위한 것이다.
     /// 받는 쪽은 최신 메시지 하나만 모으고, 늦게 온 옛 메시지는 버린다.
     Fragment,
+}
+
+impl Channel {
+    /// 지표의 `channel` 라벨 값. variant 이름이다.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ordered => "Ordered",
+            Self::Unordered => "Unordered",
+            Self::Unreliable => "Unreliable",
+            Self::Large => "Large",
+            Self::Fragment => "Fragment",
+        }
+    }
 }
 
 pub enum Event {

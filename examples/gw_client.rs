@@ -28,6 +28,7 @@ async fn main() -> Result<()> {
     let (events_tx, mut events) = mpsc::unbounded_channel();
     let net = tokio::spawn(udp::connect(
         socket,
+        "gw",
         gw,
         events_tx,
         tokio::signal::ctrl_c(),
