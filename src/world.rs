@@ -5,6 +5,7 @@ use std::collections::hash_map::Entry;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
+use metrics::histogram;
 use prost::Message;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, MissedTickBehavior, sleep, sleep_until};
@@ -221,9 +222,11 @@ pub async fn run<G: Game>(
     // 보낼 Update를 앞에서부터 잘라 쓴다. 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
     let mut buf = BytesMut::with_capacity(UPDATE_BUF);
     loop {
+        let due = tick_start(start, n, offset);
         tokio::select! {
             // 기한이 지났으면 바로 돌아와, 밀린 tick을 연달아 돈다.
-            _ = sleep_until(tick_start(start, n, offset)) => {
+            _ = sleep_until(due) => {
+                let woke = Instant::now();
                 for body in pending.drain(..) {
                     match body {
                         Body::Welcome(w) => {
@@ -293,6 +296,8 @@ pub async fn run<G: Game>(
                 }
                 // tick을 마치며 flush해 net tick을 기다리지 않고 보낸다.
                 let _ = hub.flush();
+                histogram!("sim_tick_duration_seconds").record(woke.elapsed());
+                histogram!("sim_tick_start_delay_seconds").record(woke.duration_since(due));
                 n += 1;
             }
             _ = resync.tick() => {
