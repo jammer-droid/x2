@@ -15,6 +15,7 @@ public class X2Client : MonoBehaviour
 {
     [SerializeField] string gwAddress = "127.0.0.1:9003";
     [SerializeField] Texture2D sheet; // Kenney Roguelike/RPG pack의 타일 시트
+    [SerializeField] Texture2D characterSheet; // Kenney Roguelike Characters pack의 시트
 
     [DllImport("x2")] static extern IntPtr x2_connect(string addr);
     [DllImport("x2")] static extern int x2_poll(IntPtr c, byte[] buf, UIntPtr cap);
@@ -66,22 +67,24 @@ public class X2Client : MonoBehaviour
     uint seq; // 마지막으로 보낸 입력의 번호
     float nextInput; // 다음 입력을 보낼 시각
     Camera cam;
-    Sprite square;
+    readonly Sprite[] characters = new Sprite[14];
     Tilemap ground, decor;
     Tile[] grass, road, plaza, flowers, weeds;
 
     void Start()
     {
         cam = Camera.main;
-        square = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f), 1, 0, SpriteMeshType.FullRect);
+        // 캐릭터 시트 왼쪽 두 열의 5~11행이 미리 조합된 캐릭터다.
+        for (int i = 0; i < characters.Length; i++)
+            characters[i] = Cell(characterSheet, i % 2, 5 + i / 2);
         var grid = new GameObject("Map").AddComponent<Grid>();
         ground = Layer(grid, "Ground", 0);
         decor = Layer(grid, "Decor", 1);
-        grass = new[] { Cell(5, 0), Cell(5, 1) };
-        road = new[] { Cell(6, 0), Cell(6, 1) };
-        plaza = new[] { Cell(7, 0), Cell(7, 1) };
-        flowers = new[] { Cell(28, 9), Cell(29, 9), Cell(30, 9), Cell(31, 9) };
-        weeds = new[] { Cell(22, 10), Cell(48, 2), Cell(48, 4) };
+        grass = new[] { Floor(5, 0), Floor(5, 1) };
+        road = new[] { Floor(6, 0), Floor(6, 1) };
+        plaza = new[] { Floor(7, 0), Floor(7, 1) };
+        flowers = new[] { Floor(28, 9), Floor(29, 9), Floor(30, 9), Floor(31, 9) };
+        weeds = new[] { Floor(22, 10), Floor(48, 2), Floor(48, 4) };
 
         client = x2_connect(gwAddress);
         if (client == IntPtr.Zero)
@@ -96,11 +99,15 @@ public class X2Client : MonoBehaviour
         return layer.GetComponent<Tilemap>();
     }
 
-    /// 시트의 (col, row) 칸으로 만든 타일. 칸은 16px이고 칸 사이에 1px이 있다. row는 위에서부터 센다.
-    Tile Cell(int col, int row)
+    /// 시트 from의 (col, row) 칸. 두 시트 모두 칸은 16px이고 칸 사이에 1px이 있다. row는 위에서부터 센다.
+    static Sprite Cell(Texture2D from, int col, int row) =>
+        Sprite.Create(from, new Rect(col * 17, from.height - row * 17 - 16, 16, 16), new Vector2(0.5f, 0.5f), 16, 0, SpriteMeshType.FullRect);
+
+    /// 타일 시트의 (col, row) 칸으로 만든 타일
+    Tile Floor(int col, int row)
     {
         var tile = ScriptableObject.CreateInstance<Tile>();
-        tile.sprite = Sprite.Create(sheet, new Rect(col * 17, sheet.height - row * 17 - 16, 16, 16), new Vector2(0.5f, 0.5f), 16, 0, SpriteMeshType.FullRect);
+        tile.sprite = Cell(sheet, col, row);
         return tile;
     }
 
@@ -150,10 +157,10 @@ public class X2Client : MonoBehaviour
         if (!entities.TryGetValue(u.Id, out var e))
         {
             var renderer = new GameObject($"entity {u.Id}").AddComponent<SpriteRenderer>();
-            renderer.sprite = square;
+            // entity마다 id로 캐릭터 하나를 고른다.
+            renderer.sprite = characters[u.Id % characters.Length];
             renderer.sortingOrder = 2;
             renderer.transform.position = to;
-            renderer.transform.localScale = Vector3.one * 0.8f;
             e = new Entity { renderer = renderer };
             entities.Add(u.Id, e);
         }
@@ -190,7 +197,6 @@ public class X2Client : MonoBehaviour
         {
             Vector2 p = Vector2.Lerp(e.from, e.to, (Time.time - e.at) / SimTick);
             e.renderer.transform.position = p;
-            e.renderer.color = id == mine ? Color.yellow : Color.blue;
             if (id == mine)
             {
                 cam.transform.position = new Vector3(p.x, p.y, -10);

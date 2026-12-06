@@ -463,6 +463,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::X2Client
   gwAddress: 100.83.56.70:9003
   sheet: {fileID: 2800000, guid: 1af7775dd4e264d5d85881b0ac1f1cf8, type: 3}
+  characterSheet: {fileID: 2800000, guid: 59a925e3dba54d489462370b7c29d60a, type: 3}
 --- !u!4 &1940297242
 Transform:
   m_ObjectHideFlags: 0
