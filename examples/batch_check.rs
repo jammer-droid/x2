@@ -127,12 +127,12 @@ async fn main() -> Result<()> {
         return Err(Error::Timeout);
     };
 
-    // 구역마다 같은 수가 가도록 x를 고르게 편다.
+    // 구역마다 같은 수가 가도록 x를 고르게 펴고 y는 아래 절반과 위 절반을 번갈아 고른다. 2×2 구역 배치에서는 entity 수가 4의 배수일 때 같다.
     for i in 0..entities {
         let spawn = Spawn {
             id: 0,
             x: WORLD_MAX * (i as f32 + 0.5) / entities as f32,
-            y: WORLD_MAX / 2.0,
+            y: WORLD_MAX * if i % 2 == 0 { 0.25 } else { 0.75 },
         };
         let mut packet = Packet {
             body: Some(Body::Spawn(spawn)),

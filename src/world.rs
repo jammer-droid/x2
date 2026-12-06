@@ -31,6 +31,11 @@ const RESYNC_THRESHOLD_US: i64 = 2_000;
 // Update를 쓰는 버퍼 덩어리. net의 송수신 버퍼 덩어리와 같은 크기다.
 const UPDATE_BUF: usize = 64 * 1024;
 
+/// p가 범위 a 이상 b 미만 안인가. b가 WORLD_MAX면 그것도 포함한다. hub와 node가 구역의 범위를 이 뜻으로 읽는다.
+pub fn within([a, b]: [f32; 2], p: f32) -> bool {
+    p >= a && (p < b || b == WORLD_MAX)
+}
+
 /// 게임 계층. entity가 무엇이고 한 sim tick에 무엇을 하는지 정한다.
 pub trait Game {
     /// `Update.state`에 싣는 게임 상태
@@ -217,7 +222,7 @@ pub async fn run<G: Game>(
 
     let mut me = None; // Welcome이 알려 준 내 node id
     let mut phase = Phase::Joining;
-    let mut range = None; // 맡은 구역의 (x_min, x_max). Welcome을 반영하면 정해진다.
+    let mut range = None; // 맡은 구역의 x 범위와 y 범위. Welcome을 반영하면 정해진다.
     let mut despawned = Vec::new(); // Welcome 전에 받은 Despawn id. 스냅샷에서 되살리지 않는다.
     let mut entities: HashMap<u32, Entity<G::State>> = HashMap::new(); // 아는 entity의 최신 상태
     let dt = SIM_TICK.as_secs_f32();
@@ -235,9 +240,9 @@ pub async fn run<G: Game>(
                 for body in pending.drain(..) {
                     match body {
                         Body::Welcome(w) => {
-                            info!(node = w.node, zone, x_min = w.x_min, x_max = w.x_max, entities = w.entities.len(), tick = n, "welcome");
+                            info!(node = w.node, zone, x_min = w.x_min, x_max = w.x_max, y_min = w.y_min, y_max = w.y_max, entities = w.entities.len(), tick = n, "welcome");
                             me = Some(w.node);
-                            range = Some((w.x_min, w.x_max));
+                            range = Some(([w.x_min, w.x_max], [w.y_min, w.y_max]));
                             // Welcome은 Large라 뒤에 보낸 Spawn·Update·Despawn이 먼저 와 있을 수 있다. 그쪽이 더 새 상태다.
                             for u in w.entities {
                                 if !despawned.contains(&u.id)
@@ -292,16 +297,16 @@ pub async fn run<G: Game>(
                 }
                 // 위치가 맡은 구역 안인 entity만 움직인다. 넘겨받은 entity는 받은 게임 상태에서 이어서 움직인다.
                 if phase.steps(n)
-                    && let Some((x_min, x_max)) = range
+                    && let Some((xs, ys)) = range
                 {
-                    let inside = |x: f32| x >= x_min && (x < x_max || x_max == WORLD_MAX);
+                    let inside = |x: f32, y: f32| within(xs, x) && within(ys, y);
                     for (id, e) in &mut entities {
-                        if !inside(e.x) {
+                        if !inside(e.x, e.y) {
                             continue;
                         }
                         game.step(&mut e.x, &mut e.y, &mut e.state, dt);
                         // 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 보낸다.
-                        let channel = if inside(e.x) { Channel::Unreliable } else { Channel::Ordered };
+                        let channel = if inside(e.x, e.y) { Channel::Unreliable } else { Channel::Ordered };
                         let head = Update { id: *id, tick: n, x: e.x, y: e.y, state: Bytes::new() };
                         head.encode_head(e.state.encoded_len(), &mut buf);
                         e.state.encode(&mut buf).expect("BytesMut grows to fit");

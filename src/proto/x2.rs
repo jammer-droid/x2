@@ -42,7 +42,7 @@ pub struct Join {
     #[prost(uint32, tag = "1")]
     pub zone: u32,
 }
-/// hub→node. Large. Join의 답. node id는 hub가 접속마다 매긴다. 맡은 구역은 x_min 이상 x_max 미만이고, x_max가 WORLD_MAX면 그것도 포함한다.
+/// hub→node. Large. Join의 답. node id는 hub가 접속마다 매긴다. 맡은 구역은 x와 y 각각 min 이상 max 미만이고, max가 WORLD_MAX면 그것도 포함한다.
 /// entities는 위치가 그 구역 안인 entity다. Spawn·Update와 채널이 달라 그것들보다 늦게 올 수 있다.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Welcome {
@@ -54,6 +54,10 @@ pub struct Welcome {
     pub x_max: f32,
     #[prost(message, repeated, tag = "4")]
     pub entities: ::prost::alloc::vec::Vec<Update>,
+    #[prost(float, tag = "5")]
+    pub y_min: f32,
+    #[prost(float, tag = "6")]
+    pub y_max: f32,
 }
 /// hub→node. Ordered. Join의 답으로 Welcome 대신 보낸다. 구역의 소유 변경이 진행 중이거나 없는 구역 번호다.
 /// node는 0이 아닌 종료 코드로 끝나고, supervisor의 재시작이 재시도다.

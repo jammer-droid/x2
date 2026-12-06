@@ -39,8 +39,8 @@ public class X2Client : MonoBehaviour
     const int World = 1000;
     // 한 번에 채우는 바닥 조각의 한 변(타일). World를 나눈다.
     const int Chunk = 25;
-    // 시작 지점. 로컬 구역 배치(config/hub.toml)의 경계 x = 250 바로 왼쪽이다.
-    static readonly Vector2Int start = new(245, 500);
+    // 시작 지점. 로컬 구역 배치(config/hub.toml)의 네 구역이 만나는 (500, 500)에서 왼쪽 아래로 5칸이다.
+    static readonly Vector2Int start = new(495, 495);
     static readonly (Key key, Direction direction)[] keys =
     {
         (Key.W, Direction.Up), (Key.S, Direction.Down), (Key.A, Direction.Left), (Key.D, Direction.Right),

@@ -50,6 +50,7 @@ impl Default for Config {
             gw_addr: "127.0.0.1:9002".into(),
             zones: vec![Zone {
                 x: [0.0, WORLD_MAX],
+                y: [0.0, WORLD_MAX],
             }],
             metrics_addr: None,
         }
@@ -224,7 +225,7 @@ fn zone_owner_changed(
             warn!(peer = ?other, error = %e, "send to node failed");
         }
     }
-    for request in held.extract_if(.., |r| zones.zone_of(r.x) == h.zone as usize) {
+    for request in held.extract_if(.., |r| zones.zone_of(r.x, r.y) == h.zone as usize) {
         spawn(
             entities,
             next_id,
@@ -297,7 +298,7 @@ async fn run(
                             body: Some(Body::Join(Join { zone })),
                         }) => {
                             let (node, tx) = &nodes[&peer];
-                            let [x_min, x_max] = match zones.join(peer, zone, micros()) {
+                            let Zone { x: [x_min, x_max], y: [y_min, y_max] } = match zones.join(peer, zone, micros()) {
                                 Ok(range) => range,
                                 Err(reason) => {
                                     warn!(?peer, node, zone, ?reason, now_tick = now_tick(), "join rejected");
@@ -307,9 +308,9 @@ async fn run(
                                     continue;
                                 }
                             };
-                            let snapshot: Vec<Update> = entities.values().filter(|e| zones.zone_of(e.update.x) == zone as usize).map(|e| e.update.clone()).collect();
+                            let snapshot: Vec<Update> = entities.values().filter(|e| zones.zone_of(e.update.x, e.update.y) == zone as usize).map(|e| e.update.clone()).collect();
                             info!(?peer, node, zone, entities = snapshot.len(), "join");
-                            let welcome = Packet { body: Some(Body::Welcome(Welcome { node: *node, x_min, x_max, entities: snapshot })) };
+                            let welcome = Packet { body: Some(Body::Welcome(Welcome { node: *node, x_min, x_max, y_min, y_max, entities: snapshot })) };
                             if let Err(e) = tx.send(Channel::Large, Bytes::from(welcome.encode_to_vec())) {
                                 warn!(?peer, error = %e, "send to node failed");
                             }
@@ -335,7 +336,7 @@ async fn run(
                                 unknown_id.counter.increment(1);
                                 continue;
                             };
-                            let from = zones.zone_of(e.update.x);
+                            let from = zones.zone_of(e.update.x, e.update.y);
                             let dropped = if zones.authority(from, u.tick) != Some(peer) {
                                 Some(&not_authority)
                             } else if u.tick <= e.update.tick {
@@ -356,7 +357,7 @@ async fn run(
                                 not_single_field.counter.increment(1);
                                 continue;
                             };
-                            let to = zones.zone_of(u.x);
+                            let to = zones.zone_of(u.x, u.y);
                             debug!(?peer, zone = to, id = u.id, tick = u.tick, now_tick, x = u.x, y = u.y, "update");
                             // 받은 바이트를 다시 인코딩하지 않고 그대로 넘긴다. 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 넘긴다.
                             let channel = if to == from { Channel::Unreliable } else { Channel::Ordered };
@@ -406,7 +407,7 @@ async fn run(
                             Ok(Packet {
                                 body: Some(Body::Spawn(Spawn { x, y, .. })),
                             }) => {
-                                let zone = zones.zone_of(x);
+                                let zone = zones.zone_of(x, y);
                                 let request = SpawnRequest { client: (peer, client), x, y };
                                 // 그 tick의 권한 node가 아니라 가장 최근에 정해진 소유 node에 넘긴다. 이양이 정해진 구역의 옛 소유 node는 마지막 tick 뒤에 받은 spawn을 움직이지 않고 끝난다.
                                 // 소유 node가 없으면 쥐고 있는다. hub는 게임 상태를 만들 수 없어 id도 넘길 때 매긴다(docs/adr/0012).
@@ -425,7 +426,7 @@ async fn run(
                             }) => {
                                 if let Some(e) = entities.get(&id)
                                     && e.client == (peer, client)
-                                    && let Some(node) = zones.authority(zones.zone_of(e.update.x), now_tick())
+                                    && let Some(node) = zones.authority(zones.zone_of(e.update.x, e.update.y), now_tick())
                                     && let Err(e) = nodes[&node].1.send(Channel::Unreliable, payload)
                                 {
                                     warn!(peer = ?node, error = %e, "send to node failed");

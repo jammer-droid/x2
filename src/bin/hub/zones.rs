@@ -5,7 +5,7 @@ use serde::Deserialize;
 use x2::SIM_TICK;
 use x2::error::{Error, Result};
 use x2::net::PeerId;
-use x2::world::WORLD_MAX;
+use x2::world::{WORLD_MAX, within};
 
 // sim tick 하나의 길이(µs). 시각(µs)과 tick을 오갈 때 쓴다.
 const TICK_US: u64 = SIM_TICK.as_micros() as u64;
@@ -15,10 +15,11 @@ const RTT_FACTOR: u64 = 3;
 // tick 위상도 hub와 조금 어긋나 여유가 tick 한두 개로 줄어든다.
 const MIN_RTT: u64 = TICK_US;
 
-/// 구역 하나. y는 월드 전체다.
-#[derive(Deserialize)]
+/// 구역 하나. x와 y 범위를 가진 직사각형이다(docs/adr/0016).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 pub struct Zone {
-    pub x: [f32; 2], // a 이상 b 미만. 마지막 구역만 WORLD_MAX를 포함한다.
+    pub x: [f32; 2], // a 이상 b 미만. b가 WORLD_MAX면 그것도 포함한다.
+    pub y: [f32; 2], // x와 같다.
 }
 
 /// 구역 하나의 소유. tick < from_tick이면 prev, tick ≥ from_tick이면 node가 권한 node다.
@@ -64,21 +65,31 @@ pub enum Rejected {
 }
 
 impl Zones {
-    /// 구역 배치가 x 0부터 WORLD_MAX까지 빈틈과 겹침 없이 덮어야 한다.
+    /// 구역 배치가 월드(x와 y 모두 0부터 WORLD_MAX)를 빈틈과 겹침 없이 덮어야 한다.
+    /// 구역이 모두 월드 안에 있고 서로 겹치지 않으면, 넓이의 합이 월드의 넓이와 같을 때 빈틈이 없다.
     pub fn new(zones: Vec<Zone>) -> Result<Self> {
-        let mut a = 0.0;
+        let overlaps = |p: [f32; 2], q: [f32; 2]| p[0] < q[1] && q[0] < p[1];
+        let mut area = 0.0;
         for (i, zone) in zones.iter().enumerate() {
-            if zone.x[0] != a || zone.x[1] <= a {
-                return Err(Error::Config(format!(
-                    "zones[{i}].x = {:?}: must start at {a} and end after it",
-                    zone.x
-                )));
+            for (axis, [a, b]) in [("x", zone.x), ("y", zone.y)] {
+                if !(0.0 <= a && a < b && b <= WORLD_MAX) {
+                    return Err(Error::Config(format!(
+                        "zones[{i}].{axis} = [{a}, {b}]: must start at 0 or later, end after it, and end by WORLD_MAX {WORLD_MAX}"
+                    )));
+                }
             }
-            a = zone.x[1];
+            if let Some(j) = zones[..i]
+                .iter()
+                .position(|other| overlaps(other.x, zone.x) && overlaps(other.y, zone.y))
+            {
+                return Err(Error::Config(format!("zones[{j}] and zones[{i}] overlap")));
+            }
+            area += f64::from(zone.x[1] - zone.x[0]) * f64::from(zone.y[1] - zone.y[0]);
         }
-        if a != WORLD_MAX {
+        let world = f64::from(WORLD_MAX) * f64::from(WORLD_MAX);
+        if area != world {
             return Err(Error::Config(format!(
-                "zones end at {a}, not WORLD_MAX {WORLD_MAX}"
+                "zones cover {area} of the world's {world}"
             )));
         }
         Ok(Self {
@@ -88,11 +99,11 @@ impl Zones {
         })
     }
 
-    /// x를 담은 구역 번호
-    pub fn zone_of(&self, x: f32) -> usize {
+    /// (x, y)를 담은 구역 번호. 월드 밖의 점은 마지막 구역으로 본다.
+    pub fn zone_of(&self, x: f32, y: f32) -> usize {
         self.zones
             .iter()
-            .position(|z| x < z.x[1])
+            .position(|z| within(z.x, x) && within(z.y, y))
             .unwrap_or(self.zones.len() - 1)
     }
 
@@ -112,8 +123,8 @@ impl Zones {
     }
 
     /// node가 now(µs)에 구역 zone으로 join했다. Welcome에 실을 범위를 돌려준다.
-    pub fn join(&mut self, node: PeerId, zone: u32, now: u64) -> Result<[f32; 2], Rejected> {
-        let range = self.zones.get(zone as usize).ok_or(Rejected::NoSuchZone)?.x;
+    pub fn join(&mut self, node: PeerId, zone: u32, now: u64) -> Result<Zone, Rejected> {
+        let range = *self.zones.get(zone as usize).ok_or(Rejected::NoSuchZone)?;
         // 소유 변경은 구역마다 한 번에 하나다. 진행 중인 join을 덮어쓰면 그 join이 끝나지 않고,
         // from_tick 전에 다음 소유 변경을 정하면 약속한 from_tick보다 먼저 권한 node가 바뀐다.
         let slot = &mut self.joining[zone as usize];
@@ -242,8 +253,44 @@ mod tests {
     fn one_zone() -> Zones {
         Zones::new(vec![Zone {
             x: [0.0, WORLD_MAX],
+            y: [0.0, WORLD_MAX],
         }])
         .unwrap()
+    }
+
+    /// 월드를 x와 y의 가운데에서 나눈 2×2. 구역 번호는 아래 왼쪽, 아래 오른쪽, 위 왼쪽, 위 오른쪽 순이다.
+    fn grid() -> Vec<Zone> {
+        let (low, high) = ([0.0, 500.0], [500.0, WORLD_MAX]);
+        vec![
+            Zone { x: low, y: low },
+            Zone { x: high, y: low },
+            Zone { x: low, y: high },
+            Zone { x: high, y: high },
+        ]
+    }
+
+    #[test]
+    fn zone_of_reads_both_axes_and_includes_the_far_edges_of_the_world() {
+        let zones = Zones::new(grid()).unwrap();
+
+        assert_eq!(zones.zone_of(499.9, 499.9), 0);
+        assert_eq!(zones.zone_of(500.0, 499.9), 1);
+        assert_eq!(zones.zone_of(499.9, 500.0), 2);
+        assert_eq!(zones.zone_of(500.0, 500.0), 3);
+        assert_eq!(zones.zone_of(WORLD_MAX, 0.0), 1);
+        assert_eq!(zones.zone_of(0.0, WORLD_MAX), 2);
+        assert_eq!(zones.zone_of(WORLD_MAX, WORLD_MAX), 3);
+    }
+
+    #[test]
+    fn layout_with_a_gap_or_an_overlap_is_rejected() {
+        let mut gap = grid();
+        gap.pop();
+        assert!(Zones::new(gap).is_err());
+
+        let mut overlap = grid();
+        overlap[3].x = [400.0, WORLD_MAX];
+        assert!(Zones::new(overlap).is_err());
     }
 
     /// node가 구역 0으로 join하고, `all_replied`로 정해진 소유 변경을 돌려준다.

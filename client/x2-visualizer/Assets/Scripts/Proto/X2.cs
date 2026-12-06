@@ -29,30 +29,31 @@ namespace X2 {
             "C0VudGl0eVN0YXRlEhoKBnVwZGF0ZRgBIAEoCzIKLngyLlVwZGF0ZRIMCgR6",
             "b25lGAIgASgNIh0KCFRpbWVTeW5jEhEKCW5vZGVfdGltZRgBIAEoBCI0Cg1U",
             "aW1lU3luY1JlcGx5EhEKCW5vZGVfdGltZRgBIAEoBBIQCghodWJfdGltZRgC",
-            "IAEoBCIUCgRKb2luEgwKBHpvbmUYASABKA0iUwoHV2VsY29tZRIMCgRub2Rl",
+            "IAEoBCIUCgRKb2luEgwKBHpvbmUYASABKA0icQoHV2VsY29tZRIMCgRub2Rl",
             "GAEgASgNEg0KBXhfbWluGAIgASgCEg0KBXhfbWF4GAMgASgCEhwKCGVudGl0",
-            "aWVzGAQgAygLMgoueDIuVXBkYXRlIg4KDEpvaW5SZWplY3RlZCI6Cglab25l",
-            "T3duZXISDAoEem9uZRgBIAEoDRIMCgRub2RlGAIgASgNEhEKCWZyb21fdGlj",
-            "axgDIAEoBCIZCgVQcm9iZRIQCghodWJfdGltZRgBIAEoBCIpCgVTcGF3bhIK",
-            "CgJpZBgBIAEoDRIJCgF4GAIgASgCEgkKAXkYAyABKAIiFQoHU3Bhd25lZBIK",
-            "CgJpZBgBIAEoDSIVCgdEZXNwYXduEgoKAmlkGAEgASgNIjEKBUlucHV0EgoK",
-            "AmlkGAEgASgNEgsKA3NlcRgCIAEoDRIPCgdjb250ZW50GAMgASgMIi0KCkZy",
-            "b21DbGllbnQSDgoGY2xpZW50GAEgASgNEg8KB3BheWxvYWQYAiABKAwiHAoK",
-            "Q2xpZW50TGVmdBIOCgZjbGllbnQYASABKA0iKwoIVG9DbGllbnQSDgoGY2xp",
-            "ZW50GAEgASgNEg8KB3BheWxvYWQYAiABKAwitwQKBlBhY2tldBIcCgZ1cGRh",
-            "dGUYASABKAsyCi54Mi5VcGRhdGVIABInCgxlbnRpdHlfc3RhdGUYAiABKAsy",
-            "Dy54Mi5FbnRpdHlTdGF0ZUgAEiEKCXRpbWVfc3luYxgDIAEoCzIMLngyLlRp",
-            "bWVTeW5jSAASLAoPdGltZV9zeW5jX3JlcGx5GAQgASgLMhEueDIuVGltZVN5",
-            "bmNSZXBseUgAEh4KB3dlbGNvbWUYBSABKAsyCy54Mi5XZWxjb21lSAASIwoK",
-            "em9uZV9vd25lchgGIAEoCzINLngyLlpvbmVPd25lckgAEhoKBXNwYXduGAcg",
-            "ASgLMgkueDIuU3Bhd25IABIeCgdzcGF3bmVkGAggASgLMgsueDIuU3Bhd25l",
-            "ZEgAEh4KB2Rlc3Bhd24YCSABKAsyCy54Mi5EZXNwYXduSAASJQoLZnJvbV9j",
-            "bGllbnQYCiABKAsyDi54Mi5Gcm9tQ2xpZW50SAASJQoLY2xpZW50X2xlZnQY",
-            "CyABKAsyDi54Mi5DbGllbnRMZWZ0SAASIQoJdG9fY2xpZW50GAwgASgLMgwu",
-            "eDIuVG9DbGllbnRIABIYCgRqb2luGA0gASgLMggueDIuSm9pbkgAEhoKBXBy",
-            "b2JlGA4gASgLMgkueDIuUHJvYmVIABIpCg1qb2luX3JlamVjdGVkGA8gASgL",
-            "MhAueDIuSm9pblJlamVjdGVkSAASGgoFaW5wdXQYECABKAsyCS54Mi5JbnB1",
-            "dEgAQgYKBGJvZHliBnByb3RvMw=="));
+            "aWVzGAQgAygLMgoueDIuVXBkYXRlEg0KBXlfbWluGAUgASgCEg0KBXlfbWF4",
+            "GAYgASgCIg4KDEpvaW5SZWplY3RlZCI6Cglab25lT3duZXISDAoEem9uZRgB",
+            "IAEoDRIMCgRub2RlGAIgASgNEhEKCWZyb21fdGljaxgDIAEoBCIZCgVQcm9i",
+            "ZRIQCghodWJfdGltZRgBIAEoBCIpCgVTcGF3bhIKCgJpZBgBIAEoDRIJCgF4",
+            "GAIgASgCEgkKAXkYAyABKAIiFQoHU3Bhd25lZBIKCgJpZBgBIAEoDSIVCgdE",
+            "ZXNwYXduEgoKAmlkGAEgASgNIjEKBUlucHV0EgoKAmlkGAEgASgNEgsKA3Nl",
+            "cRgCIAEoDRIPCgdjb250ZW50GAMgASgMIi0KCkZyb21DbGllbnQSDgoGY2xp",
+            "ZW50GAEgASgNEg8KB3BheWxvYWQYAiABKAwiHAoKQ2xpZW50TGVmdBIOCgZj",
+            "bGllbnQYASABKA0iKwoIVG9DbGllbnQSDgoGY2xpZW50GAEgASgNEg8KB3Bh",
+            "eWxvYWQYAiABKAwitwQKBlBhY2tldBIcCgZ1cGRhdGUYASABKAsyCi54Mi5V",
+            "cGRhdGVIABInCgxlbnRpdHlfc3RhdGUYAiABKAsyDy54Mi5FbnRpdHlTdGF0",
+            "ZUgAEiEKCXRpbWVfc3luYxgDIAEoCzIMLngyLlRpbWVTeW5jSAASLAoPdGlt",
+            "ZV9zeW5jX3JlcGx5GAQgASgLMhEueDIuVGltZVN5bmNSZXBseUgAEh4KB3dl",
+            "bGNvbWUYBSABKAsyCy54Mi5XZWxjb21lSAASIwoKem9uZV9vd25lchgGIAEo",
+            "CzINLngyLlpvbmVPd25lckgAEhoKBXNwYXduGAcgASgLMgkueDIuU3Bhd25I",
+            "ABIeCgdzcGF3bmVkGAggASgLMgsueDIuU3Bhd25lZEgAEh4KB2Rlc3Bhd24Y",
+            "CSABKAsyCy54Mi5EZXNwYXduSAASJQoLZnJvbV9jbGllbnQYCiABKAsyDi54",
+            "Mi5Gcm9tQ2xpZW50SAASJQoLY2xpZW50X2xlZnQYCyABKAsyDi54Mi5DbGll",
+            "bnRMZWZ0SAASIQoJdG9fY2xpZW50GAwgASgLMgwueDIuVG9DbGllbnRIABIY",
+            "CgRqb2luGA0gASgLMggueDIuSm9pbkgAEhoKBXByb2JlGA4gASgLMgkueDIu",
+            "UHJvYmVIABIpCg1qb2luX3JlamVjdGVkGA8gASgLMhAueDIuSm9pblJlamVj",
+            "dGVkSAASGgoFaW5wdXQYECABKAsyCS54Mi5JbnB1dEgAQgYKBGJvZHliBnBy",
+            "b3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -61,7 +62,7 @@ namespace X2 {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.TimeSync), global::X2.TimeSync.Parser, new[]{ "NodeTime" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.TimeSyncReply), global::X2.TimeSyncReply.Parser, new[]{ "NodeTime", "HubTime" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Join), global::X2.Join.Parser, new[]{ "Zone" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Welcome), global::X2.Welcome.Parser, new[]{ "Node", "XMin", "XMax", "Entities" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Welcome), global::X2.Welcome.Parser, new[]{ "Node", "XMin", "XMax", "Entities", "YMin", "YMax" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.JoinRejected), global::X2.JoinRejected.Parser, null, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.ZoneOwner), global::X2.ZoneOwner.Parser, new[]{ "Zone", "Node", "FromTick" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Probe), global::X2.Probe.Parser, new[]{ "HubTime" }, null, null, null, null),
@@ -1319,7 +1320,7 @@ namespace X2 {
   }
 
   /// <summary>
-  /// hub→node. Large. Join의 답. node id는 hub가 접속마다 매긴다. 맡은 구역은 x_min 이상 x_max 미만이고, x_max가 WORLD_MAX면 그것도 포함한다.
+  /// hub→node. Large. Join의 답. node id는 hub가 접속마다 매긴다. 맡은 구역은 x와 y 각각 min 이상 max 미만이고, max가 WORLD_MAX면 그것도 포함한다.
   /// entities는 위치가 그 구역 안인 entity다. Spawn·Update와 채널이 달라 그것들보다 늦게 올 수 있다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
@@ -1361,6 +1362,8 @@ namespace X2 {
       xMin_ = other.xMin_;
       xMax_ = other.xMax_;
       entities_ = other.entities_.Clone();
+      yMin_ = other.yMin_;
+      yMax_ = other.yMax_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -1417,6 +1420,30 @@ namespace X2 {
       get { return entities_; }
     }
 
+    /// <summary>Field number for the "y_min" field.</summary>
+    public const int YMinFieldNumber = 5;
+    private float yMin_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public float YMin {
+      get { return yMin_; }
+      set {
+        yMin_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "y_max" field.</summary>
+    public const int YMaxFieldNumber = 6;
+    private float yMax_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public float YMax {
+      get { return yMax_; }
+      set {
+        yMax_ = value;
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -1436,6 +1463,8 @@ namespace X2 {
       if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(XMin, other.XMin)) return false;
       if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(XMax, other.XMax)) return false;
       if(!entities_.Equals(other.entities_)) return false;
+      if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(YMin, other.YMin)) return false;
+      if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(YMax, other.YMax)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -1447,6 +1476,8 @@ namespace X2 {
       if (XMin != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(XMin);
       if (XMax != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(XMax);
       hash ^= entities_.GetHashCode();
+      if (YMin != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(YMin);
+      if (YMax != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(YMax);
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -1478,6 +1509,14 @@ namespace X2 {
         output.WriteFloat(XMax);
       }
       entities_.WriteTo(output, _repeated_entities_codec);
+      if (YMin != 0F) {
+        output.WriteRawTag(45);
+        output.WriteFloat(YMin);
+      }
+      if (YMax != 0F) {
+        output.WriteRawTag(53);
+        output.WriteFloat(YMax);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1501,6 +1540,14 @@ namespace X2 {
         output.WriteFloat(XMax);
       }
       entities_.WriteTo(ref output, _repeated_entities_codec);
+      if (YMin != 0F) {
+        output.WriteRawTag(45);
+        output.WriteFloat(YMin);
+      }
+      if (YMax != 0F) {
+        output.WriteRawTag(53);
+        output.WriteFloat(YMax);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1521,6 +1568,12 @@ namespace X2 {
         size += 1 + 4;
       }
       size += entities_.CalculateSize(_repeated_entities_codec);
+      if (YMin != 0F) {
+        size += 1 + 4;
+      }
+      if (YMax != 0F) {
+        size += 1 + 4;
+      }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -1543,6 +1596,12 @@ namespace X2 {
         XMax = other.XMax;
       }
       entities_.Add(other.entities_);
+      if (other.YMin != 0F) {
+        YMin = other.YMin;
+      }
+      if (other.YMax != 0F) {
+        YMax = other.YMax;
+      }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -1578,6 +1637,14 @@ namespace X2 {
             entities_.AddEntriesFrom(input, _repeated_entities_codec);
             break;
           }
+          case 45: {
+            YMin = input.ReadFloat();
+            break;
+          }
+          case 53: {
+            YMax = input.ReadFloat();
+            break;
+          }
         }
       }
     #endif
@@ -1611,6 +1678,14 @@ namespace X2 {
           }
           case 34: {
             entities_.AddEntriesFrom(ref input, _repeated_entities_codec);
+            break;
+          }
+          case 45: {
+            YMin = input.ReadFloat();
+            break;
+          }
+          case 53: {
+            YMax = input.ReadFloat();
             break;
           }
         }
