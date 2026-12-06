@@ -99,6 +99,17 @@ pub struct Despawn {
     #[prost(uint32, tag = "1")]
     pub id: u32,
 }
+/// 클라이언트→hub→권한 node. Unreliable. 클라이언트가 Spawned로 받은 id의 entity에 대해 sim tick 간격으로 보낸다(0014).
+/// seq는 1부터 보낼 때마다 늘리고, node는 앞서 받은 것보다 큰 것만 쓴다. content는 게임이 정하고 월드 계층은 풀지 않는다.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Input {
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+    #[prost(uint32, tag = "2")]
+    pub seq: u32,
+    #[prost(bytes = "bytes", tag = "3")]
+    pub content: ::prost::bytes::Bytes,
+}
 /// gw→hub. 클라이언트가 보낸 채널 그대로. client는 gw가 매긴 클라이언트 번호다.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FromClient {
@@ -126,7 +137,7 @@ pub struct ToClient {
 pub struct Packet {
     #[prost(
         oneof = "packet::Body",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16"
     )]
     pub body: ::core::option::Option<packet::Body>,
 }
@@ -164,5 +175,7 @@ pub mod packet {
         Probe(super::Probe),
         #[prost(message, tag = "15")]
         JoinRejected(super::JoinRejected),
+        #[prost(message, tag = "16")]
+        Input(super::Input),
     }
 }

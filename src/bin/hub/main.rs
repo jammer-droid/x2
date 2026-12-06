@@ -16,7 +16,7 @@ use x2::error::Result;
 use x2::net::{Channel, Event, PeerId, PeerSender, batch, udp};
 use x2::proto::packet::Body;
 use x2::proto::{
-    ClientLeft, Despawn, EntityState, FromClient, Join, JoinRejected, Packet, Probe, Spawn,
+    ClientLeft, Despawn, EntityState, FromClient, Input, Join, JoinRejected, Packet, Probe, Spawn,
     Spawned, TimeSyncReply, ToClient, Update, Welcome, ZoneOwner,
 };
 use x2::world::WORLD_MAX;
@@ -402,7 +402,7 @@ async fn run(
                     Event::Message { peer, payload, .. } => match Packet::decode(payload) {
                         Ok(Packet {
                             body: Some(Body::FromClient(FromClient { client, payload })),
-                        }) => match Packet::decode(payload) {
+                        }) => match Packet::decode(payload.clone()) {
                             Ok(Packet {
                                 body: Some(Body::Spawn(Spawn { x, y, .. })),
                             }) => {
@@ -416,6 +416,19 @@ async fn run(
                                         info!(?peer, client, x, y, zone, "spawn held: no node owns the zone");
                                         held.push(request);
                                     }
+                                }
+                            }
+                            // 그 entity를 spawn한 클라이언트의 입력만, hub가 아는 위치를 담은 구역을 지금 tick에 맡은 node에 받은 바이트 그대로 넘긴다(docs/adr/0014).
+                            // 없는 entity나 남의 entity를 가리킨 입력, 권한 node가 없는 구역의 입력은 버린다.
+                            Ok(Packet {
+                                body: Some(Body::Input(Input { id, .. })),
+                            }) => {
+                                if let Some(e) = entities.get(&id)
+                                    && e.client == (peer, client)
+                                    && let Some(node) = zones.authority(zones.zone_of(e.update.x), now_tick())
+                                    && let Err(e) = nodes[&node].1.send(Channel::Unreliable, payload)
+                                {
+                                    warn!(peer = ?node, error = %e, "send to node failed");
                                 }
                             }
                             Ok(packet) => warn!(?peer, client, ?packet, "unexpected packet from client"),

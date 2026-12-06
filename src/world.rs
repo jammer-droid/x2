@@ -37,6 +37,8 @@ pub trait Game {
     type State: Message + Default;
     /// (x, y)에 만들 entity 하나의 게임 상태를 돌려준다. id와 위치는 월드 계층이 정한다.
     fn spawn(&mut self, x: f32, y: f32) -> Self::State;
+    /// 클라이언트가 보낸 입력의 내용을 그 entity의 게임 상태에 적는다(docs/adr/0014).
+    fn input(&mut self, state: &mut Self::State, content: Bytes);
     /// entity 하나를 dt초만큼 움직인다.
     fn step(&mut self, x: &mut f32, y: &mut f32, state: &mut Self::State, dt: f32);
 }
@@ -46,6 +48,7 @@ struct Entity<S> {
     x: f32,
     y: f32,
     state: S,
+    seq: u32, // 게임에 넘긴 마지막 입력의 번호. 다른 node가 움직이는 동안에는 Update로 다시 만들어져 0이다.
 }
 
 /// 맡은 구역에서 node가 있는 단계. ZoneOwner가 바꾸고, tick마다 step할지와 끝낼지를 정한다(docs/adr/0010).
@@ -155,6 +158,7 @@ fn decode<S: Message + Default>(u: Update) -> Option<Entity<S>> {
             x: u.x,
             y: u.y,
             state,
+            seq: 0,
         }),
         Err(e) => {
             warn!(id = u.id, error = %e, "bad game state");
@@ -246,7 +250,7 @@ pub async fn run<G: Game>(
                         }
                         Body::Spawn(s) => {
                             info!(id = s.id, x = s.x, y = s.y, tick = n, "spawn");
-                            entities.insert(s.id, Entity { x: s.x, y: s.y, state: game.spawn(s.x, s.y) });
+                            entities.insert(s.id, Entity { x: s.x, y: s.y, state: game.spawn(s.x, s.y), seq: 0 });
                         }
                         Body::Despawn(d) => {
                             info!(id = d.id, tick = n, "despawn");
@@ -259,6 +263,15 @@ pub async fn run<G: Game>(
                             let id = u.id;
                             if let Some(e) = decode(u) {
                                 entities.insert(id, e);
+                            }
+                        }
+                        // 앞서 받은 것보다 번호가 큰 입력만 게임에 넘긴다. 늦게 온 옛 입력이 새 입력을 덮지 않는다(docs/adr/0014).
+                        Body::Input(i) => {
+                            if let Some(e) = entities.get_mut(&i.id)
+                                && i.seq > e.seq
+                            {
+                                e.seq = i.seq;
+                                game.input(&mut e.state, i.content);
                             }
                         }
                         // hub는 Welcome을 모두 받은 node에만 소유를 넘기므로, 내 node id는 이미 안다.
