@@ -38,7 +38,7 @@ impl Default for Config {
 async fn main() -> Result<()> {
     x2::log::init();
     let start = Instant::now(); // node 시계의 0
-    let config: Config = x2::config::load()?;
+    let (config, _): (Config, _) = x2::config::load()?;
     if let Some(addr) = config.metrics_addr {
         x2::metrics::init(addr)?;
     }

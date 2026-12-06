@@ -145,7 +145,7 @@ async fn run(
 #[tokio::main]
 async fn main() -> Result<()> {
     x2::log::init();
-    let config: Config = x2::config::load()?;
+    let (config, _): (Config, _) = x2::config::load()?;
     if let Some(addr) = config.metrics_addr {
         x2::metrics::init(addr)?;
     }

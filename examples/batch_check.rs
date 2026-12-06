@@ -89,18 +89,8 @@ async fn recv(events: &mut mpsc::UnboundedReceiver<Event>) -> Result<Body> {
 #[tokio::main]
 async fn main() -> Result<()> {
     x2::log::init();
-    let config: Config = x2::config::load()?;
-    // `--config <path>`는 config::load가 읽으므로 위치 인자에서 뺀다.
-    let mut args = std::env::args().skip(1);
-    let mut positional = Vec::new();
-    while let Some(a) = args.next() {
-        if a == "--config" {
-            args.next();
-        } else {
-            positional.push(a);
-        }
-    }
-    let mut args = positional.into_iter();
+    let (config, args): (Config, _) = x2::config::load()?;
+    let mut args = args.into_iter();
     let (as_gw, link, server) = match args.next().as_deref() {
         Some("gw") => (true, "hub->gw", config.hub_addr),
         Some("client") => (false, "gw->client", config.gw_addr),
