@@ -30,25 +30,27 @@ namespace X2.Visualizer {
             "emVyLkRpcmVjdGlvbiJ5CghUaWxlU3BlYxIlCgRraW5kGAEgASgOMhcueDIu",
             "dmlzdWFsaXplci5UaWxlS2luZBINCgV3aWR0aBgCIAEoDRIOCgZoZWlnaHQY",
             "AyABKA0SJwoGZ3JvdW5kGAQgASgOMhcueDIudmlzdWFsaXplci5UaWxlS2lu",
-            "ZCJDCgpNYXBDb250ZW50EiYKBWtpbmRzGAEgAygLMhcueDIudmlzdWFsaXpl",
-            "ci5UaWxlU3BlYxINCgV0aWxlcxgCIAEoDCpuCglEaXJlY3Rpb24SEgoORElS",
-            "RUNUSU9OX05PTkUQABIQCgxESVJFQ1RJT05fVVAQARISCg5ESVJFQ1RJT05f",
-            "RE9XThACEhIKDkRJUkVDVElPTl9MRUZUEAMSEwoPRElSRUNUSU9OX1JJR0hU",
-            "EAQq2AIKCFRpbGVLaW5kEhMKD1RJTEVfS0lORF9HUkFTUxAAEhIKDlRJTEVf",
-            "S0lORF9ST0FEEAESEwoPVElMRV9LSU5EX1dBVEVSEAISFAoQVElMRV9LSU5E",
-            "X0ZMT1dFUhADEhIKDlRJTEVfS0lORF9UVUZUEAQSEgoOVElMRV9LSU5EX0JV",
-            "U0gQBRISCg5USUxFX0tJTkRfUk9DSxAGEhIKDlRJTEVfS0lORF9UUkVFEAcS",
-            "FgoSVElMRV9LSU5EX0JJR19UUkVFEAgSEwoPVElMRV9LSU5EX0hPVVNFEAkS",
-            "EgoOVElMRV9LSU5EX1NIT1AQChITCg9USUxFX0tJTkRfU1RBTEwQCxIUChBU",
-            "SUxFX0tJTkRfQkFSUkVMEAwSEgoOVElMRV9LSU5EX0ZMQUcQDRIUChBUSUxF",
-            "X0tJTkRfU1RBVFVFEA4SEgoOVElMRV9LSU5EX0dBVEUQD2IGcHJvdG8z"));
+            "ZCKEAQoKTWFwQ29udGVudBImCgVraW5kcxgBIAMoCzIXLngyLnZpc3VhbGl6",
+            "ZXIuVGlsZVNwZWMSDQoFdGlsZXMYAiABKAwSDQoFd2lkdGgYAyABKA0SDgoG",
+            "aGVpZ2h0GAQgASgNEg8KB3N0YXJ0X3gYBSABKA0SDwoHc3RhcnRfeRgGIAEo",
+            "DSpuCglEaXJlY3Rpb24SEgoORElSRUNUSU9OX05PTkUQABIQCgxESVJFQ1RJ",
+            "T05fVVAQARISCg5ESVJFQ1RJT05fRE9XThACEhIKDkRJUkVDVElPTl9MRUZU",
+            "EAMSEwoPRElSRUNUSU9OX1JJR0hUEAQq2AIKCFRpbGVLaW5kEhMKD1RJTEVf",
+            "S0lORF9HUkFTUxAAEhIKDlRJTEVfS0lORF9ST0FEEAESEwoPVElMRV9LSU5E",
+            "X1dBVEVSEAISFAoQVElMRV9LSU5EX0ZMT1dFUhADEhIKDlRJTEVfS0lORF9U",
+            "VUZUEAQSEgoOVElMRV9LSU5EX0JVU0gQBRISCg5USUxFX0tJTkRfUk9DSxAG",
+            "EhIKDlRJTEVfS0lORF9UUkVFEAcSFgoSVElMRV9LSU5EX0JJR19UUkVFEAgS",
+            "EwoPVElMRV9LSU5EX0hPVVNFEAkSEgoOVElMRV9LSU5EX1NIT1AQChITCg9U",
+            "SUxFX0tJTkRfU1RBTEwQCxIUChBUSUxFX0tJTkRfQkFSUkVMEAwSEgoOVElM",
+            "RV9LSU5EX0ZMQUcQDRIUChBUSUxFX0tJTkRfU1RBVFVFEA4SEgoOVElMRV9L",
+            "SU5EX0dBVEUQD2IGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::X2.Visualizer.Direction), typeof(global::X2.Visualizer.TileKind), }, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Player), global::X2.Visualizer.Player.Parser, new[]{ "Direction" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.PlayerInput), global::X2.Visualizer.PlayerInput.Parser, new[]{ "Direction" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.TileSpec), global::X2.Visualizer.TileSpec.Parser, new[]{ "Kind", "Width", "Height", "Ground" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.MapContent), global::X2.Visualizer.MapContent.Parser, new[]{ "Kinds", "Tiles" }, null, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.MapContent), global::X2.Visualizer.MapContent.Parser, new[]{ "Kinds", "Tiles", "Width", "Height", "StartX", "StartY" }, null, null, null, null)
           }));
     }
     #endregion
@@ -817,7 +819,8 @@ namespace X2.Visualizer {
   /// <summary>
   /// 맵. Map.content에 싣는 맵 파일의 내용이다(0017).
   /// kinds에는 타일 종류마다 항목이 하나씩 있다. 맵 생성(game/src/map.rs)의 표가 원본이다.
-  /// tiles는 WORLD_MAX × WORLD_MAX 바이트이고, (x, y) 칸의 타일 종류가 y × WORLD_MAX + x번째 바이트다.
+  /// tiles는 width × height 바이트이고, (x, y) 칸의 타일 종류가 y × width + x번째 바이트다.
+  /// 크기와 시작 지점도 맵 생성의 값이 원본이다. 클라이언트는 받은 크기로 그리고 시작 지점에 spawn한다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class MapContent : pb::IMessage<MapContent>
@@ -856,6 +859,10 @@ namespace X2.Visualizer {
     public MapContent(MapContent other) : this() {
       kinds_ = other.kinds_.Clone();
       tiles_ = other.tiles_;
+      width_ = other.width_;
+      height_ = other.height_;
+      startX_ = other.startX_;
+      startY_ = other.startY_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -888,6 +895,63 @@ namespace X2.Visualizer {
       }
     }
 
+    /// <summary>Field number for the "width" field.</summary>
+    public const int WidthFieldNumber = 3;
+    private uint width_;
+    /// <summary>
+    /// 가로 칸 수
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public uint Width {
+      get { return width_; }
+      set {
+        width_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "height" field.</summary>
+    public const int HeightFieldNumber = 4;
+    private uint height_;
+    /// <summary>
+    /// 세로 칸 수
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public uint Height {
+      get { return height_; }
+      set {
+        height_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "start_x" field.</summary>
+    public const int StartXFieldNumber = 5;
+    private uint startX_;
+    /// <summary>
+    /// 시작 지점
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public uint StartX {
+      get { return startX_; }
+      set {
+        startX_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "start_y" field.</summary>
+    public const int StartYFieldNumber = 6;
+    private uint startY_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public uint StartY {
+      get { return startY_; }
+      set {
+        startY_ = value;
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -905,6 +969,10 @@ namespace X2.Visualizer {
       }
       if(!kinds_.Equals(other.kinds_)) return false;
       if (Tiles != other.Tiles) return false;
+      if (Width != other.Width) return false;
+      if (Height != other.Height) return false;
+      if (StartX != other.StartX) return false;
+      if (StartY != other.StartY) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -914,6 +982,10 @@ namespace X2.Visualizer {
       int hash = 1;
       hash ^= kinds_.GetHashCode();
       if (Tiles.Length != 0) hash ^= Tiles.GetHashCode();
+      if (Width != 0) hash ^= Width.GetHashCode();
+      if (Height != 0) hash ^= Height.GetHashCode();
+      if (StartX != 0) hash ^= StartX.GetHashCode();
+      if (StartY != 0) hash ^= StartY.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -937,6 +1009,22 @@ namespace X2.Visualizer {
         output.WriteRawTag(18);
         output.WriteBytes(Tiles);
       }
+      if (Width != 0) {
+        output.WriteRawTag(24);
+        output.WriteUInt32(Width);
+      }
+      if (Height != 0) {
+        output.WriteRawTag(32);
+        output.WriteUInt32(Height);
+      }
+      if (StartX != 0) {
+        output.WriteRawTag(40);
+        output.WriteUInt32(StartX);
+      }
+      if (StartY != 0) {
+        output.WriteRawTag(48);
+        output.WriteUInt32(StartY);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -952,6 +1040,22 @@ namespace X2.Visualizer {
         output.WriteRawTag(18);
         output.WriteBytes(Tiles);
       }
+      if (Width != 0) {
+        output.WriteRawTag(24);
+        output.WriteUInt32(Width);
+      }
+      if (Height != 0) {
+        output.WriteRawTag(32);
+        output.WriteUInt32(Height);
+      }
+      if (StartX != 0) {
+        output.WriteRawTag(40);
+        output.WriteUInt32(StartX);
+      }
+      if (StartY != 0) {
+        output.WriteRawTag(48);
+        output.WriteUInt32(StartY);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -965,6 +1069,18 @@ namespace X2.Visualizer {
       size += kinds_.CalculateSize(_repeated_kinds_codec);
       if (Tiles.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeBytesSize(Tiles);
+      }
+      if (Width != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(Width);
+      }
+      if (Height != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(Height);
+      }
+      if (StartX != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(StartX);
+      }
+      if (StartY != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(StartY);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -981,6 +1097,18 @@ namespace X2.Visualizer {
       kinds_.Add(other.kinds_);
       if (other.Tiles.Length != 0) {
         Tiles = other.Tiles;
+      }
+      if (other.Width != 0) {
+        Width = other.Width;
+      }
+      if (other.Height != 0) {
+        Height = other.Height;
+      }
+      if (other.StartX != 0) {
+        StartX = other.StartX;
+      }
+      if (other.StartY != 0) {
+        StartY = other.StartY;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -1009,6 +1137,22 @@ namespace X2.Visualizer {
             Tiles = input.ReadBytes();
             break;
           }
+          case 24: {
+            Width = input.ReadUInt32();
+            break;
+          }
+          case 32: {
+            Height = input.ReadUInt32();
+            break;
+          }
+          case 40: {
+            StartX = input.ReadUInt32();
+            break;
+          }
+          case 48: {
+            StartY = input.ReadUInt32();
+            break;
+          }
         }
       }
     #endif
@@ -1034,6 +1178,22 @@ namespace X2.Visualizer {
           }
           case 18: {
             Tiles = input.ReadBytes();
+            break;
+          }
+          case 24: {
+            Width = input.ReadUInt32();
+            break;
+          }
+          case 32: {
+            Height = input.ReadUInt32();
+            break;
+          }
+          case 40: {
+            StartX = input.ReadUInt32();
+            break;
+          }
+          case 48: {
+            StartY = input.ReadUInt32();
             break;
           }
         }

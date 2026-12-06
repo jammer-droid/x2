@@ -53,8 +53,13 @@ message TileSpec {
 
 // 맵. Map.content에 싣는 맵 파일의 내용이다(0017).
 // kinds에는 타일 종류마다 항목이 하나씩 있다. 맵 생성(game/src/map.rs)의 표가 원본이다.
-// tiles는 WORLD_MAX × WORLD_MAX 바이트이고, (x, y) 칸의 타일 종류가 y × WORLD_MAX + x번째 바이트다.
+// tiles는 width × height 바이트이고, (x, y) 칸의 타일 종류가 y × width + x번째 바이트다.
+// 크기와 시작 지점도 맵 생성의 값이 원본이다. 클라이언트는 받은 크기로 그리고 시작 지점에 spawn한다.
 message MapContent {
   repeated TileSpec kinds = 1;
   bytes tiles = 2;
+  uint32 width = 3; // 가로 칸 수
+  uint32 height = 4; // 세로 칸 수
+  uint32 start_x = 5; // 시작 지점
+  uint32 start_y = 6;
 }

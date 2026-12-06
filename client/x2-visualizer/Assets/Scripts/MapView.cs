@@ -25,7 +25,7 @@ public class MapView
 
     readonly ByteString tiles; // (x, y) 칸의 타일 종류가 y × width + x번째 바이트다.
     readonly TileSpec[] specs; // 타일 종류마다 그림이 덮는 칸 수와 그 밑에 깔린 바닥. TileKind 순서다.
-    readonly int width, height;
+    readonly int width, height; // 맵에 적힌 가로세로 칸 수
     readonly int reach; // 그림이 가장 큰 타일 종류의 한 변(타일)
 
     static MapView()
@@ -36,7 +36,7 @@ public class MapView
                     cells[edges[r, c]] = (c, r);
     }
 
-    public MapView(MapContent content, int width, int height)
+    public MapView(MapContent content)
     {
         specs = new TileSpec[Enum.GetValues(typeof(TileKind)).Length];
         foreach (var spec in content.Kinds)
@@ -45,9 +45,15 @@ public class MapView
             reach = Math.Max(reach, (int)Math.Max(spec.Width, spec.Height));
         }
         tiles = content.Tiles;
-        this.width = width;
-        this.height = height;
+        width = (int)content.Width;
+        height = (int)content.Height;
+        Start = ((int)content.StartX, (int)content.StartY);
     }
+
+    public int Width => width;
+    public int Height => height;
+    /// 맵에 적힌 시작 지점. 내 플레이어가 여기에 spawn한다.
+    public (int x, int y) Start { get; }
 
     public TileSpec Spec(TileKind kind) => specs[(int)kind];
 

@@ -23,7 +23,7 @@ public class MapViewTests
                     '#' => TileKind.Road, '~' => TileKind.Water, 's' => TileKind.Statue, '*' => TileKind.Flower,
                     'T' => TileKind.BigTree, 'H' => TileKind.House, _ => TileKind.Grass,
                 });
-        var content = new MapContent { Tiles = ByteString.CopyFrom(tiles) };
+        var content = new MapContent { Tiles = ByteString.CopyFrom(tiles), Width = (uint)width, Height = (uint)height };
         foreach (TileKind kind in Enum.GetValues(typeof(TileKind)))
             content.Kinds.Add(new TileSpec { Kind = kind, Width = 1, Height = 1, Ground = TileKind.Grass });
         Spec(content, TileKind.Road, 1, 1, TileKind.Road);
@@ -31,7 +31,7 @@ public class MapViewTests
         Spec(content, TileKind.Statue, 1, 1, TileKind.Road);
         Spec(content, TileKind.BigTree, 2, 2, TileKind.Grass);
         Spec(content, TileKind.House, 3, 2, TileKind.Grass);
-        return new MapView(content, width, height);
+        return new MapView(content);
     }
 
     static void Spec(MapContent content, TileKind kind, uint width, uint height, TileKind ground)
