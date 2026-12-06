@@ -38,25 +38,22 @@ pub(crate) enum Out {
     Flush,
 }
 
-/// UdpSocket과 그 링크의 지표.
-/// counter는 datagram마다 macro로 찾지 않도록 링크를 시작할 때 한 번 만든다.
-/// 끊김 counter도 이유마다 미리 만든다. 첫 끊김에 처음 생긴 시계열은 1에서 시작해 Prometheus의 increase가 그 1을 보지 못한다.
+/// UdpSocket과 그 지표.
+/// counter는 datagram마다 macro로 찾지 않도록 serve나 connect를 시작할 때 한 번 만든다.
 struct Socket {
     inner: UdpSocket,
     sent: Counter,
     received: Counter,
-    disconnects: [Counter; DisconnectReason::ALL.len()],
+    disconnects: Disconnects,
 }
 
 impl Socket {
-    fn new(inner: UdpSocket, link: &'static str) -> Self {
+    fn new(inner: UdpSocket, peer_kind: &'static str) -> Self {
         Self {
             inner,
-            sent: counter!("datagrams_sent_total", "link" => link),
-            received: counter!("datagrams_received_total", "link" => link),
-            disconnects: DisconnectReason::ALL.map(
-                |reason| counter!("disconnects_total", "link" => link, "reason" => reason.as_str()),
-            ),
+            sent: counter!("datagrams_sent_total", "link" => peer_kind),
+            received: counter!("datagrams_received_total", "link" => peer_kind),
+            disconnects: Disconnects::new(peer_kind),
         }
     }
 
@@ -87,11 +84,47 @@ impl Socket {
         addr: SocketAddr,
         reason: DisconnectReason,
     ) -> std::result::Result<(), mpsc::error::SendError<Event>> {
-        self.disconnects[reason as usize].increment(1);
+        self.disconnects.get(reason).increment(1);
         events.send(Event::Disconnected {
             peer: PeerId::Udp(addr),
             reason,
         })
+    }
+}
+
+/// 이유별 끊김 counter. 이유마다 필드를 두고 빠짐없는 match로 꺼내, 이유를 더하면 컴파일러가 그 counter를 요구한다.
+/// 시작할 때 모두 만든다. 첫 끊김에 처음 생긴 시계열은 1에서 시작해 Prometheus의 increase가 그 1을 보지 못한다.
+struct Disconnects {
+    remote: Counter,
+    timeout: Counter,
+    retries_exceeded: Counter,
+    replaced: Counter,
+    shutdown: Counter,
+    error: Counter,
+}
+
+impl Disconnects {
+    fn new(peer_kind: &'static str) -> Self {
+        let counter = |reason: DisconnectReason| counter!("disconnects_total", "link" => peer_kind, "reason" => reason.as_str());
+        Self {
+            remote: counter(DisconnectReason::Remote),
+            timeout: counter(DisconnectReason::Timeout),
+            retries_exceeded: counter(DisconnectReason::RetriesExceeded),
+            replaced: counter(DisconnectReason::Replaced),
+            shutdown: counter(DisconnectReason::Shutdown),
+            error: counter(DisconnectReason::Error),
+        }
+    }
+
+    fn get(&self, reason: DisconnectReason) -> &Counter {
+        match reason {
+            DisconnectReason::Remote => &self.remote,
+            DisconnectReason::Timeout => &self.timeout,
+            DisconnectReason::RetriesExceeded => &self.retries_exceeded,
+            DisconnectReason::Replaced => &self.replaced,
+            DisconnectReason::Shutdown => &self.shutdown,
+            DisconnectReason::Error => &self.error,
+        }
     }
 }
 
@@ -112,10 +145,10 @@ fn server_salt(secret: &RandomState, addr: SocketAddr, client_salt: u64) -> u64 
 /// Large는 Data tick과 따로 도는 LARGE_TICK마다 보낸다.
 /// disconnect를 받은 peer, timeout 동안 패킷이 없던 peer, 재시도 한도를 넘긴 peer,
 /// shutdown 때 남아 있던 peer에는 Disconnected를 보낸다.
-/// link는 상대편 종류(node, gw, client, hub)이고 지표의 `link` 라벨 값이다.
+/// peer_kind는 상대편 종류(node, gw, client, hub)이고 지표의 `link` 라벨 값이다.
 pub async fn serve<F: Future>(
     socket: UdpSocket,
-    link: &'static str,
+    peer_kind: &'static str,
     events: mpsc::UnboundedSender<Event>,
     shutdown: F,
     timeout: Duration,
@@ -123,9 +156,9 @@ pub async fn serve<F: Future>(
 ) -> Result<()> {
     tokio::pin!(shutdown);
 
-    let socket = Socket::new(socket, link);
+    let socket = Socket::new(socket, peer_kind);
     let secret = RandomState::new(); // server secret key
-    let mut table = PeerTable::new(timeout, Retransmits::new(link));
+    let mut table = PeerTable::new(timeout, Retransmits::new(peer_kind));
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Out)>();
     let mut recv_buf = BytesMut::with_capacity(CHUNK);
     let mut send_buf = BytesMut::with_capacity(CHUNK);
@@ -309,17 +342,17 @@ pub async fn serve<F: Future>(
 /// server에 request를 tick마다 보내고, challenge를 받으면 response로 바꿔 보낸다.
 /// accept를 받으면 Connected를 보내고, 그 연결 하나로 serve와 같이 주고받는다.
 /// timeout 안에 accept가 없으면 Error::Timeout을 돌려준다. 연결이 끊기거나 shutdown이 끝나면 Disconnected를 보내고 Ok로 끝난다.
-/// link는 serve와 같다.
+/// peer_kind는 serve와 같다.
 pub async fn connect<F: Future>(
     socket: UdpSocket,
-    link: &'static str,
+    peer_kind: &'static str,
     server: SocketAddr,
     events: mpsc::UnboundedSender<Event>,
     shutdown: F,
     timeout: Duration,
     tick_interval: Duration,
 ) -> Result<()> {
-    let socket = Socket::new(socket, link);
+    let socket = Socket::new(socket, peer_kind);
     let mut shutdown = std::pin::pin!(shutdown);
     // 같은 주소에서 다시 연결해도 상대가 새 연결로 알아보도록 연결마다 다른 값을 쓴다.
     let client_salt = RandomState::new().build_hasher().finish(); // 무작위 난수로 client salt 생성
@@ -370,7 +403,7 @@ pub async fn connect<F: Future>(
         }
     };
 
-    let mut peer = Peer::new(server, token, Instant::now(), &Retransmits::new(link));
+    let mut peer = Peer::new(server, token, Instant::now(), &Retransmits::new(peer_kind));
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Out)>();
     let mut large_interval = tokio::time::interval(large::LARGE_TICK);
     large_interval.set_missed_tick_behavior(MissedTickBehavior::Skip);

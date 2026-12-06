@@ -27,16 +27,6 @@ pub enum DisconnectReason {
 }
 
 impl DisconnectReason {
-    /// 선언 순서다. `reason as usize`로 찾는다.
-    pub const ALL: [Self; 6] = [
-        Self::Remote,
-        Self::Timeout,
-        Self::RetriesExceeded,
-        Self::Replaced,
-        Self::Shutdown,
-        Self::Error,
-    ];
-
     /// 지표의 `reason` 라벨 값. variant 이름이다.
     pub fn as_str(self) -> &'static str {
         match self {

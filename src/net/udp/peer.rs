@@ -21,7 +21,7 @@ const MAX_RTO: Duration = Duration::from_secs(1);
 // 재전송 간격을 두 배씩 늘려 loopback(RTO 50ms)에서 약 10.6초에 끊긴다. Timeout(10초)에 맞춘 값이다.
 pub(super) const MAX_RETRIES: u32 = 13;
 
-/// 링크 하나의 채널별 재전송 counter. 링크를 시작할 때 한 번 만들고 연결마다 핸들을 복제해 나눠 준다.
+/// serve나 connect 하나의 채널별 재전송 counter. 시작할 때 한 번 만들고 연결마다 핸들을 복제해 나눠 준다.
 pub struct Retransmits {
     ordered: Counter,
     unordered: Counter,
@@ -29,8 +29,8 @@ pub struct Retransmits {
 }
 
 impl Retransmits {
-    pub fn new(link: &'static str) -> Self {
-        let counter = |channel: Channel| counter!("retransmits_total", "link" => link, "channel" => channel.as_str());
+    pub fn new(peer_kind: &'static str) -> Self {
+        let counter = |channel: Channel| counter!("retransmits_total", "link" => peer_kind, "channel" => channel.as_str());
         Self {
             ordered: counter(Channel::Ordered),
             unordered: counter(Channel::Unordered),
