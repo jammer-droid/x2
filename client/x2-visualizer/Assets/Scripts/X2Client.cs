@@ -74,14 +74,13 @@ public class X2Client : MonoBehaviour
         new(240, 220, 170, 255), // 조각상
         new(200, 50, 60, 255), // 문
     };
-    static readonly (Sheet, int, int)[] none = { };
     // 타일 종류마다 바닥 위에 얹는 그림들. 시트와 그 안의 (열, 행)이고 TileKind 순서다. 여럿이면 칸마다 하나를 고른다.
     // 그림의 크기는 맵에 실려 온 칸 수다. 바닥인 종류에는 얹는 것이 없다.
     public static readonly (Sheet sheet, int col, int row)[][] pictures =
     {
-        none, // 풀
-        none, // 길
-        none, // 물
+        Array.Empty<(Sheet, int, int)>(), // 풀
+        Array.Empty<(Sheet, int, int)>(), // 길
+        Array.Empty<(Sheet, int, int)>(), // 물
         // 꽃은 움직이는 흰 꽃이 절반이고 나머지는 해바라기와 붉은 꽃이다.
         new[] { (Sheet.Plant, 0, 0), (Sheet.Plant, 0, 0), (Sheet.Plant, 0, 0), (Sheet.Nature, 0, 11), (Sheet.Nature, 1, 11), (Sheet.Nature, 3, 11) },
         new[] { (Sheet.Nature, 3, 10), (Sheet.Nature, 4, 10), (Sheet.Nature, 5, 10), (Sheet.Nature, 7, 10), (Sheet.Nature, 9, 10) }, // 풀포기
@@ -152,7 +151,7 @@ public class X2Client : MonoBehaviour
     TileBase[] grass; // 풀 바닥의 그림들. 칸마다 하나를 고른다.
     TileBase[] road, lake; // 길과 물의 그림. 이웃의 비트(Neighbors)마다 하나다.
     TileBase ripple; // 물결
-    TileBase[][] props; // 타일 종류마다 바닥 위에 얹는 그림들. TileKind 순서다. 여럿이면 칸마다 하나를 고르고, 바닥에는 없다. 맵을 받으면 만든다.
+    TileBase[][] props; // pictures대로 만든 얹는 그림. 맵을 받으면 만든다.
 
     void Start()
     {
@@ -251,15 +250,17 @@ public class X2Client : MonoBehaviour
     /// 타일 종류마다 얹는 그림을 pictures대로 만든다. 그림의 크기가 맵에 실려 오므로 맵을 받은 뒤에 부른다.
     void Props()
     {
+        TileBase bloom = Moves(plant), waving = Moves(flag);
         props = new TileBase[pictures.Length][];
         for (int k = 0; k < pictures.Length; k++)
         {
             var spec = view.Spec((TileKind)k);
             props[k] = Array.ConvertAll(pictures[k], p => p.sheet switch
             {
-                Sheet.Plant => Moves(plant),
-                Sheet.Flag => Moves(flag),
-                _ => (TileBase)Still(Cell(p.sheet == Sheet.Nature ? nature : house, p.col, p.row, (int)spec.Width, (int)spec.Height)),
+                Sheet.Plant => bloom,
+                Sheet.Flag => waving,
+                Sheet.Nature => Still(Cell(nature, p.col, p.row, (int)spec.Width, (int)spec.Height)),
+                _ => Still(Cell(house, p.col, p.row, (int)spec.Width, (int)spec.Height)),
             });
         }
     }
@@ -408,13 +409,12 @@ public class X2Client : MonoBehaviour
     /// (x0, y0)에서 시작하는 조각을 맵의 타일 종류대로 채운다. 칸마다 그 종류의 바닥을 깔고 얹는 그림 가운데 하나를 얹는다.
     void Fill(int x0, int y0)
     {
-        const int chunk = MapView.Chunk;
-        var bounds = new BoundsInt(x0, y0, 0, chunk, chunk, 1);
-        var below = new TileBase[chunk * chunk];
-        var above = new TileBase[chunk * chunk];
+        var bounds = new BoundsInt(x0, y0, 0, MapView.Chunk, MapView.Chunk, 1);
+        var below = new TileBase[MapView.Chunk * MapView.Chunk];
+        var above = new TileBase[MapView.Chunk * MapView.Chunk];
         for (int i = 0; i < below.Length; i++)
         {
-            int x = x0 + i % chunk, y = y0 + i / chunk;
+            int x = x0 + i % MapView.Chunk, y = y0 + i / MapView.Chunk;
             var kind = (int)view.Kind(x, y);
             uint h = MapView.Hash(x, y);
             below[i] = Ground(x, y, h);

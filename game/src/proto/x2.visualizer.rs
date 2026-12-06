@@ -28,7 +28,7 @@ pub struct TileSpec {
 /// 맵. Map.content에 싣는 맵 파일의 내용이다(0017).
 /// kinds에는 타일 종류마다 항목이 하나씩 있다. 맵 생성(game/src/map.rs)의 표가 원본이다.
 /// tiles는 width × height 바이트이고, (x, y) 칸의 타일 종류가 y × width + x번째 바이트다.
-/// 크기와 시작 지점도 맵 생성의 값이 원본이다. 클라이언트는 받은 크기로 그리고 시작 지점에 spawn한다.
+/// 크기와 시작 지점도 맵 생성의 값이 원본이다.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct MapContent {
     #[prost(message, repeated, tag = "1")]

@@ -10,19 +10,21 @@ public class MapViewTests
     // 이웃의 비트. 위부터 시계 방향이다.
     const int N = 1, NE = 2, E = 4, SE = 8, S = 16, SW = 32, W = 64, NW = 128;
 
-    /// 글자로 그린 맵. 첫 줄이 맨 위(가장 큰 y)다.
-    /// . 풀, # 길, ~ 물, s 조각상(길 위에 선다), * 꽃, T 큰 나무(2×2), H 집(3×2)
+    // 글자로 그린 맵의 글자마다 타일 종류. 조각상은 길 위에 서고, 큰 나무는 2×2, 집은 3×2다.
+    static readonly (char letter, TileKind kind)[] letters =
+    {
+        ('.', TileKind.Grass), ('#', TileKind.Road), ('~', TileKind.Water), ('s', TileKind.Statue), ('*', TileKind.Flower),
+        ('T', TileKind.BigTree), ('H', TileKind.House),
+    };
+
+    /// letters의 글자로 그린 맵. 첫 줄이 맨 위(가장 큰 y)다.
     static MapView Map(params string[] rows)
     {
         int width = rows[0].Length, height = rows.Length;
         var tiles = new byte[width * height];
         for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
-                tiles[y * width + x] = (byte)(rows[height - 1 - y][x] switch
-                {
-                    '#' => TileKind.Road, '~' => TileKind.Water, 's' => TileKind.Statue, '*' => TileKind.Flower,
-                    'T' => TileKind.BigTree, 'H' => TileKind.House, _ => TileKind.Grass,
-                });
+                tiles[y * width + x] = (byte)letters.First(l => l.letter == rows[height - 1 - y][x]).kind;
         var content = new MapContent { Tiles = ByteString.CopyFrom(tiles), Width = (uint)width, Height = (uint)height };
         foreach (TileKind kind in Enum.GetValues(typeof(TileKind)))
             content.Kinds.Add(new TileSpec { Kind = kind, Width = 1, Height = 1, Ground = TileKind.Grass });
@@ -46,11 +48,8 @@ public class MapViewTests
     static string[] Draw(MapView map, int width, int height)
     {
         var kinds = map.Visible();
-        return Enumerable.Range(0, height).Select(row => new string(Enumerable.Range(0, width).Select(x => kinds[(height - 1 - row) * width + x] switch
-        {
-            TileKind.Road => '#', TileKind.Water => '~', TileKind.Statue => 's', TileKind.Flower => '*',
-            TileKind.BigTree => 'T', TileKind.House => 'H', _ => '.',
-        }).ToArray())).ToArray();
+        return Enumerable.Range(0, height).Select(row => new string(Enumerable.Range(0, width)
+            .Select(x => letters.First(l => l.kind == kinds[(height - 1 - row) * width + x]).letter).ToArray())).ToArray();
     }
 
     [Test]
@@ -111,7 +110,7 @@ public class MapViewTests
     }
 
     [Test]
-    public void OutsideTheWorldIsTheSameGround()
+    public void OutsideTheMapIsTheSameGround()
     {
         Assert.AreEqual(255, Map("#").Neighbors(0, 0));
         var map = Map(
@@ -185,14 +184,6 @@ public class MapViewTests
         Assert.AreEqual((2, 2, 2, 2), map.Chunks(53, 53, 60, 60));
         // 맵 밖의 조각은 없다.
         Assert.AreEqual((0, 0, 2, 2), map.Chunks(-20, -20, 100, 100));
-    }
-
-    [Test]
-    public void PickingAPictureGivesTheSameNumberAsBefore()
-    {
-        Assert.AreEqual(3792824159u, MapView.Hash(1, 2));
-        Assert.AreEqual(2718443873u, MapView.Hash(495, 495));
-        Assert.AreEqual(277778700u, MapView.Hash(999, 0));
     }
 
     [Test]

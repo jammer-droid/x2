@@ -2,8 +2,8 @@ using System;
 using Google.Protobuf;
 using X2.Visualizer;
 
-/// 맵 보기. 받은 맵으로 칸마다 무엇이 어떤 바닥 위에 있는지 답한다.
-/// Unity를 모르게 두어 서버와 화면 없이 테스트한다. 그림을 고르고 놓는 것은 답을 받는 쪽이 한다.
+/// 맵 보기. 받은 맵으로 칸마다 무엇이 어떤 바닥 위에 있는지, 길과 물의 가장자리가 바닥 시트의 배치에서 어느 그림인지,
+/// 여러 그림 가운데 어느 것을 고를지 답한다. Unity를 모르게 두어 서버와 화면 없이 테스트한다. 그림을 만들어 놓는 것은 답을 받는 쪽이 한다.
 public class MapView
 {
     // 한 번에 채우는 타일 조각의 한 변(타일). 맵의 한 변을 나눈다.
@@ -23,9 +23,8 @@ public class MapView
     // 이웃 여덟 칸. 위부터 시계 방향이고 Neighbors의 비트 순서다.
     static readonly (int x, int y)[] around = { (0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1) };
 
-    readonly ByteString tiles; // (x, y) 칸의 타일 종류가 y × width + x번째 바이트다.
+    readonly ByteString tiles; // (x, y) 칸의 타일 종류가 y × Width + x번째 바이트다.
     readonly TileSpec[] specs; // 타일 종류마다 그림이 덮는 칸 수와 그 밑에 깔린 바닥. TileKind 순서다.
-    readonly int width, height; // 맵에 적힌 가로세로 칸 수
     readonly int reach; // 그림이 가장 큰 타일 종류의 한 변(타일)
 
     static MapView()
@@ -45,23 +44,24 @@ public class MapView
             reach = Math.Max(reach, (int)Math.Max(spec.Width, spec.Height));
         }
         tiles = content.Tiles;
-        width = (int)content.Width;
-        height = (int)content.Height;
+        Width = (int)content.Width;
+        Height = (int)content.Height;
         Start = ((int)content.StartX, (int)content.StartY);
     }
 
-    public int Width => width;
-    public int Height => height;
-    /// 맵에 적힌 시작 지점. 내 플레이어가 여기에 spawn한다.
+    /// 맵에 적힌 가로세로 칸 수
+    public int Width { get; }
+    public int Height { get; }
+    /// 맵에 적힌 시작 지점
     public (int x, int y) Start { get; }
 
     public TileSpec Spec(TileKind kind) => specs[(int)kind];
 
     /// (x, y) 칸에 적힌 타일 종류. 바닥인 종류면 그 위에 얹힌 것이 없다.
-    public TileKind Kind(int x, int y) => (TileKind)tiles[y * width + x];
+    public TileKind Kind(int x, int y) => (TileKind)tiles[y * Width + x];
 
     /// (x, y) 칸에 깔린 바닥
-    public TileKind Ground(int x, int y) => specs[tiles[y * width + x]].Ground;
+    public TileKind Ground(int x, int y) => specs[(int)Kind(x, y)].Ground;
 
     /// (x, y)의 이웃 여덟 칸 가운데 바닥이 (x, y)의 바닥과 같은 칸의 비트. around 순서다.
     /// 대각선 칸은 그 양옆의 두 칸도 같은 바닥일 때만 센다. 맵 밖은 같은 바닥으로 본다.
@@ -72,7 +72,7 @@ public class MapView
         for (int i = 0; i < 8; i++)
         {
             int nx = x + around[i].x, ny = y + around[i].y;
-            if (nx < 0 || ny < 0 || nx >= width || ny >= height || Ground(nx, ny) == kind)
+            if (nx < 0 || ny < 0 || nx >= Width || ny >= Height || Ground(nx, ny) == kind)
                 bits |= 1 << i;
         }
         for (int i = 1; i < 8; i += 2)
@@ -89,20 +89,20 @@ public class MapView
     public (int x0, int y0, int x1, int y1) Chunks(float left, float bottom, float right, float top) => (
         Math.Max((int)Math.Floor((left - reach) / Chunk), 0),
         Math.Max((int)Math.Floor((bottom - reach) / Chunk), 0),
-        Math.Min((int)Math.Floor(right / Chunk), width / Chunk - 1),
-        Math.Min((int)Math.Floor(top / Chunk), height / Chunk - 1));
+        Math.Min((int)Math.Floor(right / Chunk), Width / Chunk - 1),
+        Math.Min((int)Math.Floor(top / Chunk), Height / Chunk - 1));
 
-    /// 맵 전체에서 칸마다 보이는 타일 종류. (x, y) 칸이 y × width + x번째다. 한 칸보다 큰 것은 덮는 칸을 모두 차지한다.
+    /// 맵 전체에서 칸마다 보이는 타일 종류. (x, y) 칸이 y × Width + x번째다. 한 칸보다 큰 것은 덮는 칸을 모두 차지한다.
     public TileKind[] Visible()
     {
-        var kinds = new TileKind[width * height];
+        var kinds = new TileKind[Width * Height];
         // 뒤에서부터 적어, 덮인 칸의 바닥을 큰 것이 덮게 한다.
         for (int i = kinds.Length - 1; i >= 0; i--)
         {
             var spec = specs[tiles[i]];
             for (int dy = 0; dy < spec.Height; dy++)
                 for (int dx = 0; dx < spec.Width; dx++)
-                    kinds[i + dy * width + dx] = spec.Kind;
+                    kinds[i + dy * Width + dx] = spec.Kind;
         }
         return kinds;
     }
