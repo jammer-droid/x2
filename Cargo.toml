@@ -22,4 +22,6 @@ rand = "0.10.4"
 tokio = { version = "1.54.1", features = ["full", "test-util"] }
 
 [workspace]
-members = ["tools/protogen"]
+members = ["tools/protogen", "game"]
+# 루트에서 `cargo build --bin node`와 `cargo test`가 게임 crate까지 본다(docs/adr/0015).
+default-members = [".", "game"]

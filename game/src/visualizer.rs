@@ -1,7 +1,8 @@
 //! visualizer 게임: 공이 월드 끝에서 튕기며 움직인다.
 
-use crate::proto::visualizer::Ball;
-use crate::world::{Game, WORLD_MAX};
+use x2::world::{Game, WORLD_MAX};
+
+use crate::proto::Ball;
 
 pub struct Visualizer;
 

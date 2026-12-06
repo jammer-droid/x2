@@ -1,3 +1,6 @@
+//! node 프로세스에서 게임을 뺀 나머지. 설정을 읽고 hub에 붙어 `world::run`을 돌리고, 끝난 이유로 종료 코드를 정한다.
+//! node 바이너리는 게임 crate에 있다(docs/adr/0015).
+
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -6,10 +9,10 @@ use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tracing::info;
-use x2::error::{Error, Result};
-use x2::net::{DisconnectReason, Event, udp};
-use x2::visualizer::Visualizer;
-use x2::world::End;
+
+use crate::error::{Error, Result};
+use crate::net::{DisconnectReason, Event, udp};
+use crate::world::{self, End, Game};
 
 const HUB_TIMEOUT: Duration = Duration::from_secs(10);
 // net의 재전송·heartbeat 주기. 시뮬레이션 tick과는 뜻이 다르다.
@@ -34,15 +37,19 @@ impl Default for Config {
     }
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
-    x2::log::init();
+/// game으로 node 하나를 끝날 때까지 돌린다. 게임 crate의 `main`이 부른다.
+pub fn run<G: Game>(game: G) -> Result<()> {
+    tokio::runtime::Runtime::new()?.block_on(serve(game))
+}
+
+async fn serve<G: Game>(game: G) -> Result<()> {
+    crate::log::init();
     let start = Instant::now(); // node 시계의 0
-    let (config, _): (Config, _) = x2::config::load()?;
+    let (config, _): (Config, _) = crate::config::load()?;
     if let Some(addr) = config.metrics_addr {
-        x2::metrics::init(addr)?;
+        crate::metrics::init(addr)?;
     }
-    let hub_addr = x2::config::resolve(&config.hub_addr).await?;
+    let hub_addr = crate::config::resolve(&config.hub_addr).await?;
     let socket = UdpSocket::bind("0.0.0.0:0").await?;
     let (events_tx, mut events_rx) = mpsc::unbounded_channel();
     // world::run이 구역을 넘기고 돌아오면 done을 drop해 hub에 disconnect를 보내고 끝낸다.
@@ -66,7 +73,7 @@ async fn main() -> Result<()> {
     let end = match events_rx.recv().await {
         Some(Event::Connected { tx: hub, .. }) => {
             info!(addr = %hub_addr, zone = config.zone, "connected to hub");
-            Some(x2::world::run(hub, &mut events_rx, start, config.zone, Visualizer).await)
+            Some(world::run(hub, &mut events_rx, start, config.zone, game).await)
         }
         _ => None,
     };

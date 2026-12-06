@@ -44,6 +44,14 @@ fn main() {
     let heads = heads(&fds);
     config.compile_fds(fds).unwrap();
     fs::write(rust_out.join("x2.heads.rs"), heads).unwrap();
+    // prost는 스키마들을 out_dir 하나에 쓴다. 게임의 메시지는 게임 crate로 옮긴다(docs/adr/0015).
+    let game_out = root.join("game/src/proto");
+    fs::create_dir_all(&game_out).unwrap();
+    fs::rename(
+        rust_out.join("x2.visualizer.rs"),
+        game_out.join("x2.visualizer.rs"),
+    )
+    .unwrap();
 
     let status = Command::new(&protoc)
         .arg("-I")

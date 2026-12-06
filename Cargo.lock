@@ -1732,6 +1732,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "x2-game"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "x2",
+]
+
+[[package]]
 name = "zerocopy"
 version = "0.8.66"
 source = "registry+https://github.com/rust-lang/crates.io-index"

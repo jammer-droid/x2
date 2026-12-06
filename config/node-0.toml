@@ -1,4 +1,4 @@
-# 로컬 node replica 0 설정. 키는 src/bin/node.rs의 Config
+# 로컬 node replica 0 설정. 키는 src/node.rs의 Config
 hub_addr = "127.0.0.1:9001"     # 붙을 hub 주소
 zone = 0                        # 맡을 구역 번호. hub.toml의 zones 순서
 metrics_addr = "127.0.0.1:9110" # /metrics를 여는 주소. 없으면 열지 않는다

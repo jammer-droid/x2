@@ -1,0 +1,12 @@
+[package]
+name = "x2-game"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "node"
+path = "src/main.rs"
+
+[dependencies]
+x2 = { path = ".." }
+prost = "0.14.6"

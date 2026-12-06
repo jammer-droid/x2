@@ -6,8 +6,8 @@ pub mod ffi;
 pub mod log;
 pub mod metrics;
 pub mod net;
+pub mod node;
 pub mod util;
-pub mod visualizer;
 pub mod world;
 
 /// sim tick의 길이. hub와 node가 같은 값을 써야 tick 번호가 hub 시각 ÷ `SIM_TICK`으로 맞는다.
@@ -17,16 +17,11 @@ pub const SIM_TICK: Duration = Duration::from_millis(50);
 pub mod proto {
     include!("proto/x2.rs");
     include!("proto/x2.heads.rs");
-
-    pub mod visualizer {
-        include!("proto/x2.visualizer.rs");
-    }
 }
 
 #[cfg(test)]
 mod proto_tests {
     use crate::proto::packet::Body;
-    use crate::proto::visualizer::Ball;
     use crate::proto::*;
     use bytes::{BufMut, Bytes, BytesMut};
     use prost::Message;
@@ -45,12 +40,11 @@ mod proto_tests {
 
     #[test]
     fn update_head_then_state_is_the_encoded_packet() {
-        let ball = Bytes::from(Ball { vx: 1.5, vy: -2.0 }.encode_to_vec());
-        let zero_ball = Bytes::from(Ball { vx: 0.0, vy: 0.0 }.encode_to_vec());
+        let filled = Bytes::from_static(b"state");
         for (id, tick, x, y, state) in [
-            (3, 7, 10.0, 20.0, ball.clone()),
-            (0, 0, 0.0, 20.0, ball),
-            (5, 9, 1.0, 0.0, zero_ball),
+            (3, 7, 10.0, 20.0, filled.clone()),
+            (0, 0, 0.0, 20.0, filled),
+            (5, 9, 1.0, 0.0, Bytes::new()),
         ] {
             let u = Update {
                 id,
@@ -117,7 +111,7 @@ mod proto_tests {
     /// 구역 번호가 Update보다 앞에 와 바이트가 다르므로, 풀어서 같은 메시지인지 본다.
     #[test]
     fn entity_state_head_then_update_decodes_to_the_same_packet() {
-        let state = Bytes::from(Ball { vx: 1.5, vy: -2.0 }.encode_to_vec());
+        let state = Bytes::from_static(b"state");
         let moved = Update {
             id: 3,
             tick: 7,

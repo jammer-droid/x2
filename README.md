@@ -13,7 +13,11 @@ flowchart LR
 
 - `gw`: 클라이언트가 UDP로 붙는 맨 앞단이며, `hub`와 통신한다. 클라이언트의 메시지는 `FromClient`로 `hub`에 전달하고, `hub`가 보낸 메시지는 `ToClient`면 그 클라이언트에만, 나머지는 `gw`에서 관리하는 클라이언트 모두에게 받은 채널 그대로 전달한다.
 - `hub`: entity 상태를 보관하고, 구독한 `node`와 클라이언트에게 상태를 복제한다.
-- `node`: `hub`에 join해 특정 구역을 담당하며, 게임 로직을 처리한다. `node`는 자신이 담당한 구역에 있는 entity만 관리하며, 다른 node와 직접 통신하지 않고, `hub`를 통해 패킷을 주고 받는다.
+- `node`: `hub`에 join해 특정 구역을 담당하며, 게임 로직을 처리한다. `node`는 자신이 담당한 구역에 있는 entity만 관리하며, 다른 node와 직접 통신하지 않고, `hub`를 통해 패킷을 주고 받는다. 바이너리는 게임 crate가 만든다.
+
+### 게임(`game/`)
+
+- `x2-game`: 게임 계층. `x2`의 `Game`을 구현하고 그 게임으로 `node` 바이너리를 만든다.
 
 ### 클라이언트(`client/`)
 
@@ -42,7 +46,7 @@ git config core.hooksPath .githooks
 - `process-compose.yaml`에 작성된 절차대로 빌드 후에 hub, gw, node를 실행한다.
 - 비정상으로 종료된 프로세스(종료 코드가 0이 아닌 경우)는 다시 실행한다.
 - 클라이언트는 gw의 `127.0.0.1:9003`에 붙는다.
-- 프로세스마다 `--config <path>`로 TOML 설정을 읽는다. 로컬은 `config/`의 `hub.toml`, `gw.toml`, `node-<replica>.toml`을, 서버는 `deploy/hosts/<호스트>/`의 TOML을 쓴다. replica를 늘리면 파일도 더한다. 파일이 없으면 `127.0.0.1` 기본 주소로 돈다. 키는 각 `src/bin/*.rs`의 `Config`에 있다.
+- 프로세스마다 `--config <path>`로 TOML 설정을 읽는다. 로컬은 `config/`의 `hub.toml`, `gw.toml`, `node-<replica>.toml`을, 서버는 `deploy/hosts/<호스트>/`의 TOML을 쓴다. replica를 늘리면 파일도 더한다. 파일이 없으면 `127.0.0.1` 기본 주소로 돈다. 키는 hub와 gw는 `src/bin/`의, node는 `src/node.rs`의 `Config`에 있다.
 - `cargo run --example gw_client`로 간단한 연결 확인
 
 ```sh
