@@ -5,12 +5,14 @@ using Google.Protobuf;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Tilemaps;
+using UnityEngine.UI;
 using X2;
 using X2.Visualizer;
 using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.PlayerInput과 이름이 겹친다.
 
 /// gw에 붙어 내 플레이어를 spawn하고, WASD로 누르고 있는 방향을 입력으로 보내고, 받은 EntityState로 entity를 그린다.
 /// 서버 좌표 (x, y)를 Unity (x, y)에 그대로 놓는다. 서버 좌표 1이 타일 한 칸이다.
+/// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다.
 public class X2Client : MonoBehaviour
 {
     [SerializeField] string gwAddress = "127.0.0.1:9003";
@@ -47,10 +49,16 @@ public class X2Client : MonoBehaviour
         (Key.W, Direction.Up), (Key.S, Direction.Down), (Key.A, Direction.Left), (Key.D, Direction.Right),
     };
 
+    /// 바닥의 종류
+    enum Ground { Grass, Road, Plaza }
+    // 전체 맵에서 바닥 종류마다 칠하는 색. Ground 순서다.
+    static readonly Color32[] groundColors = { new(139, 181, 50, 255), new(171, 124, 82, 255), new(163, 172, 178, 255) };
+
     /// 화면의 entity 하나. 받은 위치로 바로 옮기지 않고, 그리던 자리 from에서 받은 위치 to까지 sim tick 하나 동안 이어 그린다.
     class Entity
     {
         public SpriteRenderer renderer;
+        public Image marker; // 전체 맵 위의 점
         public Vector2 from, to;
         public float at; // to를 받은 시각
         public uint zone; // to를 담은 구역 번호
@@ -67,6 +75,8 @@ public class X2Client : MonoBehaviour
     uint seq; // 마지막으로 보낸 입력의 번호
     float nextInput; // 다음 입력을 보낼 시각
     Camera cam;
+    Image mapScreen; // 전체 맵 화면. 화면을 어둡게 덮는 바탕이고 M으로 켜고 끈다.
+    RawImage fullMap; // 전체 맵 화면 안의 맵 그림. 처음 켤 때 그린다.
     readonly Sprite[] characters = new Sprite[14];
     Tilemap ground, decor;
     Tile[] grass, road, plaza, flowers, weeds;
@@ -85,6 +95,21 @@ public class X2Client : MonoBehaviour
         plaza = new[] { Floor(7, 0), Floor(7, 1) };
         flowers = new[] { Floor(28, 9), Floor(29, 9), Floor(30, 9), Floor(31, 9) };
         weeds = new[] { Floor(22, 10), Floor(48, 2), Floor(48, 4) };
+        // UI 레이어. 카메라 앞에 그려 월드를 덮는다. 전체 맵 화면은 화면을 덮는 어두운 바탕과 그 안에 화면 높이에 맞춘 정사각형 맵 그림이고, 꺼 둔다.
+        var canvas = new GameObject("UI").AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceCamera;
+        canvas.worldCamera = cam;
+        canvas.sortingOrder = 3;
+        mapScreen = new GameObject("Full Map").AddComponent<Image>();
+        mapScreen.transform.SetParent(canvas.transform, false);
+        mapScreen.rectTransform.anchorMin = Vector2.zero;
+        mapScreen.rectTransform.anchorMax = Vector2.one;
+        mapScreen.rectTransform.sizeDelta = Vector2.zero;
+        mapScreen.color = new Color(0, 0, 0, 0.6f);
+        fullMap = new GameObject("Picture").AddComponent<RawImage>();
+        fullMap.transform.SetParent(mapScreen.transform, false);
+        fullMap.gameObject.AddComponent<AspectRatioFitter>().aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+        mapScreen.gameObject.SetActive(false);
 
         client = x2_connect(gwAddress);
         if (client == IntPtr.Zero)
@@ -129,7 +154,10 @@ public class X2Client : MonoBehaviour
                     break;
                 case Packet.BodyOneofCase.Despawn:
                     if (entities.Remove(packet.Despawn.Id, out var gone))
+                    {
                         Destroy(gone.renderer.gameObject);
+                        Destroy(gone.marker.gameObject);
+                    }
                     break;
             }
         }
@@ -147,6 +175,12 @@ public class X2Client : MonoBehaviour
             spawnSent = x2_send(client, Ordered, spawn, (UIntPtr)spawn.Length) == X2_OK;
         }
         SendInput();
+        if (Keyboard.current.mKey.wasPressedThisFrame)
+        {
+            if (fullMap.texture == null)
+                fullMap.texture = DrawMap();
+            mapScreen.gameObject.SetActive(!mapScreen.gameObject.activeSelf);
+        }
         Draw();
     }
 
@@ -161,7 +195,10 @@ public class X2Client : MonoBehaviour
             renderer.sprite = characters[u.Id % characters.Length];
             renderer.sortingOrder = 2;
             renderer.transform.position = to;
-            e = new Entity { renderer = renderer };
+            var marker = new GameObject($"marker {u.Id}").AddComponent<Image>();
+            marker.transform.SetParent(fullMap.transform, false);
+            marker.rectTransform.sizeDelta = new Vector2(8, 8);
+            e = new Entity { renderer = renderer, marker = marker };
             entities.Add(u.Id, e);
         }
         e.from = e.renderer.transform.position;
@@ -191,12 +228,19 @@ public class X2Client : MonoBehaviour
     }
 
     /// entity마다 from에서 to로 이어 그리고, 카메라를 내 플레이어에 맞춘다. 다음 위치가 늦게 오면 to에 멈춰 있다.
+    /// 전체 맵이 켜져 있으면 그 위의 점도 옮긴다. 내 플레이어의 점은 빨갛다.
     void Draw()
     {
         foreach (var (id, e) in entities)
         {
             Vector2 p = Vector2.Lerp(e.from, e.to, (Time.time - e.at) / SimTick);
             e.renderer.transform.position = p;
+            if (mapScreen.gameObject.activeSelf)
+            {
+                // 점의 anchor를 맵 그림 안의 비율로 둔다. 화면 크기가 바뀌어도 제자리다.
+                e.marker.rectTransform.anchorMin = e.marker.rectTransform.anchorMax = p / World;
+                e.marker.color = id == mine ? Color.red : Color.white;
+            }
             if (id == mine)
             {
                 cam.transform.position = new Vector3(p.x, p.y, -10);
@@ -229,21 +273,40 @@ public class X2Client : MonoBehaviour
         decor.SetTilesBlock(bounds, above);
     }
 
-    /// (x, y) 칸의 바닥과 그 위에 얹을 것(없으면 null). 시작 지점 둘레는 돌 광장이고, 시작 지점을 지나는 가로세로 길은 흙이고, 나머지는 풀이다.
+    /// (x, y) 칸의 바닥과 그 위에 얹을 것(없으면 null).
     /// 풀 위에는 드문드문 풀포기와 버섯이 나고, 16칸 구획 넷 가운데 하나는 한 가지 꽃이 피는 꽃밭이다. 장애물은 없다.
     (Tile, Tile) Tiles(int x, int y)
     {
         uint h = Hash(x, y);
-        int dx = Math.Abs(x - start.x), dy = Math.Abs(y - start.y);
-        if (dx <= 4 && dy <= 4)
-            return (plaza[h % 2], null);
-        if (dx <= 1 || dy <= 1)
-            return (road[h % 2], null);
+        switch (GroundAt(x, y))
+        {
+            case Ground.Plaza: return (plaza[h % 2], null);
+            case Ground.Road: return (road[h % 2], null);
+        }
         uint area = Hash(x >> 4, y >> 4);
         var on = area % 4 == 0 && h % 5 == 1 ? flowers[area / 4 % flowers.Length]
             : h % 61 == 2 ? weeds[h / 61 % weeds.Length]
             : null;
         return (grass[h % 4 == 0 ? 1 : 0], on);
+    }
+
+    /// (x, y) 칸의 바닥 종류. 시작 지점 둘레는 돌 광장이고, 시작 지점을 지나는 가로세로 길은 흙이고, 나머지는 풀이다.
+    static Ground GroundAt(int x, int y)
+    {
+        int dx = Math.Abs(x - start.x), dy = Math.Abs(y - start.y);
+        return dx <= 4 && dy <= 4 ? Ground.Plaza : dx <= 1 || dy <= 1 ? Ground.Road : Ground.Grass;
+    }
+
+    /// 전체 맵 그림. 타일 한 칸이 1px이고 바닥 종류마다 한 색이다. 바닥은 화면 둘레만 채우므로 타일맵을 찍지 않고 같은 규칙으로 그린다.
+    static Texture2D DrawMap()
+    {
+        var pixels = new Color32[World * World];
+        for (int i = 0; i < pixels.Length; i++)
+            pixels[i] = groundColors[(int)GroundAt(i % World, i / World)];
+        var texture = new Texture2D(World, World);
+        texture.SetPixels32(pixels);
+        texture.Apply();
+        return texture;
     }
 
     /// 칸마다 정해진 난수. 같은 칸은 늘 같은 그림이다.
