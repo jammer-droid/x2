@@ -49,17 +49,6 @@ git config core.hooksPath .githooks
 process-compose up
 ```
 
-### 로컬 지표
-
-- 프로세스마다 설정의 `metrics_addr`에 `/metrics`를 연다. 로컬은 hub `9100`, gw `9101`, node `9110`부터 replica 순서다. 키가 없으면 열지 않는다.
-- `monitoring/`의 Prometheus가 1초마다 읽고, Grafana가 `monitoring/grafana/dashboards/`의 대시보드로 그린다. Prometheus와 Grafana는 `process-compose up`과 따로 Docker로 띄운다.
-- Grafana는 `http://127.0.0.1:3000`(로그인 없음), Prometheus는 `http://127.0.0.1:9090`이다.
-
-```sh
-docker compose -f monitoring/compose.yaml up -d   # 끌 때는 down
-curl 127.0.0.1:9100/metrics                       # hub의 지표 확인
-```
-
 ## 서버
 
 - 호스트 목록은 `deploy/hosts/<Tailscale 이름>/` 디렉터리들이다. 디렉터리마다 그 호스트의 `process-compose.yaml`과 프로세스 설정 TOML을 가지고 있다. x2는 hub·gw·node를, x2-gw(E2.1.Micro)는 gw만 실행한다.

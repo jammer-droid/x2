@@ -50,3 +50,22 @@ Grafana Cloud Free의 지표 한도는 활성 시계열 10,000개이다.
 - 윈도우 안에 등장하는 서로 다른 조합: 활성 시계열 수
 - 같은 조합으로 보낸 값: 몇 번 보내든 1번이다. 대신 1분 1개 주기를 넘어가면 별도 DPM으로 계산된다.
 - 20분을 지나간 값: 활성 시계열에서 빠진다. 기록은 14일 동안 남는다.
+
+## 로컬 구성
+
+### 로컬 지표
+
+`monitoring/` 경로에 로컬 지표 수집과 관측을 위한 프로메테우스와 그라파나 설정이 있다.
+
+- 프로세스마다 설정 파일의 주소에서 `metrics_addr/metrics`를 연다. 
+- 현재 설정은 hub `9100`, gw `9101`, node `9110-9113`이다.
+- Prometheus가 1초마다 지표를 수집하고, Grafana가 `monitoring/grafana/dashboards/`의 대시보드를 그린다.
+- Prometheus와 Grafana는 `process-compose up`과 따로 Docker로 띄운다.
+- Grafana는 `http://127.0.0.1:3000`(로그인 없음), Prometheus는 `http://127.0.0.1:9090`이다.
+
+```sh
+docker compose -f monitoring/compose.yaml up -d   # 끌 때는 down
+# or
+docker-compose -f monitoring/compose.yaml up -d
+curl 127.0.0.1:9100/metrics                       # hub의 지표 확인
+```
