@@ -1,0 +1,7 @@
+{
+    "name": "X2Visualizer",
+    "references": [
+        "Unity.InputSystem",
+        "UnityEngine.UI"
+    ]
+}

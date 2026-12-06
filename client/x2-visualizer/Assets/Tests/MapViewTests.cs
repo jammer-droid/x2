@@ -1,0 +1,208 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Google.Protobuf;
+using NUnit.Framework;
+using X2.Visualizer;
+
+public class MapViewTests
+{
+    // 이웃의 비트. 위부터 시계 방향이다.
+    const int N = 1, NE = 2, E = 4, SE = 8, S = 16, SW = 32, W = 64, NW = 128;
+
+    /// 글자로 그린 맵. 첫 줄이 맨 위(가장 큰 y)다.
+    /// . 풀, # 길, ~ 물, s 조각상(길 위에 선다), * 꽃, T 큰 나무(2×2), H 집(3×2)
+    static MapView Map(params string[] rows)
+    {
+        int width = rows[0].Length, height = rows.Length;
+        var tiles = new byte[width * height];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+                tiles[y * width + x] = (byte)(rows[height - 1 - y][x] switch
+                {
+                    '#' => TileKind.Road, '~' => TileKind.Water, 's' => TileKind.Statue, '*' => TileKind.Flower,
+                    'T' => TileKind.BigTree, 'H' => TileKind.House, _ => TileKind.Grass,
+                });
+        var content = new MapContent { Tiles = ByteString.CopyFrom(tiles) };
+        foreach (TileKind kind in Enum.GetValues(typeof(TileKind)))
+            content.Kinds.Add(new TileSpec { Kind = kind, Width = 1, Height = 1, Ground = TileKind.Grass });
+        Spec(content, TileKind.Road, 1, 1, TileKind.Road);
+        Spec(content, TileKind.Water, 1, 1, TileKind.Water);
+        Spec(content, TileKind.Statue, 1, 1, TileKind.Road);
+        Spec(content, TileKind.BigTree, 2, 2, TileKind.Grass);
+        Spec(content, TileKind.House, 3, 2, TileKind.Grass);
+        return new MapView(content, width, height);
+    }
+
+    static void Spec(MapContent content, TileKind kind, uint width, uint height, TileKind ground)
+    {
+        var spec = content.Kinds[(int)kind];
+        spec.Width = width;
+        spec.Height = height;
+        spec.Ground = ground;
+    }
+
+    /// 맵 전체에서 보이는 타일 종류를 Map의 글자로 되그린 것. 첫 줄이 맨 위다.
+    static string[] Draw(MapView map, int width, int height)
+    {
+        var kinds = map.Visible();
+        return Enumerable.Range(0, height).Select(row => new string(Enumerable.Range(0, width).Select(x => kinds[(height - 1 - row) * width + x] switch
+        {
+            TileKind.Road => '#', TileKind.Water => '~', TileKind.Statue => 's', TileKind.Flower => '*',
+            TileKind.BigTree => 'T', TileKind.House => 'H', _ => '.',
+        }).ToArray())).ToArray();
+    }
+
+    [Test]
+    public void OneRoadTileJoinsNothing()
+    {
+        var map = Map(
+            "...",
+            ".#.",
+            "...");
+        Assert.AreEqual(0, map.Neighbors(1, 1));
+    }
+
+    [Test]
+    public void RoadInALineJoinsBothEnds()
+    {
+        var map = Map(
+            ".....",
+            ".###.",
+            ".....");
+        Assert.AreEqual(E, map.Neighbors(1, 1));
+        Assert.AreEqual(E | W, map.Neighbors(2, 1));
+        Assert.AreEqual(W, map.Neighbors(3, 1));
+    }
+
+    [Test]
+    public void CornerOfARoadBlockJoinsTwoSidesAndTheDiagonalBetween()
+    {
+        var map = Map(
+            "....",
+            ".##.",
+            ".##.",
+            "....");
+        Assert.AreEqual(N | NE | E, map.Neighbors(1, 1));
+        Assert.AreEqual(E | SE | S, map.Neighbors(1, 2));
+        Assert.AreEqual(S | SW | W, map.Neighbors(2, 2));
+        Assert.AreEqual(W | NW | N, map.Neighbors(2, 1));
+    }
+
+    [Test]
+    public void InnerCornerMissesOnlyTheDiagonal()
+    {
+        var map = Map(
+            "~~.",
+            "~~~",
+            "~~~");
+        Assert.AreEqual(255 & ~NE, map.Neighbors(1, 1));
+    }
+
+    [Test]
+    public void DiagonalCountsOnlyWhenBothSidesAreTheSameGround()
+    {
+        var map = Map(
+            "....",
+            "..#.",
+            ".##.",
+            "....");
+        Assert.AreEqual(E, map.Neighbors(1, 1));
+    }
+
+    [Test]
+    public void OutsideTheWorldIsTheSameGround()
+    {
+        Assert.AreEqual(255, Map("#").Neighbors(0, 0));
+        var map = Map(
+            "...",
+            "#..",
+            "...");
+        Assert.AreEqual(W, map.Neighbors(0, 1));
+    }
+
+    [Test]
+    public void EveryNeighborCombinationHasOneEdgePicture()
+    {
+        var pictures = new Dictionary<int, (int, int)>();
+        for (int combination = 0; combination < 256; combination++)
+        {
+            // 가운데 칸 둘레를 위부터 시계 방향으로 비트대로 길로 둔다.
+            var rows = new[] { "...".ToCharArray(), ".#.".ToCharArray(), "...".ToCharArray() };
+            var at = new[] { (1, 0), (2, 0), (2, 1), (2, 2), (1, 2), (0, 2), (0, 1), (0, 0) }; // (열, 위부터 줄)
+            for (int i = 0; i < 8; i++)
+                if ((combination & (1 << i)) != 0)
+                    rows[at[i].Item2][at[i].Item1] = '#';
+            int near = Map(rows.Select(r => new string(r)).ToArray()).Neighbors(1, 1);
+            var picture = MapView.Edge(near);
+            Assert.IsTrue(picture.HasValue, $"combination {combination} -> {near}");
+            pictures[near] = picture.Value;
+        }
+        // 대각선 규칙을 거친 이웃은 47가지이고, 서로 다른 그림으로 간다.
+        Assert.AreEqual(47, pictures.Count);
+        Assert.AreEqual(47, pictures.Values.Distinct().Count());
+    }
+
+    [Test]
+    public void RoadRunsUnderWhatStandsOnIt()
+    {
+        var map = Map(
+            ".....",
+            ".###.",
+            ".#s#.",
+            ".###.",
+            ".....");
+        Assert.AreEqual(TileKind.Statue, map.Kind(2, 2));
+        Assert.AreEqual(TileKind.Road, map.Ground(2, 2));
+        Assert.AreEqual(255, map.Neighbors(2, 2));
+        Assert.AreEqual(N | NE | E, map.Neighbors(1, 1));
+    }
+
+    [Test]
+    public void WholeMapShowsBigThingsOverEveryTileTheyCover()
+    {
+        var map = Map(
+            "......",
+            "H.....",
+            "...T..",
+            "#.....");
+        CollectionAssert.AreEqual(new[]
+        {
+            "HHH...",
+            "HHHTT.",
+            "...TT.",
+            "#.....",
+        }, Draw(map, 6, 4));
+    }
+
+    [Test]
+    public void ChunksReachLeftAndDownByTheBiggestThing()
+    {
+        // 75×75칸은 조각 3×3이다. 가장 큰 것은 집이고 한 변이 3칸이다.
+        var map = Map(Enumerable.Repeat(new string('.', 75), 75).ToArray());
+        // 조각 (1, 1)의 끝 (49, 49)에 놓인 집은 (51, 50) 칸까지 덮어 (50, 50)부터인 범위에 걸친다.
+        Assert.AreEqual((1, 1, 2, 2), map.Chunks(50, 50, 60, 60));
+        Assert.AreEqual((2, 2, 2, 2), map.Chunks(53, 53, 60, 60));
+        // 맵 밖의 조각은 없다.
+        Assert.AreEqual((0, 0, 2, 2), map.Chunks(-20, -20, 100, 100));
+    }
+
+    [Test]
+    public void PickingAPictureGivesTheSameNumberAsBefore()
+    {
+        Assert.AreEqual(3792824159u, MapView.Hash(1, 2));
+        Assert.AreEqual(2718443873u, MapView.Hash(495, 495));
+        Assert.AreEqual(277778700u, MapView.Hash(999, 0));
+    }
+
+    [Test]
+    public void EveryTileKindHasAColorAndAPicture()
+    {
+        var kinds = (TileKind[])Enum.GetValues(typeof(TileKind));
+        Assert.AreEqual(kinds.Length, X2Client.colors.Length);
+        Assert.AreEqual(kinds.Length, X2Client.pictures.Length);
+        // 풀, 길, 물은 바닥 그림으로 그리고, 나머지는 얹는 그림이 있어야 한다.
+        foreach (var kind in kinds.Except(new[] { TileKind.Grass, TileKind.Road, TileKind.Water }))
+            Assert.IsNotEmpty(X2Client.pictures[(int)kind], $"{kind}");
+    }
+}
