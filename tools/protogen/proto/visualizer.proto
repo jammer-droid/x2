@@ -20,10 +20,8 @@ message PlayerInput {
   Direction direction = 1;
 }
 
-// 맵의 타일 한 칸에 있는 것. Map.content는 WORLD_MAX × WORLD_MAX 바이트이고, (x, y) 칸은 y × WORLD_MAX + x번째 바이트에 이 값으로 적는다.
-// 어떤 그림으로 그릴지는 클라이언트가 정한다.
-// 풀, 길, 물은 바닥이고 나머지는 바닥 위에 놓인 것이다. 놓인 것은 풀 위에 서고, 조각상과 문만 길 위에 선다.
-// 한 칸보다 큰 것은 적힌 칸에서 오른쪽과 위로 적어 둔 칸 수(가로×세로)만큼 뻗는다. 맵에는 그 한 칸에만 적고, 덮인 나머지 칸에는 바닥을 적는다.
+// 맵의 타일 한 칸에 있는 것. 어떤 그림으로 그릴지는 클라이언트가 정한다.
+// 풀, 길, 물은 바닥이고 나머지는 바닥 위에 놓인 것이다.
 enum TileKind {
   TILE_KIND_GRASS = 0;
   TILE_KIND_ROAD = 1;
@@ -32,13 +30,31 @@ enum TileKind {
   TILE_KIND_TUFT = 4; // 풀포기
   TILE_KIND_BUSH = 5;
   TILE_KIND_ROCK = 6;
-  TILE_KIND_TREE = 7; // 2×2
-  TILE_KIND_BIG_TREE = 8; // 3×3
-  TILE_KIND_HOUSE = 9; // 4×3
-  TILE_KIND_SHOP = 10; // 3×3
-  TILE_KIND_STALL = 11; // 3×2. 장터의 좌판
+  TILE_KIND_TREE = 7;
+  TILE_KIND_BIG_TREE = 8;
+  TILE_KIND_HOUSE = 9;
+  TILE_KIND_SHOP = 10;
+  TILE_KIND_STALL = 11; // 장터의 좌판
   TILE_KIND_BARREL = 12;
   TILE_KIND_FLAG = 13;
-  TILE_KIND_STATUE = 14; // 2×3
-  TILE_KIND_GATE = 15; // 3×2
+  TILE_KIND_STATUE = 14;
+  TILE_KIND_GATE = 15;
+}
+
+// 타일 종류 하나가 맵에 놓이는 모양.
+// 그림은 적힌 칸에서 오른쪽으로 width칸, 위로 height칸을 덮는다. 맵에는 그 한 칸에만 적고, 덮인 나머지 칸에는 바닥을 적는다.
+// ground는 그 밑에 깔린 바닥이다. 바닥인 종류는 자기 자신이다.
+message TileSpec {
+  TileKind kind = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+  TileKind ground = 4;
+}
+
+// 맵. Map.content에 싣는 맵 파일의 내용이다(0017).
+// kinds에는 타일 종류마다 항목이 하나씩 있다. 생성 도구(game/src/bin/map.rs)의 표가 원본이다.
+// tiles는 WORLD_MAX × WORLD_MAX 바이트이고, (x, y) 칸의 타일 종류가 y × WORLD_MAX + x번째 바이트다.
+message MapContent {
+  repeated TileSpec kinds = 1;
+  bytes tiles = 2;
 }

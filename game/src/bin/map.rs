@@ -2,14 +2,16 @@
 //! 맵을 바꾸면 다시 돌려 파일을 함께 커밋한다.
 //! 사용: cargo run --bin map
 
+use prost::Message;
 use x2::world::WORLD_MAX;
 
-/// tools/protogen이 생성한다. 손으로 고치지 않는다. 여기서는 `TileKind`만 쓴다.
+/// tools/protogen이 생성한다. 손으로 고치지 않는다. 여기서는 맵의 메시지만 쓴다.
 #[allow(dead_code)]
 mod proto {
     include!("../proto/x2.visualizer.rs");
 }
 use proto::TileKind::{self, *};
+use proto::{MapContent, TileSpec};
 
 /// 맵 한 변의 타일 수
 const SIZE: i32 = WORLD_MAX as i32;
@@ -32,8 +34,15 @@ fn main() {
         map.village(cx, cy);
     }
     map.nature();
+    let content = MapContent {
+        kinds: (0..)
+            .map_while(|i| TileKind::try_from(i).ok())
+            .map(spec)
+            .collect(),
+        tiles: map.tiles.into(),
+    };
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../config/map.bin");
-    std::fs::write(path, map.tiles).unwrap();
+    std::fs::write(path, content.encode_to_vec()).unwrap();
 }
 
 /// 마을 한가운데들
@@ -61,15 +70,25 @@ fn street(x: i32, y: i32) -> bool {
     })
 }
 
-/// 그림이 차지하는 칸 수(가로, 세로). visualizer.proto의 `TileKind`에 적힌 값이다.
-fn size(kind: TileKind) -> (i32, i32) {
-    match kind {
-        Tree => (2, 2),
-        BigTree | Shop => (3, 3),
-        House => (4, 3),
-        Stall | Gate => (3, 2),
-        Statue => (2, 3),
-        _ => (1, 1),
+/// kind가 맵에 놓이는 모양: 그림이 덮는 칸 수(가로, 세로)와 그 밑에 깔린 바닥.
+/// 이 표가 원본이다. 맵 파일에 실어 클라이언트도 이것을 읽는다. 종류를 더하면 여기에 적어야 빌드된다.
+fn spec(kind: TileKind) -> TileSpec {
+    let (width, height, ground) = match kind {
+        Grass | Flower | Tuft | Bush | Rock | Barrel | Flag => (1, 1, Grass),
+        Road => (1, 1, Road),
+        Water => (1, 1, Water),
+        Tree => (2, 2, Grass),
+        BigTree | Shop => (3, 3, Grass),
+        House => (4, 3, Grass),
+        Stall => (3, 2, Grass),
+        Statue => (2, 3, Road),
+        Gate => (3, 2, Road),
+    };
+    TileSpec {
+        kind: kind as i32,
+        width,
+        height,
+        ground: ground as i32,
     }
 }
 
@@ -165,20 +184,21 @@ impl Map {
     }
 
     /// kind를 (x, y)에 놓는다. 그림은 그 칸에서 오른쪽과 위로 뻗는다.
-    /// 그림이 덮을 칸이 모두 월드 안이고, 덮이지 않았고, 바닥이 kind가 서는 바닥(조각상과 문은 길, 나머지는 풀)일 때만 놓는다.
+    /// 그림이 덮을 칸이 모두 월드 안이고, 덮이지 않았고, 바닥이 kind 밑에 깔리는 바닥일 때만 놓는다.
     fn put(&mut self, kind: TileKind, x: i32, y: i32) {
-        let (w, h) = size(kind);
-        let on = if matches!(kind, Statue | Gate) {
-            Road
-        } else {
-            Grass
-        };
+        let TileSpec {
+            width,
+            height,
+            ground,
+            ..
+        } = spec(kind);
+        let (w, h) = (width as i32, height as i32);
         if x < 0 || y < 0 || x + w > SIZE || y + h > SIZE {
             return;
         }
         let cells =
             || (y..y + h).flat_map(move |cy| (x..x + w).map(move |cx| (cy * SIZE + cx) as usize));
-        if cells().any(|i| self.covered[i] || self.tiles[i] != on as u8) {
+        if cells().any(|i| self.covered[i] || self.tiles[i] != ground as u8) {
             return;
         }
         for i in cells() {

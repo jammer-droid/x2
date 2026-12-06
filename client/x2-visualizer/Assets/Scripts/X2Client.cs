@@ -50,8 +50,6 @@ public class X2Client : MonoBehaviour
     const float TileRate = 4;
     // 한 번에 채우는 타일 조각의 한 변(타일). World를 나눈다.
     const int Chunk = 25;
-    // 그림이 가장 큰 타일 종류의 한 변(타일). 화면 왼쪽과 아래로 이만큼 밖에 놓인 것까지 화면에 걸친다.
-    const int Reach = 4;
     // 시작 지점. 맵(game/src/bin/map.rs)의 광장 한가운데다.
     static readonly Vector2Int start = new(495, 495);
     static readonly (Key key, Direction direction)[] keys =
@@ -60,26 +58,25 @@ public class X2Client : MonoBehaviour
     };
     // 방향마다 캐릭터 그림에서 그쪽을 보는 열. Direction 순서다.
     static readonly int[] columns = { 0, 1, 0, 2, 3 };
-    // 타일 종류마다 전체 맵에 칠하는 색, 그림이 차지하는 칸 수(가로, 세로), 깔린 바닥. TileKind 순서다.
-    // 칸 수와 바닥은 visualizer.proto에 적힌 값이다.
-    static readonly (Color32 color, int w, int h, TileKind ground)[] looks =
+    // 타일 종류마다 전체 맵에 칠하는 색. TileKind 순서다.
+    static readonly Color32[] colors =
     {
-        (new Color32(173, 188, 58, 255), 1, 1, TileKind.Grass), // 풀
-        (new Color32(211, 134, 95, 255), 1, 1, TileKind.Road), // 길
-        (new Color32(113, 221, 238, 255), 1, 1, TileKind.Water), // 물
-        (new Color32(255, 255, 255, 255), 1, 1, TileKind.Grass), // 꽃
-        (new Color32(173, 188, 58, 255), 1, 1, TileKind.Grass), // 풀포기
-        (new Color32(140, 165, 50, 255), 1, 1, TileKind.Grass), // 덤불
-        (new Color32(150, 150, 150, 255), 1, 1, TileKind.Grass), // 바위
-        (new Color32(70, 125, 60, 255), 2, 2, TileKind.Grass), // 나무
-        (new Color32(70, 125, 60, 255), 3, 3, TileKind.Grass), // 큰 나무
-        (new Color32(200, 80, 50, 255), 4, 3, TileKind.Grass), // 집
-        (new Color32(240, 160, 60, 255), 3, 3, TileKind.Grass), // 가게
-        (new Color32(245, 215, 150, 255), 3, 2, TileKind.Grass), // 좌판
-        (new Color32(150, 100, 60, 255), 1, 1, TileKind.Grass), // 통
-        (new Color32(230, 50, 50, 255), 1, 1, TileKind.Grass), // 깃발
-        (new Color32(240, 220, 170, 255), 2, 3, TileKind.Road), // 조각상
-        (new Color32(200, 50, 60, 255), 3, 2, TileKind.Road), // 문
+        new(173, 188, 58, 255), // 풀
+        new(211, 134, 95, 255), // 길
+        new(113, 221, 238, 255), // 물
+        new(255, 255, 255, 255), // 꽃
+        new(173, 188, 58, 255), // 풀포기
+        new(140, 165, 50, 255), // 덤불
+        new(150, 150, 150, 255), // 바위
+        new(70, 125, 60, 255), // 나무
+        new(70, 125, 60, 255), // 큰 나무
+        new(200, 80, 50, 255), // 집
+        new(240, 160, 60, 255), // 가게
+        new(245, 215, 150, 255), // 좌판
+        new(150, 100, 60, 255), // 통
+        new(230, 50, 50, 255), // 깃발
+        new(240, 220, 170, 255), // 조각상
+        new(200, 50, 60, 255), // 문
     };
     // 길과 물 시트에 그림이 놓인 배치. 그림마다 같은 바닥으로 이어지는 이웃의 비트(Neighbors)이고 -1은 빈 칸이다.
     // Ninja Adventure의 바닥 시트들이 이 배치를 함께 쓴다.
@@ -137,7 +134,9 @@ public class X2Client : MonoBehaviour
     readonly List<Direction> held = new(); // 눌려 있는 방향 키. 누른 순서대로다.
     readonly HashSet<Vector2Int> filled = new(); // 타일을 채운 조각
     IntPtr client;
-    ByteString map; // 서버가 준 맵. (x, y) 칸의 타일 종류가 y × World + x번째 바이트다. 받기 전에는 null이다.
+    ByteString map; // 서버가 준 맵의 타일 배열. (x, y) 칸의 타일 종류가 y × World + x번째 바이트다. 받기 전에는 null이다.
+    TileSpec[] specs; // 맵에 실려 온, 타일 종류마다 그림이 덮는 칸 수와 그 밑에 깔린 바닥. TileKind 순서로 둔다.
+    int reach; // 그림이 가장 큰 타일 종류의 한 변(타일). 화면 왼쪽과 아래로 이만큼 밖에 놓인 것까지 화면에 걸친다.
     bool spawnSent;
     uint? mine; // Spawned로 받은 내 entity id
     uint seq; // 마지막으로 보낸 입력의 번호
@@ -151,7 +150,7 @@ public class X2Client : MonoBehaviour
     TileBase[] grass; // 풀 바닥의 그림들. 칸마다 하나를 고른다.
     TileBase[] road, lake; // 길과 물의 그림. 이웃의 비트(Neighbors)마다 하나다.
     TileBase ripple; // 물결
-    TileBase[][] props; // 타일 종류마다 바닥 위에 얹는 그림들. TileKind 순서다. 여럿이면 칸마다 하나를 고르고, 바닥에는 없다.
+    TileBase[][] props; // 타일 종류마다 바닥 위에 얹는 그림들. TileKind 순서다. 여럿이면 칸마다 하나를 고르고, 바닥에는 없다. 맵을 받으면 만든다.
 
     void Start()
     {
@@ -172,24 +171,6 @@ public class X2Client : MonoBehaviour
         road = Edged(floor, 0, 7);
         lake = Edged(water, 0, 6);
         ripple = Moves(ripples);
-        props = new TileBase[looks.Length][];
-        Array.Fill(props, Array.Empty<TileBase>());
-        // 꽃은 움직이는 흰 꽃이 절반이고 나머지는 해바라기와 붉은 꽃이다.
-        var bloom = Moves(plant);
-        Prop(TileKind.Flower, nature, (0, 11), (1, 11), (3, 11));
-        props[(int)TileKind.Flower] = new[] { bloom, bloom, bloom, props[(int)TileKind.Flower][0], props[(int)TileKind.Flower][1], props[(int)TileKind.Flower][2] };
-        Prop(TileKind.Tuft, nature, (3, 10), (4, 10), (5, 10), (7, 10), (9, 10));
-        Prop(TileKind.Bush, nature, (1, 10), (2, 10), (6, 10));
-        Prop(TileKind.Rock, nature, (15, 9), (18, 9));
-        Prop(TileKind.Tree, nature, (0, 0), (2, 0), (6, 0), (16, 0));
-        Prop(TileKind.BigTree, nature, (3, 18), (0, 18), (9, 18));
-        Prop(TileKind.House, house, (0, 0), (4, 0), (8, 0), (12, 0));
-        Prop(TileKind.Shop, house, (16, 0));
-        Prop(TileKind.Stall, house, (16, 16), (19, 16));
-        Prop(TileKind.Barrel, house, (16, 15), (17, 15), (18, 15));
-        props[(int)TileKind.Flag] = new[] { Moves(flag) };
-        Prop(TileKind.Statue, house, (1, 15));
-        Prop(TileKind.Gate, house, (0, 5));
         // UI 레이어. 카메라 앞에 그려 월드를 덮는다.
         var canvas = new GameObject("UI").AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceCamera;
@@ -266,11 +247,34 @@ public class X2Client : MonoBehaviour
         return tiles;
     }
 
-    /// 타일 종류 kind에 얹는 그림들을 시트 from의 칸들로 정한다. 그림의 크기는 looks의 칸 수다.
+    /// 타일 종류마다 얹는 그림을 정한다. 그림의 크기가 맵에 실려 오므로 맵을 받은 뒤에 부른다.
+    void Props()
+    {
+        props = new TileBase[colors.Length][];
+        Array.Fill(props, Array.Empty<TileBase>());
+        // 꽃은 움직이는 흰 꽃이 절반이고 나머지는 해바라기와 붉은 꽃이다.
+        var bloom = Moves(plant);
+        Prop(TileKind.Flower, nature, (0, 11), (1, 11), (3, 11));
+        props[(int)TileKind.Flower] = new[] { bloom, bloom, bloom, props[(int)TileKind.Flower][0], props[(int)TileKind.Flower][1], props[(int)TileKind.Flower][2] };
+        Prop(TileKind.Tuft, nature, (3, 10), (4, 10), (5, 10), (7, 10), (9, 10));
+        Prop(TileKind.Bush, nature, (1, 10), (2, 10), (6, 10));
+        Prop(TileKind.Rock, nature, (15, 9), (18, 9));
+        Prop(TileKind.Tree, nature, (0, 0), (2, 0), (6, 0), (16, 0));
+        Prop(TileKind.BigTree, nature, (3, 18), (0, 18), (9, 18));
+        Prop(TileKind.House, house, (0, 0), (4, 0), (8, 0), (12, 0));
+        Prop(TileKind.Shop, house, (16, 0));
+        Prop(TileKind.Stall, house, (16, 16), (19, 16));
+        Prop(TileKind.Barrel, house, (16, 15), (17, 15), (18, 15));
+        props[(int)TileKind.Flag] = new[] { Moves(flag) };
+        Prop(TileKind.Statue, house, (1, 15));
+        Prop(TileKind.Gate, house, (0, 5));
+    }
+
+    /// 타일 종류 kind에 얹는 그림들을 시트 from의 칸들로 정한다. 그림의 크기는 맵에 실려 온 칸 수다.
     void Prop(TileKind kind, Texture2D from, params (int col, int row)[] cells)
     {
-        var (_, w, h, _) = looks[(int)kind];
-        props[(int)kind] = Array.ConvertAll(cells, cell => (TileBase)Still(Cell(from, cell.col, cell.row, w, h)));
+        var spec = specs[(int)kind];
+        props[(int)kind] = Array.ConvertAll(cells, cell => (TileBase)Still(Cell(from, cell.col, cell.row, (int)spec.Width, (int)spec.Height)));
     }
 
     void Update()
@@ -284,8 +288,16 @@ public class X2Client : MonoBehaviour
             switch (packet.BodyCase)
             {
                 case Packet.BodyOneofCase.Map:
-                    // 시작 지점 둘레의 타일을 먼저 채우고 로딩 화면을 걷는다.
-                    map = packet.Map.Content;
+                    // 맵에 실려 온 표로 얹는 그림을 정하고, 시작 지점 둘레의 타일을 먼저 채우고 로딩 화면을 걷는다.
+                    var content = MapContent.Parser.ParseFrom(packet.Map.Content);
+                    specs = new TileSpec[colors.Length];
+                    foreach (var spec in content.Kinds)
+                    {
+                        specs[(int)spec.Kind] = spec;
+                        reach = Math.Max(reach, (int)Math.Max(spec.Width, spec.Height));
+                    }
+                    map = content.Tiles;
+                    Props();
                     cam.transform.position = new Vector3(start.x, start.y, -10);
                     FillAround(start);
                     loading.gameObject.SetActive(false);
@@ -405,7 +417,7 @@ public class X2Client : MonoBehaviour
     void FillAround(Vector2 center)
     {
         var half = new Vector2(cam.orthographicSize * cam.aspect, cam.orthographicSize);
-        var min = Vector2Int.FloorToInt((center - half - new Vector2(Reach, Reach)) / Chunk);
+        var min = Vector2Int.FloorToInt((center - half - new Vector2(reach, reach)) / Chunk);
         var max = Vector2Int.FloorToInt((center + half) / Chunk);
         for (int cx = Math.Max(min.x, 0); cx <= Math.Min(max.x, World / Chunk - 1); cx++)
             for (int cy = Math.Max(min.y, 0); cy <= Math.Min(max.y, World / Chunk - 1); cy++)
@@ -424,7 +436,7 @@ public class X2Client : MonoBehaviour
             int x = x0 + i % Chunk, y = y0 + i / Chunk;
             int kind = map[y * World + x];
             uint h = Hash(x, y);
-            below[i] = Ground(x, y, looks[kind].ground, h);
+            below[i] = Ground(x, y, specs[kind].Ground, h);
             above[i] = props[kind].Length == 0 ? null : props[kind][h % props[kind].Length];
         }
         ground.SetTilesBlock(bounds, below);
@@ -451,7 +463,7 @@ public class X2Client : MonoBehaviour
         for (int i = 0; i < 8; i++)
         {
             int nx = x + around[i].x, ny = y + around[i].y;
-            if (nx < 0 || ny < 0 || nx >= World || ny >= World || looks[map[ny * World + nx]].ground == kind)
+            if (nx < 0 || ny < 0 || nx >= World || ny >= World || specs[map[ny * World + nx]].Ground == kind)
                 bits |= 1 << i;
         }
         for (int i = 1; i < 8; i += 2)
@@ -460,7 +472,7 @@ public class X2Client : MonoBehaviour
         return bits;
     }
 
-    /// 전체 맵 그림. 타일 한 칸이 1px이고 타일 종류마다 한 색이다. 한 칸보다 큰 것은 차지하는 칸을 모두 칠한다.
+    /// 전체 맵 그림. 타일 한 칸이 1px이고 타일 종류마다 한 색이다. 한 칸보다 큰 것은 덮는 칸을 모두 칠한다.
     Texture2D DrawMap()
     {
         var pixels = new Color32[World * World];
@@ -468,10 +480,10 @@ public class X2Client : MonoBehaviour
         // 큰 것은 놓인 칸에서 오른쪽과 위로 뻗는다. 뒤에서부터 칠해, 덮인 칸의 바닥 색을 큰 것의 색이 덮게 한다.
         for (int i = pixels.Length - 1; i >= 0; i--)
         {
-            var (color, w, h, _) = looks[kinds[i]];
-            for (int dy = 0; dy < h; dy++)
-                for (int dx = 0; dx < w; dx++)
-                    pixels[i + dy * World + dx] = color;
+            var spec = specs[kinds[i]];
+            for (int dy = 0; dy < spec.Height; dy++)
+                for (int dx = 0; dx < spec.Width; dx++)
+                    pixels[i + dy * World + dx] = colors[kinds[i]];
         }
         var texture = new Texture2D(World, World);
         texture.SetPixels32(pixels);

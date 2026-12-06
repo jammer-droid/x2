@@ -27,22 +27,28 @@ namespace X2.Visualizer {
             "ChB2aXN1YWxpemVyLnByb3RvEg14Mi52aXN1YWxpemVyIjUKBlBsYXllchIr",
             "CglkaXJlY3Rpb24YASABKA4yGC54Mi52aXN1YWxpemVyLkRpcmVjdGlvbiI6",
             "CgtQbGF5ZXJJbnB1dBIrCglkaXJlY3Rpb24YASABKA4yGC54Mi52aXN1YWxp",
-            "emVyLkRpcmVjdGlvbipuCglEaXJlY3Rpb24SEgoORElSRUNUSU9OX05PTkUQ",
-            "ABIQCgxESVJFQ1RJT05fVVAQARISCg5ESVJFQ1RJT05fRE9XThACEhIKDkRJ",
-            "UkVDVElPTl9MRUZUEAMSEwoPRElSRUNUSU9OX1JJR0hUEAQq2AIKCFRpbGVL",
-            "aW5kEhMKD1RJTEVfS0lORF9HUkFTUxAAEhIKDlRJTEVfS0lORF9ST0FEEAES",
-            "EwoPVElMRV9LSU5EX1dBVEVSEAISFAoQVElMRV9LSU5EX0ZMT1dFUhADEhIK",
-            "DlRJTEVfS0lORF9UVUZUEAQSEgoOVElMRV9LSU5EX0JVU0gQBRISCg5USUxF",
-            "X0tJTkRfUk9DSxAGEhIKDlRJTEVfS0lORF9UUkVFEAcSFgoSVElMRV9LSU5E",
-            "X0JJR19UUkVFEAgSEwoPVElMRV9LSU5EX0hPVVNFEAkSEgoOVElMRV9LSU5E",
-            "X1NIT1AQChITCg9USUxFX0tJTkRfU1RBTEwQCxIUChBUSUxFX0tJTkRfQkFS",
-            "UkVMEAwSEgoOVElMRV9LSU5EX0ZMQUcQDRIUChBUSUxFX0tJTkRfU1RBVFVF",
-            "EA4SEgoOVElMRV9LSU5EX0dBVEUQD2IGcHJvdG8z"));
+            "emVyLkRpcmVjdGlvbiJ5CghUaWxlU3BlYxIlCgRraW5kGAEgASgOMhcueDIu",
+            "dmlzdWFsaXplci5UaWxlS2luZBINCgV3aWR0aBgCIAEoDRIOCgZoZWlnaHQY",
+            "AyABKA0SJwoGZ3JvdW5kGAQgASgOMhcueDIudmlzdWFsaXplci5UaWxlS2lu",
+            "ZCJDCgpNYXBDb250ZW50EiYKBWtpbmRzGAEgAygLMhcueDIudmlzdWFsaXpl",
+            "ci5UaWxlU3BlYxINCgV0aWxlcxgCIAEoDCpuCglEaXJlY3Rpb24SEgoORElS",
+            "RUNUSU9OX05PTkUQABIQCgxESVJFQ1RJT05fVVAQARISCg5ESVJFQ1RJT05f",
+            "RE9XThACEhIKDkRJUkVDVElPTl9MRUZUEAMSEwoPRElSRUNUSU9OX1JJR0hU",
+            "EAQq2AIKCFRpbGVLaW5kEhMKD1RJTEVfS0lORF9HUkFTUxAAEhIKDlRJTEVf",
+            "S0lORF9ST0FEEAESEwoPVElMRV9LSU5EX1dBVEVSEAISFAoQVElMRV9LSU5E",
+            "X0ZMT1dFUhADEhIKDlRJTEVfS0lORF9UVUZUEAQSEgoOVElMRV9LSU5EX0JV",
+            "U0gQBRISCg5USUxFX0tJTkRfUk9DSxAGEhIKDlRJTEVfS0lORF9UUkVFEAcS",
+            "FgoSVElMRV9LSU5EX0JJR19UUkVFEAgSEwoPVElMRV9LSU5EX0hPVVNFEAkS",
+            "EgoOVElMRV9LSU5EX1NIT1AQChITCg9USUxFX0tJTkRfU1RBTEwQCxIUChBU",
+            "SUxFX0tJTkRfQkFSUkVMEAwSEgoOVElMRV9LSU5EX0ZMQUcQDRIUChBUSUxF",
+            "X0tJTkRfU1RBVFVFEA4SEgoOVElMRV9LSU5EX0dBVEUQD2IGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::X2.Visualizer.Direction), typeof(global::X2.Visualizer.TileKind), }, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Player), global::X2.Visualizer.Player.Parser, new[]{ "Direction" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.PlayerInput), global::X2.Visualizer.PlayerInput.Parser, new[]{ "Direction" }, null, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.PlayerInput), global::X2.Visualizer.PlayerInput.Parser, new[]{ "Direction" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.TileSpec), global::X2.Visualizer.TileSpec.Parser, new[]{ "Kind", "Width", "Height", "Ground" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.MapContent), global::X2.Visualizer.MapContent.Parser, new[]{ "Kinds", "Tiles" }, null, null, null, null)
           }));
     }
     #endregion
@@ -61,10 +67,8 @@ namespace X2.Visualizer {
   }
 
   /// <summary>
-  /// 맵의 타일 한 칸에 있는 것. Map.content는 WORLD_MAX × WORLD_MAX 바이트이고, (x, y) 칸은 y × WORLD_MAX + x번째 바이트에 이 값으로 적는다.
-  /// 어떤 그림으로 그릴지는 클라이언트가 정한다.
-  /// 풀, 길, 물은 바닥이고 나머지는 바닥 위에 놓인 것이다. 놓인 것은 풀 위에 서고, 조각상과 문만 길 위에 선다.
-  /// 한 칸보다 큰 것은 적힌 칸에서 오른쪽과 위로 적어 둔 칸 수(가로×세로)만큼 뻗는다. 맵에는 그 한 칸에만 적고, 덮인 나머지 칸에는 바닥을 적는다.
+  /// 맵의 타일 한 칸에 있는 것. 어떤 그림으로 그릴지는 클라이언트가 정한다.
+  /// 풀, 길, 물은 바닥이고 나머지는 바닥 위에 놓인 것이다.
   /// </summary>
   public enum TileKind {
     [pbr::OriginalName("TILE_KIND_GRASS")] Grass = 0,
@@ -77,35 +81,17 @@ namespace X2.Visualizer {
     [pbr::OriginalName("TILE_KIND_TUFT")] Tuft = 4,
     [pbr::OriginalName("TILE_KIND_BUSH")] Bush = 5,
     [pbr::OriginalName("TILE_KIND_ROCK")] Rock = 6,
-    /// <summary>
-    /// 2×2
-    /// </summary>
     [pbr::OriginalName("TILE_KIND_TREE")] Tree = 7,
-    /// <summary>
-    /// 3×3
-    /// </summary>
     [pbr::OriginalName("TILE_KIND_BIG_TREE")] BigTree = 8,
-    /// <summary>
-    /// 4×3
-    /// </summary>
     [pbr::OriginalName("TILE_KIND_HOUSE")] House = 9,
-    /// <summary>
-    /// 3×3
-    /// </summary>
     [pbr::OriginalName("TILE_KIND_SHOP")] Shop = 10,
     /// <summary>
-    /// 3×2. 장터의 좌판
+    /// 장터의 좌판
     /// </summary>
     [pbr::OriginalName("TILE_KIND_STALL")] Stall = 11,
     [pbr::OriginalName("TILE_KIND_BARREL")] Barrel = 12,
     [pbr::OriginalName("TILE_KIND_FLAG")] Flag = 13,
-    /// <summary>
-    /// 2×3
-    /// </summary>
     [pbr::OriginalName("TILE_KIND_STATUE")] Statue = 14,
-    /// <summary>
-    /// 3×2
-    /// </summary>
     [pbr::OriginalName("TILE_KIND_GATE")] Gate = 15,
   }
 
@@ -505,6 +491,549 @@ namespace X2.Visualizer {
             break;
           case 8: {
             Direction = (global::X2.Visualizer.Direction) input.ReadEnum();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  /// <summary>
+  /// 타일 종류 하나가 맵에 놓이는 모양.
+  /// 그림은 적힌 칸에서 오른쪽으로 width칸, 위로 height칸을 덮는다. 맵에는 그 한 칸에만 적고, 덮인 나머지 칸에는 바닥을 적는다.
+  /// ground는 그 밑에 깔린 바닥이다. 바닥인 종류는 자기 자신이다.
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class TileSpec : pb::IMessage<TileSpec>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<TileSpec> _parser = new pb::MessageParser<TileSpec>(() => new TileSpec());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<TileSpec> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::X2.Visualizer.VisualizerReflection.Descriptor.MessageTypes[2]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public TileSpec() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public TileSpec(TileSpec other) : this() {
+      kind_ = other.kind_;
+      width_ = other.width_;
+      height_ = other.height_;
+      ground_ = other.ground_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public TileSpec Clone() {
+      return new TileSpec(this);
+    }
+
+    /// <summary>Field number for the "kind" field.</summary>
+    public const int KindFieldNumber = 1;
+    private global::X2.Visualizer.TileKind kind_ = global::X2.Visualizer.TileKind.Grass;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::X2.Visualizer.TileKind Kind {
+      get { return kind_; }
+      set {
+        kind_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "width" field.</summary>
+    public const int WidthFieldNumber = 2;
+    private uint width_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public uint Width {
+      get { return width_; }
+      set {
+        width_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "height" field.</summary>
+    public const int HeightFieldNumber = 3;
+    private uint height_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public uint Height {
+      get { return height_; }
+      set {
+        height_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "ground" field.</summary>
+    public const int GroundFieldNumber = 4;
+    private global::X2.Visualizer.TileKind ground_ = global::X2.Visualizer.TileKind.Grass;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::X2.Visualizer.TileKind Ground {
+      get { return ground_; }
+      set {
+        ground_ = value;
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as TileSpec);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(TileSpec other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (Kind != other.Kind) return false;
+      if (Width != other.Width) return false;
+      if (Height != other.Height) return false;
+      if (Ground != other.Ground) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (Kind != global::X2.Visualizer.TileKind.Grass) hash ^= Kind.GetHashCode();
+      if (Width != 0) hash ^= Width.GetHashCode();
+      if (Height != 0) hash ^= Height.GetHashCode();
+      if (Ground != global::X2.Visualizer.TileKind.Grass) hash ^= Ground.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (Kind != global::X2.Visualizer.TileKind.Grass) {
+        output.WriteRawTag(8);
+        output.WriteEnum((int) Kind);
+      }
+      if (Width != 0) {
+        output.WriteRawTag(16);
+        output.WriteUInt32(Width);
+      }
+      if (Height != 0) {
+        output.WriteRawTag(24);
+        output.WriteUInt32(Height);
+      }
+      if (Ground != global::X2.Visualizer.TileKind.Grass) {
+        output.WriteRawTag(32);
+        output.WriteEnum((int) Ground);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (Kind != global::X2.Visualizer.TileKind.Grass) {
+        output.WriteRawTag(8);
+        output.WriteEnum((int) Kind);
+      }
+      if (Width != 0) {
+        output.WriteRawTag(16);
+        output.WriteUInt32(Width);
+      }
+      if (Height != 0) {
+        output.WriteRawTag(24);
+        output.WriteUInt32(Height);
+      }
+      if (Ground != global::X2.Visualizer.TileKind.Grass) {
+        output.WriteRawTag(32);
+        output.WriteEnum((int) Ground);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (Kind != global::X2.Visualizer.TileKind.Grass) {
+        size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Kind);
+      }
+      if (Width != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(Width);
+      }
+      if (Height != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(Height);
+      }
+      if (Ground != global::X2.Visualizer.TileKind.Grass) {
+        size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Ground);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(TileSpec other) {
+      if (other == null) {
+        return;
+      }
+      if (other.Kind != global::X2.Visualizer.TileKind.Grass) {
+        Kind = other.Kind;
+      }
+      if (other.Width != 0) {
+        Width = other.Width;
+      }
+      if (other.Height != 0) {
+        Height = other.Height;
+      }
+      if (other.Ground != global::X2.Visualizer.TileKind.Grass) {
+        Ground = other.Ground;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 8: {
+            Kind = (global::X2.Visualizer.TileKind) input.ReadEnum();
+            break;
+          }
+          case 16: {
+            Width = input.ReadUInt32();
+            break;
+          }
+          case 24: {
+            Height = input.ReadUInt32();
+            break;
+          }
+          case 32: {
+            Ground = (global::X2.Visualizer.TileKind) input.ReadEnum();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 8: {
+            Kind = (global::X2.Visualizer.TileKind) input.ReadEnum();
+            break;
+          }
+          case 16: {
+            Width = input.ReadUInt32();
+            break;
+          }
+          case 24: {
+            Height = input.ReadUInt32();
+            break;
+          }
+          case 32: {
+            Ground = (global::X2.Visualizer.TileKind) input.ReadEnum();
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  /// <summary>
+  /// 맵. Map.content에 싣는 맵 파일의 내용이다(0017).
+  /// kinds에는 타일 종류마다 항목이 하나씩 있다. 생성 도구(game/src/bin/map.rs)의 표가 원본이다.
+  /// tiles는 WORLD_MAX × WORLD_MAX 바이트이고, (x, y) 칸의 타일 종류가 y × WORLD_MAX + x번째 바이트다.
+  /// </summary>
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class MapContent : pb::IMessage<MapContent>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<MapContent> _parser = new pb::MessageParser<MapContent>(() => new MapContent());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<MapContent> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::X2.Visualizer.VisualizerReflection.Descriptor.MessageTypes[3]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public MapContent() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public MapContent(MapContent other) : this() {
+      kinds_ = other.kinds_.Clone();
+      tiles_ = other.tiles_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public MapContent Clone() {
+      return new MapContent(this);
+    }
+
+    /// <summary>Field number for the "kinds" field.</summary>
+    public const int KindsFieldNumber = 1;
+    private static readonly pb::FieldCodec<global::X2.Visualizer.TileSpec> _repeated_kinds_codec
+        = pb::FieldCodec.ForMessage(10, global::X2.Visualizer.TileSpec.Parser);
+    private readonly pbc::RepeatedField<global::X2.Visualizer.TileSpec> kinds_ = new pbc::RepeatedField<global::X2.Visualizer.TileSpec>();
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<global::X2.Visualizer.TileSpec> Kinds {
+      get { return kinds_; }
+    }
+
+    /// <summary>Field number for the "tiles" field.</summary>
+    public const int TilesFieldNumber = 2;
+    private pb::ByteString tiles_ = pb::ByteString.Empty;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pb::ByteString Tiles {
+      get { return tiles_; }
+      set {
+        tiles_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as MapContent);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(MapContent other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if(!kinds_.Equals(other.kinds_)) return false;
+      if (Tiles != other.Tiles) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      hash ^= kinds_.GetHashCode();
+      if (Tiles.Length != 0) hash ^= Tiles.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      kinds_.WriteTo(output, _repeated_kinds_codec);
+      if (Tiles.Length != 0) {
+        output.WriteRawTag(18);
+        output.WriteBytes(Tiles);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      kinds_.WriteTo(ref output, _repeated_kinds_codec);
+      if (Tiles.Length != 0) {
+        output.WriteRawTag(18);
+        output.WriteBytes(Tiles);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      size += kinds_.CalculateSize(_repeated_kinds_codec);
+      if (Tiles.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeBytesSize(Tiles);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(MapContent other) {
+      if (other == null) {
+        return;
+      }
+      kinds_.Add(other.kinds_);
+      if (other.Tiles.Length != 0) {
+        Tiles = other.Tiles;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 10: {
+            kinds_.AddEntriesFrom(input, _repeated_kinds_codec);
+            break;
+          }
+          case 18: {
+            Tiles = input.ReadBytes();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 10: {
+            kinds_.AddEntriesFrom(ref input, _repeated_kinds_codec);
+            break;
+          }
+          case 18: {
+            Tiles = input.ReadBytes();
             break;
           }
         }

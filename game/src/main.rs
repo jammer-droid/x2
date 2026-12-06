@@ -2,7 +2,8 @@
 
 mod visualizer;
 
-/// tools/protogen이 생성한다. 손으로 고치지 않는다.
+/// tools/protogen이 생성한다. 손으로 고치지 않는다. node는 맵의 메시지를 아직 쓰지 않는다.
+#[allow(dead_code)]
 mod proto {
     include!("proto/x2.visualizer.rs");
 }

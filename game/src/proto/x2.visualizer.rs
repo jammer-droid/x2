@@ -11,6 +11,30 @@ pub struct PlayerInput {
     #[prost(enumeration = "Direction", tag = "1")]
     pub direction: i32,
 }
+/// 타일 종류 하나가 맵에 놓이는 모양.
+/// 그림은 적힌 칸에서 오른쪽으로 width칸, 위로 height칸을 덮는다. 맵에는 그 한 칸에만 적고, 덮인 나머지 칸에는 바닥을 적는다.
+/// ground는 그 밑에 깔린 바닥이다. 바닥인 종류는 자기 자신이다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TileSpec {
+    #[prost(enumeration = "TileKind", tag = "1")]
+    pub kind: i32,
+    #[prost(uint32, tag = "2")]
+    pub width: u32,
+    #[prost(uint32, tag = "3")]
+    pub height: u32,
+    #[prost(enumeration = "TileKind", tag = "4")]
+    pub ground: i32,
+}
+/// 맵. Map.content에 싣는 맵 파일의 내용이다(0017).
+/// kinds에는 타일 종류마다 항목이 하나씩 있다. 생성 도구(game/src/bin/map.rs)의 표가 원본이다.
+/// tiles는 WORLD_MAX × WORLD_MAX 바이트이고, (x, y) 칸의 타일 종류가 y × WORLD_MAX + x번째 바이트다.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct MapContent {
+    #[prost(message, repeated, tag = "1")]
+    pub kinds: ::prost::alloc::vec::Vec<TileSpec>,
+    #[prost(bytes = "bytes", tag = "2")]
+    pub tiles: ::prost::bytes::Bytes,
+}
 /// 플레이어가 걷는 방향. 상하좌우 네 방향뿐이고 NONE이면 서 있다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -47,10 +71,8 @@ impl Direction {
         }
     }
 }
-/// 맵의 타일 한 칸에 있는 것. Map.content는 WORLD_MAX × WORLD_MAX 바이트이고, (x, y) 칸은 y × WORLD_MAX + x번째 바이트에 이 값으로 적는다.
-/// 어떤 그림으로 그릴지는 클라이언트가 정한다.
-/// 풀, 길, 물은 바닥이고 나머지는 바닥 위에 놓인 것이다. 놓인 것은 풀 위에 서고, 조각상과 문만 길 위에 선다.
-/// 한 칸보다 큰 것은 적힌 칸에서 오른쪽과 위로 적어 둔 칸 수(가로×세로)만큼 뻗는다. 맵에는 그 한 칸에만 적고, 덮인 나머지 칸에는 바닥을 적는다.
+/// 맵의 타일 한 칸에 있는 것. 어떤 그림으로 그릴지는 클라이언트가 정한다.
+/// 풀, 길, 물은 바닥이고 나머지는 바닥 위에 놓인 것이다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum TileKind {
@@ -62,21 +84,15 @@ pub enum TileKind {
     Tuft = 4,
     Bush = 5,
     Rock = 6,
-    /// 2×2
     Tree = 7,
-    /// 3×3
     BigTree = 8,
-    /// 4×3
     House = 9,
-    /// 3×3
     Shop = 10,
-    /// 3×2. 장터의 좌판
+    /// 장터의 좌판
     Stall = 11,
     Barrel = 12,
     Flag = 13,
-    /// 2×3
     Statue = 14,
-    /// 3×2
     Gate = 15,
 }
 impl TileKind {
