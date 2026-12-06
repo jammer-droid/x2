@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use bytes::{Bytes, BytesMut};
-use metrics::{counter, gauge};
+use metrics::{Counter, counter, gauge};
 use prost::Message;
 use serde::Deserialize;
 use tokio::net::UdpSocket;
@@ -67,6 +67,21 @@ struct SpawnRequest {
     client: (PeerId, u32),
     x: f32,
     y: f32,
+}
+
+/// 이유 하나로 버린 Update의 counter와 그 `reason` 라벨 값. 라벨 값은 로그에도 쓴다.
+struct Dropped {
+    reason: &'static str,
+    counter: Counter,
+}
+
+impl Dropped {
+    fn new(reason: &'static str) -> Self {
+        Self {
+            reason,
+            counter: counter!("updates_dropped_total", "reason" => reason),
+        }
+    }
 }
 
 /// 필드 하나만 든 `Packet` 바이트에서 `Packet` 머리(그 필드의 key와 길이)를 뗀 나머지, 곧 body 메시지의 바이트.
@@ -243,17 +258,11 @@ async fn run(
     let entity_count = gauge!("entities");
     let updates_received = counter!("updates_received_total");
     // 이유마다 미리 등록해 0부터 낸다. 처음 나타난 시계열의 첫 증가는 rate에 잡히지 않는다.
-    let dropped_for = |reason: &'static str| {
-        (
-            reason,
-            counter!("updates_dropped_total", "reason" => reason),
-        )
-    };
-    let unknown_id = dropped_for("unknown_id");
-    let not_authority = dropped_for("not_authority");
-    let late_or_duplicate = dropped_for("late_or_duplicate");
-    let too_far_ahead = dropped_for("too_far_ahead");
-    let not_single_field = dropped_for("not_single_field");
+    let unknown_id = Dropped::new("unknown_id");
+    let not_authority = Dropped::new("not_authority");
+    let late_or_duplicate = Dropped::new("late_or_duplicate");
+    let too_far_ahead = Dropped::new("too_far_ahead");
+    let not_single_field = Dropped::new("not_single_field");
     loop {
         tokio::select! {
             Some(first) = node_events.recv() => for event in batch(first, &mut node_events) {
@@ -323,7 +332,7 @@ async fn run(
                             // 여러 이유에 걸려도 아래 순서로 처음 걸린 하나로만 세어, 받은 수가 받아들인 수와 버린 수의 합이 된다.
                             let Some(e) = entities.get_mut(&u.id) else {
                                 debug!(?peer, id = u.id, tick = u.tick, "update dropped: unknown id");
-                                unknown_id.1.increment(1);
+                                unknown_id.counter.increment(1);
                                 continue;
                             };
                             let from = zones.zone_of(e.update.x);
@@ -336,7 +345,7 @@ async fn run(
                             } else {
                                 None
                             };
-                            if let Some((reason, counter)) = dropped {
+                            if let Some(Dropped { reason, counter }) = dropped {
                                 debug!(?peer, zone = from, id = u.id, tick = u.tick, now_tick, reason, "update dropped");
                                 counter.increment(1);
                                 continue;
@@ -344,7 +353,7 @@ async fn run(
                             // Update는 EntityState의 payload로 다시 인코딩하지 않고 넘긴다. node가 보낸 Packet에는 Update 필드 하나만 있다.
                             let Some(update) = body_of(payload.clone()) else {
                                 warn!(?peer, id = u.id, "update dropped: not a single-field packet");
-                                not_single_field.1.increment(1);
+                                not_single_field.counter.increment(1);
                                 continue;
                             };
                             let to = zones.zone_of(u.x);
