@@ -7,7 +7,7 @@ use crate::proto::{MapContent, TileSpec};
 
 /// 맵 한 변의 타일 수
 const SIZE: i32 = WORLD_MAX as i32;
-/// 시작 지점. 클라이언트가 여기에 spawn한다. 이곳을 지나는 가로세로 길이 월드를 가로지른다.
+/// 시작 지점. 맵 파일에 실려 가고 클라이언트가 그 자리에 spawn한다. 이곳을 지나는 가로세로 길이 월드를 가로지른다.
 const START: (i32, i32) = (495, 495);
 /// 마을 사이의 거리. 마을은 시작 지점과, 거기서 길을 따라 이 거리마다 있다.
 const VILLAGE_GAP: i32 = 200;
@@ -48,6 +48,10 @@ pub fn generate() -> MapContent {
             .map(spec)
             .collect(),
         tiles: map.tiles.into(),
+        width: SIZE as u32,
+        height: SIZE as u32,
+        start_x: START.0 as u32,
+        start_y: START.1 as u32,
     }
 }
 
@@ -269,8 +273,12 @@ mod tests {
     }
 
     #[test]
-    fn tiles_cover_the_world_and_the_map_fits_one_large_message() {
-        assert_eq!(MAP.tiles.len(), (SIZE * SIZE) as usize);
+    fn size_matches_the_tiles_and_the_world_and_the_map_fits_one_large_message() {
+        assert_eq!((MAP.width * MAP.height) as usize, MAP.tiles.len());
+        assert_eq!(
+            (MAP.width, MAP.height),
+            (WORLD_MAX as u32, WORLD_MAX as u32)
+        );
         let packet = Packet {
             body: Some(Body::Map(Map {
                 content: MAP.encode_to_vec().into(),
@@ -290,8 +298,10 @@ mod tests {
     }
 
     #[test]
-    fn start_is_road() {
-        assert_eq!(at(START.0, START.1), Road as u8);
+    fn start_is_a_road_tile_inside_the_map() {
+        let (x, y) = (MAP.start_x, MAP.start_y);
+        assert!(x < MAP.width && y < MAP.height, "({x}, {y})가 맵 밖이다");
+        assert_eq!(MAP.tiles[(y * MAP.width + x) as usize], Road as u8);
     }
 
     #[test]

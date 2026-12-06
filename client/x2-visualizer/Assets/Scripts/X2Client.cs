@@ -42,16 +42,12 @@ public class X2Client : MonoBehaviour
     const uint Unreliable = 2;
     // 서버의 SIM_TICK(초)
     const float SimTick = 0.05f;
-    // 서버의 WORLD_MAX. 월드 한 변의 타일 수다.
-    const int World = 1000;
     // 걷는 프레임이 1초에 넘어가는 장 수
     const float WalkRate = 8;
     // 움직이는 타일의 프레임이 1초에 넘어가는 장 수
     const float TileRate = 4;
     // 얹는 그림이 놓인 시트. Plant와 Flag는 프레임 4장이 옆으로 놓인 움직이는 그림이다.
     public enum Sheet { Nature, House, Plant, Flag }
-    // 시작 지점. 맵(game/src/bin/map.rs)의 광장 한가운데다.
-    static readonly Vector2Int start = new(495, 495);
     static readonly (Key key, Direction direction)[] keys =
     {
         (Key.W, Direction.Up), (Key.S, Direction.Down), (Key.A, Direction.Left), (Key.D, Direction.Right),
@@ -182,7 +178,7 @@ public class X2Client : MonoBehaviour
         canvas.renderMode = RenderMode.ScreenSpaceCamera;
         canvas.worldCamera = cam;
         canvas.sortingOrder = 3;
-        // 전체 맵 화면은 화면을 덮는 어두운 바탕과 그 안에 화면 높이에 맞춘 정사각형 맵 그림이고, 꺼 둔다.
+        // 전체 맵 화면은 화면을 덮는 어두운 바탕과 그 안에 화면에 맞춘 맵 그림이고, 꺼 둔다. 그림의 가로세로 비는 맵을 받으면 맞춘다.
         mapScreen = Cover<Image>("Full Map", canvas.transform);
         mapScreen.color = new Color(0, 0, 0, 0.6f);
         fullMap = new GameObject("Picture").AddComponent<RawImage>();
@@ -279,11 +275,12 @@ public class X2Client : MonoBehaviour
             switch (packet.BodyCase)
             {
                 case Packet.BodyOneofCase.Map:
-                    // 받은 맵으로 얹는 그림을 정하고, 시작 지점 둘레의 타일을 먼저 채우고 로딩 화면을 걷는다.
-                    view = new MapView(MapContent.Parser.ParseFrom(packet.Map.Content), World, World);
+                    // 받은 맵으로 얹는 그림과 전체 맵 그림의 가로세로 비를 정하고, 시작 지점 둘레의 타일을 먼저 채우고 로딩 화면을 걷는다.
+                    view = new MapView(MapContent.Parser.ParseFrom(packet.Map.Content));
                     Props();
-                    cam.transform.position = new Vector3(start.x, start.y, -10);
-                    FillAround(start);
+                    fullMap.GetComponent<AspectRatioFitter>().aspectRatio = (float)view.Width / view.Height;
+                    cam.transform.position = new Vector3(view.Start.x, view.Start.y, -10);
+                    FillAround(new Vector2(view.Start.x, view.Start.y));
                     loading.gameObject.SetActive(false);
                     break;
                 case Packet.BodyOneofCase.EntityState:
@@ -313,7 +310,7 @@ public class X2Client : MonoBehaviour
             return;
         if (!spawnSent)
         {
-            var spawn = new Packet { Spawn = new Spawn { X = start.x, Y = start.y } }.ToByteArray();
+            var spawn = new Packet { Spawn = new Spawn { X = view.Start.x, Y = view.Start.y } }.ToByteArray();
             spawnSent = x2_send(client, Ordered, spawn, (UIntPtr)spawn.Length) == X2_OK;
         }
         SendInput();
@@ -386,7 +383,7 @@ public class X2Client : MonoBehaviour
             if (mapScreen.gameObject.activeSelf)
             {
                 // 점의 anchor를 맵 그림 안의 비율로 둔다. 화면 크기가 바뀌어도 제자리다.
-                e.marker.rectTransform.anchorMin = e.marker.rectTransform.anchorMax = p / World;
+                e.marker.rectTransform.anchorMin = e.marker.rectTransform.anchorMax = new Vector2(p.x / view.Width, p.y / view.Height);
                 e.marker.color = id == mine ? Color.red : Color.white;
             }
             if (id == mine)
@@ -444,7 +441,7 @@ public class X2Client : MonoBehaviour
     Texture2D DrawMap()
     {
         var pixels = Array.ConvertAll(view.Visible(), kind => colors[(int)kind]);
-        var texture = new Texture2D(World, World);
+        var texture = new Texture2D(view.Width, view.Height);
         texture.SetPixels32(pixels);
         texture.Apply();
         return texture;
