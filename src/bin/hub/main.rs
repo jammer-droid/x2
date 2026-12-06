@@ -1,6 +1,7 @@
 mod zones;
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use bytes::{Bytes, BytesMut};
@@ -35,9 +36,10 @@ const HEAD_BUF: usize = 64 * 1024;
 #[derive(Deserialize)]
 #[serde(default)]
 struct Config {
-    node_addr: String, // node가 붙는 bind 주소
-    gw_addr: String,   // gw가 붙는 bind 주소
-    zones: Vec<Zone>,  // 구역 배치. 목록 순서가 구역 번호다.
+    node_addr: String,                // node가 붙는 bind 주소
+    gw_addr: String,                  // gw가 붙는 bind 주소
+    zones: Vec<Zone>,                 // 구역 배치. 목록 순서가 구역 번호다.
+    metrics_addr: Option<SocketAddr>, // `/metrics`를 여는 주소. 없으면 열지 않는다.
 }
 
 impl Default for Config {
@@ -48,6 +50,7 @@ impl Default for Config {
             zones: vec![Zone {
                 x: [0.0, WORLD_MAX],
             }],
+            metrics_addr: None,
         }
     }
 }
@@ -412,6 +415,9 @@ async fn run(
 async fn main() -> Result<()> {
     x2::log::init();
     let config: Config = x2::config::load()?;
+    if let Some(addr) = config.metrics_addr {
+        x2::metrics::init(addr)?;
+    }
     let zones = Zones::new(config.zones)?;
     let node_socket = UdpSocket::bind(&config.node_addr).await?;
     let gw_socket = UdpSocket::bind(&config.gw_addr).await?;

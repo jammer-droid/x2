@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
@@ -24,6 +25,7 @@ const CLIENT_NET_TICK: Duration = Duration::from_millis(50);
 struct Config {
     hubs: Vec<String>, // 붙을 hub 주소들. hub 샤딩의 이음매로, 지금은 1개다(ADR 0008).
     client_addr: String, // 클라이언트가 붙는 bind 주소
+    metrics_addr: Option<SocketAddr>, // `/metrics`를 여는 주소. 없으면 열지 않는다.
 }
 
 impl Default for Config {
@@ -31,6 +33,7 @@ impl Default for Config {
         Self {
             hubs: vec!["127.0.0.1:9002".into()],
             client_addr: "127.0.0.1:9003".into(),
+            metrics_addr: None,
         }
     }
 }
@@ -140,6 +143,9 @@ async fn run(
 async fn main() -> Result<()> {
     x2::log::init();
     let config: Config = x2::config::load()?;
+    if let Some(addr) = config.metrics_addr {
+        x2::metrics::init(addr)?;
+    }
     let client_socket = UdpSocket::bind(&config.client_addr).await?;
     let (hub_tx, hub_rx) = mpsc::unbounded_channel();
     // run이 돌아오면 done을 drop해 남은 connect와 serve를 닫는다. serve는 붙은 클라이언트에 disconnect를 보낸다.

@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -20,6 +21,7 @@ const HUB_NET_TICK: Duration = Duration::from_millis(50);
 struct Config {
     hub_addr: String, // 붙을 hub 주소. 손실 프록시를 거칠 때는 프록시 주소다.
     zone: u32,        // 맡을 구역 번호. hub 설정의 구역 배치 순서다.
+    metrics_addr: Option<SocketAddr>, // `/metrics`를 여는 주소. 없으면 열지 않는다.
 }
 
 impl Default for Config {
@@ -27,6 +29,7 @@ impl Default for Config {
         Self {
             hub_addr: "127.0.0.1:9001".into(),
             zone: 0,
+            metrics_addr: None,
         }
     }
 }
@@ -36,6 +39,9 @@ async fn main() -> Result<()> {
     x2::log::init();
     let start = Instant::now(); // node 시계의 0
     let config: Config = x2::config::load()?;
+    if let Some(addr) = config.metrics_addr {
+        x2::metrics::init(addr)?;
+    }
     let hub_addr = x2::config::resolve(&config.hub_addr).await?;
     let socket = UdpSocket::bind("0.0.0.0:0").await?;
     let (events_tx, mut events_rx) = mpsc::unbounded_channel();

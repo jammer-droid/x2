@@ -4,6 +4,7 @@ pub mod config;
 pub mod error;
 pub mod ffi;
 pub mod log;
+pub mod metrics;
 pub mod net;
 pub mod util;
 pub mod visualizer;
