@@ -18,6 +18,8 @@ message Player {
   Monster monster = 3; // 있으면 몬스터다
   Direction facing = 4; // 보는 쪽. 플레이어가 마지막으로 걸은 쪽이고, 걷기 전에는 아래다. 공격은 이쪽 앞을 친다
   uint64 attack_until = 5; // 공격이 끝나는 tick 번호. 이 tick 전까지 공격하고, 그 전에 닿은 공격 메시지는 무시한다
+  uint32 hp = 6; // 0이면 죽어 있다. 죽은 entity는 움직이지 않고 맞지 않는다
+  uint64 respawn_at = 7; // 죽었으면 되살아나는 tick 번호
 }
 
 // NPC가 돌아다니는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
@@ -45,11 +47,17 @@ message PlayerInput {
 message MessageContent {
   oneof kind {
     Attack attack = 1; // 클라이언트가 자기 플레이어에게 보낸다. Space 한 번이 하나다
+    Damage damage = 2; // 공격한 entity의 step이 맞은 entity마다 보낸다
   }
 }
 
 // 공격 키
 message Attack {}
+
+// 피해 하나. 받는 entity가 자기 HP를 깎는다.
+message Damage {
+  uint32 from = 1; // 때린 entity의 id
+}
 
 // 맵의 타일 한 칸에 있는 것. 어떤 그림으로 그릴지는 클라이언트가 정한다.
 // 풀, 길, 물은 바닥이고 나머지는 바닥 위에 놓인 것이다.
@@ -86,7 +94,7 @@ message TileSpec {
 // kinds에는 타일 종류마다 항목이 하나씩 있다. 맵 생성(game/src/map.rs)의 표가 원본이다.
 // tiles는 width × height 바이트이고, (x, y) 칸의 타일 종류가 y × width + x번째 바이트다.
 // 크기와 시작 지점도 맵 생성의 값이 원본이다. 크기는 월드 크기라 클라이언트가 월드 끝으로 쓴다.
-// 걸음 속도와 sim tick과 공격 사이의 tick 수는 맵 생성이 서버 코드에서 읽어 싣는다. 클라이언트가 예측과 그림에 서버와 같은 값을 쓴다.
+// 걸음 속도와 sim tick과 공격 사이의 tick 수와 가득 찬 HP는 맵 생성이 서버 코드에서 읽어 싣는다. 클라이언트가 예측과 그림에 서버와 같은 값을 쓴다.
 message MapContent {
   repeated TileSpec kinds = 1;
   bytes tiles = 2;
@@ -97,4 +105,5 @@ message MapContent {
   float speed = 7; // 1초에 걷는 칸 수
   float sim_tick = 8; // sim tick의 길이(초)
   uint32 attack_ticks = 9; // 공격이 이어지는 tick 수. 공격 사이의 시간이기도 하다
+  uint32 max_hp = 10; // 가득 찬 HP. HP 막대가 이것에 대한 비율이다
 }

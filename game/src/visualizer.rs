@@ -1,16 +1,26 @@
 //! visualizer 게임: 플레이어가 입력이 가리킨 방향으로 걷고, NPC가 집 둘레를, 몬스터가 사냥터 안을 돌아다닌다.
+//! 플레이어가 몬스터를 치면 몬스터가 HP를 잃고, 죽으면 잠깐 뒤 사냥터 안에서 되살아난다.
 
 use prost::Message;
 use prost::bytes::Bytes;
-use x2::world::{Game, WORLD_MAX};
+use x2::SIM_TICK;
+use x2::world::{Game, View, WORLD_MAX};
 
 use crate::proto::message_content::Kind;
-use crate::proto::{Direction, MessageContent, Player, PlayerInput};
+use crate::proto::{Damage, Direction, MessageContent, Player, PlayerInput};
 
 /// 걷는 속도. 1초에 가는 타일 수다. 맵 파일에 실어 클라이언트도 이 값으로 예측한다.
 pub(crate) const SPEED: f32 = 5.0;
 /// 공격이 이어지는 tick 수. 공격 사이의 시간이기도 하다. 맵 파일에 실어 클라이언트도 이 동안 그린다.
 pub(crate) const ATTACK_TICKS: u64 = 8;
+/// 가득 찬 HP. 플레이어, NPC, 몬스터가 모두 이만큼으로 생기고 되살아난다. 맵 파일에 실어 클라이언트가 HP 막대를 그린다.
+pub(crate) const MAX_HP: u32 = 30;
+/// 공격 한 번의 피해
+const DAMAGE: u32 = 10;
+/// 공격이 닿는 거리. 보는 쪽 앞의 이 반경 안을 친다. 월드 뷰를 읽는 반경이라 halo의 폭(기본 16)보다 좁다(docs/adr/0022).
+const REACH: f32 = 2.0;
+/// 죽은 뒤 되살아날 때까지의 tick 수
+const RESPAWN_TICKS: u64 = 60;
 /// NPC가 걷는 속도
 const NPC_SPEED: f32 = 2.0;
 /// NPC는 집에서 가로나 세로로 이 칸 수를 넘게 벗어나면 집 쪽으로 돌아선다.
@@ -33,15 +43,18 @@ pub struct Visualizer;
 impl Game for Visualizer {
     type State = Player;
 
-    /// 내용에 적힌 entity를 만든다. 내용이 비면 아래를 보고 서 있는 플레이어다.
+    /// 내용에 적힌 entity를 HP가 찬 채로 만든다. 내용이 비면 아래를 보고 서 있는 플레이어다.
     fn spawn(&mut self, _x: f32, _y: f32, content: Bytes) -> Player {
-        if content.is_empty() {
-            return Player {
+        let mut player = if content.is_empty() {
+            Player {
                 facing: Direction::Down as i32,
                 ..Default::default()
-            };
-        }
-        Player::decode(content).unwrap_or_default()
+            }
+        } else {
+            Player::decode(content).unwrap_or_default()
+        };
+        player.hp = MAX_HP;
+        player
     }
 
     /// 입력의 방향을 플레이어에 적고, 걸으면 그쪽을 본다. 풀지 못한 입력은 버린다.
@@ -54,20 +67,67 @@ impl Game for Visualizer {
         }
     }
 
-    /// 공격 메시지를 받으면 tick부터 ATTACK_TICKS 동안 공격한다. 공격이 끝나기 전에 닿은 것과 풀지 못한 내용은 버린다.
+    /// 공격 메시지를 받으면 tick부터 ATTACK_TICKS 동안 공격한다. 공격이 끝나기 전에 닿은 것은 버린다.
+    /// 피해 메시지를 받으면 HP를 DAMAGE만큼 잃고, 0이 되면 죽어 RESPAWN_TICKS 뒤에 되살아난다. 죽은 동안 닿은 것은 버린다.
+    /// 풀지 못한 내용은 버린다.
     fn message(&mut self, player: &mut Player, content: Bytes, tick: u64) {
-        if let Ok(MessageContent {
-            kind: Some(Kind::Attack(_)),
-        }) = MessageContent::decode(content)
-            && tick >= player.attack_until
-        {
-            player.attack_until = tick + ATTACK_TICKS;
+        let Ok(MessageContent { kind: Some(kind) }) = MessageContent::decode(content) else {
+            return;
+        };
+        match kind {
+            Kind::Attack(_) if tick >= player.attack_until => {
+                player.attack_until = tick + ATTACK_TICKS
+            }
+            Kind::Damage(_) if player.hp > 0 => {
+                player.hp = player.hp.saturating_sub(DAMAGE);
+                if player.hp == 0 {
+                    player.respawn_at = tick + RESPAWN_TICKS;
+                }
+            }
+            _ => {}
         }
     }
 
+    /// 죽은 entity는 되살아나는 tick까지 서 있고, 그 tick에 HP를 채운다. 몬스터는 자기 사냥터 안의 아무 데서나 되살아난다.
+    /// 공격을 시작한 tick에는 보는 쪽 앞의 REACH 안에서 살아 있는 몬스터마다 피해 메시지를 보낸다.
     /// 적힌 방향으로 걷고 월드 끝(0, WORLD_MAX)에서 멈춘다. 몬스터는 자기 사냥터의 끝에서 멈춘다.
     /// NPC와 몬스터는 걸음이나 서 있기가 끝나면 다음 것을 고른다. 걸은 뒤에는 서고, 선 뒤에는 한 방향으로 걷는다.
-    fn step(&mut self, x: &mut f32, y: &mut f32, player: &mut Player, dt: f32) {
+    fn step(
+        &mut self,
+        id: u32,
+        x: &mut f32,
+        y: &mut f32,
+        player: &mut Player,
+        view: &View<Player>,
+        out: &mut Vec<(u32, Bytes)>,
+    ) {
+        let tick = view.tick();
+        if player.hp == 0 {
+            if tick >= player.respawn_at {
+                player.hp = MAX_HP;
+                if let Some(monster) = &mut player.monster {
+                    let (x0, y0, x1, y1) = GROUNDS[monster.ground as usize];
+                    xorshift(&mut monster.seed);
+                    *x = x0 + (monster.seed % 1001) as f32 / 1000.0 * (x1 - x0);
+                    xorshift(&mut monster.seed);
+                    *y = y0 + (monster.seed % 1001) as f32 / 1000.0 * (y1 - y0);
+                }
+            }
+            return;
+        }
+        if player.attack_until == tick + ATTACK_TICKS {
+            let (fx, fy) = toward(player.facing());
+            for (target, tx, ty, other) in view.near(*x, *y, REACH) {
+                if other.monster.is_some() && other.hp > 0 && (tx - *x) * fx + (ty - *y) * fy > 0.0
+                {
+                    let damage = MessageContent {
+                        kind: Some(Kind::Damage(Damage { from: id })),
+                    };
+                    out.push((target, damage.encode_to_vec().into()));
+                }
+            }
+        }
+        let dt = SIM_TICK.as_secs_f32();
         let mut speed = SPEED;
         if let Some(npc) = &mut player.npc {
             speed = NPC_SPEED;
@@ -109,15 +169,20 @@ impl Game for Visualizer {
             }
             monster.ticks -= 1;
         }
-        let (dx, dy) = match player.direction() {
-            Direction::None => (0.0, 0.0),
-            Direction::Up => (0.0, 1.0),
-            Direction::Down => (0.0, -1.0),
-            Direction::Left => (-1.0, 0.0),
-            Direction::Right => (1.0, 0.0),
-        };
+        let (dx, dy) = toward(player.direction());
         *x = (*x + dx * speed * dt).clamp(x0, x1);
         *y = (*y + dy * speed * dt).clamp(y0, y1);
+    }
+}
+
+/// direction 쪽으로 한 칸 가는 (x, y)의 변화. NONE이면 가지 않는다.
+fn toward(direction: Direction) -> (f32, f32) {
+    match direction {
+        Direction::None => (0.0, 0.0),
+        Direction::Up => (0.0, 1.0),
+        Direction::Down => (0.0, -1.0),
+        Direction::Left => (-1.0, 0.0),
+        Direction::Right => (1.0, 0.0),
     }
 }
 
@@ -132,15 +197,22 @@ fn xorshift(seed: &mut u32) {
 mod tests {
     use super::*;
     use crate::map;
-    use crate::proto::{Attack, Npc};
-    use x2::SIM_TICK;
+    use crate::proto::{Attack, Damage, Monster, Npc};
+    use std::collections::HashMap;
+    use x2::world::Entity;
+
+    /// 월드 뷰에 아무도 없을 때 tick의 step
+    fn step_alone(game: &mut Visualizer, x: &mut f32, y: &mut f32, player: &mut Player, tick: u64) {
+        let nobody = HashMap::new();
+        game.step(0, x, y, player, &View::new(&nobody, tick), &mut Vec::new());
+    }
 
     fn walk(game: &mut Visualizer, player: &mut Player, direction: Direction) {
         let input = PlayerInput {
             direction: direction as i32,
         };
         game.input(player, input.encode_to_vec().into());
-        game.step(&mut 0.0, &mut 0.0, player, SIM_TICK.as_secs_f32());
+        step_alone(game, &mut 0.0, &mut 0.0, player, 0);
     }
 
     /// 플레이어는 걷기 전에는 아래를 보고, 서면 마지막으로 걸은 쪽을 그대로 본다.
@@ -166,8 +238,8 @@ mod tests {
             .collect()
     }
 
-    fn step(game: &mut Visualizer, (x, y, player): &mut (f32, f32, Player)) {
-        game.step(x, y, player, SIM_TICK.as_secs_f32());
+    fn step(game: &mut Visualizer, (x, y, player): &mut (f32, f32, Player), tick: u64) {
+        step_alone(game, x, y, player, tick);
     }
 
     /// 클라이언트가 보내는 공격 메시지의 내용
@@ -177,6 +249,99 @@ mod tests {
         }
         .encode_to_vec()
         .into()
+    }
+
+    /// from이 때린 피해 메시지의 내용
+    fn damage(from: u32) -> Bytes {
+        MessageContent {
+            kind: Some(Kind::Damage(Damage { from })),
+        }
+        .encode_to_vec()
+        .into()
+    }
+
+    /// spawn 목록처럼 내용으로 만든 첫 사냥터의 몬스터
+    fn monster(game: &mut Visualizer) -> Player {
+        let content = Player {
+            monster: Some(Monster::default()),
+            ..Default::default()
+        };
+        game.spawn(0.0, 0.0, content.encode_to_vec().into())
+    }
+
+    /// 플레이어, NPC, 몬스터 모두 HP가 찬 채로 생긴다.
+    #[test]
+    fn every_entity_spawns_with_full_hp() {
+        assert_eq!(Visualizer.spawn(0.0, 0.0, Bytes::new()).hp, MAX_HP);
+        for (x, y, p) in spawned(|_| true) {
+            assert_eq!(p.hp, MAX_HP, "({x}, {y})");
+        }
+    }
+
+    /// 공격을 시작한 tick에, 보는 쪽 앞의 닿는 범위 안에서 살아 있는 몬스터마다 때린 플레이어의 id를 실은 피해 메시지를 하나 보낸다.
+    /// 등 뒤, 닿지 않는 거리, 죽은 몬스터, NPC는 맞지 않고, 공격이 이어지는 다음 tick에는 다시 치지 않는다.
+    #[test]
+    fn an_attack_damages_living_monsters_in_front_within_reach() {
+        let mut game = Visualizer;
+        let mut player = game.spawn(500.0, 400.0, Bytes::new());
+        walk(&mut game, &mut player, Direction::Right);
+        walk(&mut game, &mut player, Direction::None);
+        game.message(&mut player, attack(), 100);
+        let mut dead = monster(&mut game);
+        dead.hp = 0;
+        let npc = Player {
+            npc: Some(Npc::default()),
+            hp: MAX_HP,
+            ..Default::default()
+        };
+        let world = HashMap::from([
+            (1, Entity::new(500.0, 400.0, player)),
+            (2, Entity::new(501.5, 400.5, monster(&mut game))),
+            (3, Entity::new(499.0, 400.0, monster(&mut game))),
+            (
+                4,
+                Entity::new(500.0 + REACH + 0.5, 400.0, monster(&mut game)),
+            ),
+            (5, Entity::new(501.0, 400.0, dead)),
+            (6, Entity::new(501.0, 399.5, npc)),
+        ]);
+        let mut hits = |tick| {
+            let mut out = Vec::new();
+            game.step(
+                1,
+                &mut 500.0,
+                &mut 400.0,
+                &mut player.clone(),
+                &View::new(&world, tick),
+                &mut out,
+            );
+            out
+        };
+
+        assert_eq!(hits(100), vec![(2, damage(1))]);
+        assert_eq!(hits(101), vec![]);
+    }
+
+    /// 몬스터는 피해마다 HP를 잃고 0이 되면 죽는다. 죽은 동안은 움직이지 않고 피해도 받지 않으며,
+    /// RESPAWN_TICKS 뒤에 자기 사냥터 안에서 HP가 찬 채로 되살아난다.
+    #[test]
+    fn a_monster_dies_at_zero_hp_and_respawns_full_in_its_ground() {
+        let mut game = Visualizer;
+        let mut monster = (500.0, 400.0, monster(&mut game));
+        while monster.2.hp > 0 {
+            game.message(&mut monster.2, damage(1), 100);
+        }
+        game.message(&mut monster.2, damage(1), 101);
+        let dead = monster;
+        for tick in 100..100 + RESPAWN_TICKS {
+            step(&mut game, &mut monster, tick);
+            assert_eq!(monster, dead, "tick {tick}");
+        }
+
+        step(&mut game, &mut monster, 100 + RESPAWN_TICKS);
+        let (x0, y0, x1, y1) = GROUNDS[0];
+        assert_eq!(monster.2.hp, MAX_HP);
+        assert!((x0..=x1).contains(&monster.0) && (y0..=y1).contains(&monster.1));
     }
 
     /// Space를 연달아 눌러도 공격이 끝나기 전에 닿은 공격은 무시하고, 끝난 tick부터 다시 공격한다.
@@ -206,6 +371,7 @@ mod tests {
                 ticks,
                 seed,
             }),
+            hp: MAX_HP,
             ..Default::default()
         };
         let expected = [
@@ -228,8 +394,8 @@ mod tests {
         let mut game = Visualizer;
         let mut npcs = spawned(|p| p.npc.is_some());
         for npc in &mut npcs[..3] {
-            for _ in 0..5000 {
-                step(&mut game, npc);
+            for tick in 0..5000 {
+                step(&mut game, npc, tick);
             }
         }
         assert_eq!(npcs[..3], expected);
@@ -252,26 +418,29 @@ mod tests {
                     "tick {tick}: ({x}, {y})가 사냥터 ({x0}, {y0})-({x1}, {y1}) 밖이다"
                 );
                 moved |= (x, y) != start;
-                step(&mut game, &mut monster);
+                step(&mut game, &mut monster, tick);
             }
             assert!(moved, "{start:?}의 몬스터가 움직이지 않았다");
         }
     }
 
-    /// 권한 node가 바뀌면 새 node는 Update로 받은 위치와 게임 상태에서 이어 간다.
+    /// 권한 node가 바뀌면 새 node는 Update로 받은 위치와 게임 상태에서 이어 간다. 죽은 몬스터는 같은 자리에서 되살아난다.
     #[test]
     fn monster_walk_continues_from_a_copied_game_state() {
         let mut old = Visualizer;
         let mut monster = spawned(|p| p.monster.is_some()).remove(0);
-        for _ in 0..300 {
-            step(&mut old, &mut monster);
+        for tick in 0..300 {
+            step(&mut old, &mut monster, tick);
+        }
+        while monster.2.hp > 0 {
+            old.message(&mut monster.2, damage(1), 300);
         }
         let mut new = Visualizer;
         let state = monster.2.encode_to_vec();
         let mut copy = (monster.0, monster.1, Player::decode(&state[..]).unwrap());
-        for _ in 0..3000 {
-            step(&mut old, &mut monster);
-            step(&mut new, &mut copy);
+        for tick in 300..3300 {
+            step(&mut old, &mut monster, tick);
+            step(&mut new, &mut copy, tick);
             assert_eq!(copy, monster);
         }
     }

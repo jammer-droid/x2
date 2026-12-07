@@ -461,7 +461,7 @@ async fn run(
                             }
                             e.update = u;
                         }
-                        // 권한 node가 아니라서 node가 되돌린 entity 메시지. hub가 아는 최신 위치의 권한 node에 받은 바이트 그대로 다시 넘긴다.
+                        // node의 step이 보낸 entity 메시지와, 권한 node가 아니라서 node가 되돌린 것. hub가 아는 최신 위치의 권한 node에 받은 바이트 그대로 넘긴다.
                         // despawn된 entity에게 가는 것은 버린다(docs/adr/0023).
                         Ok(Packet {
                             body: Some(Body::EntityMessage(EntityMessage { id, .. })),

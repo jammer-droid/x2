@@ -39,25 +39,73 @@ pub fn reaches(xs: [f32; 2], ys: [f32; 2], halo: f32, x: f32, y: f32) -> bool {
 
 /// 게임 계층. entity가 무엇이고 한 sim tick에 무엇을 하는지 정한다.
 pub trait Game {
-    /// `Update.state`에 싣는 게임 상태
-    type State: Message + Default;
+    /// `Update.state`에 싣는 게임 상태. step은 tick 시작의 상태를 월드 뷰로 두고 복사본을 움직인다.
+    type State: Message + Default + Clone;
     /// (x, y)에 만들 entity 하나의 게임 상태를 spawn 요청의 내용으로 만든다. id와 위치는 월드 계층이 정한다.
     fn spawn(&mut self, x: f32, y: f32, content: Bytes) -> Self::State;
     /// 클라이언트가 보낸 그 tick의 입력 내용을 entity의 게임 상태에 적는다. 권한 node가 step 앞에 부른다(docs/adr/0018).
     fn input(&mut self, state: &mut Self::State, content: Bytes);
     /// entity 메시지의 내용을 entity의 게임 상태에 적용한다. 권한 node가 tick 번호 tick의 시작에 step 앞에서 부른다(docs/adr/0023).
     fn message(&mut self, state: &mut Self::State, content: Bytes, tick: u64);
-    /// entity 하나를 dt초만큼 움직인다.
-    fn step(&mut self, x: &mut f32, y: &mut f32, state: &mut Self::State, dt: f32);
+    /// entity id 하나를 sim tick 하나만큼 움직인다. 쓰는 것은 자기 위치와 게임 상태뿐이고, 다른 entity는 view에서 읽는다(docs/adr/0013).
+    /// 다른 entity에게 보낼 entity 메시지는 (받는 id, 내용)으로 out에 넣는다. 월드 계층이 그 tick 끝에 hub로 보낸다(docs/adr/0023).
+    fn step(
+        &mut self,
+        id: u32,
+        x: &mut f32,
+        y: &mut f32,
+        state: &mut Self::State,
+        view: &View<Self::State>,
+        out: &mut Vec<(u32, Bytes)>,
+    );
 }
 
 /// node가 아는 entity 하나. 게임 상태는 받을 때 한 번 푼다.
-struct Entity<S> {
-    x: f32,
-    y: f32,
-    state: S,
+pub struct Entity<S> {
+    pub x: f32,
+    pub y: f32,
+    pub state: S,
     tick: u64,                    // 이 상태를 만든 sim tick의 번호. spawn한 entity는 0이다.
     inputs: BTreeMap<u64, Bytes>, // 아직 오지 않은 tick의 입력 내용. tick 번호 → 내용
+}
+
+impl<S> Entity<S> {
+    /// (x, y)에 있는, 아직 움직이지 않은 entity
+    pub fn new(x: f32, y: f32, state: S) -> Self {
+        Self {
+            x,
+            y,
+            state,
+            tick: 0,
+            inputs: BTreeMap::new(),
+        }
+    }
+}
+
+/// 월드 뷰: tick 번호 tick이 시작할 때 node가 든 entity들. 맡은 구역의 entity와 halo의 ghost다(docs/adr/0013, 0022).
+pub struct View<'a, S> {
+    entities: &'a HashMap<u32, Entity<S>>,
+    tick: u64,
+}
+
+impl<'a, S> View<'a, S> {
+    pub fn new(entities: &'a HashMap<u32, Entity<S>>, tick: u64) -> Self {
+        Self { entities, tick }
+    }
+
+    /// 이 월드 뷰의 tick 번호. step이 움직이는 tick이다.
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    /// (x, y)에서 반경 r 안의 entity들의 id, 위치, 게임 상태. 찾는 쪽 자신도 든다.
+    /// node는 halo까지만 들므로 r은 halo의 폭보다 좁게 잡는다(docs/adr/0022).
+    pub fn near(&self, x: f32, y: f32, r: f32) -> impl Iterator<Item = (u32, f32, f32, &'a S)> {
+        self.entities
+            .iter()
+            .filter(move |(_, e)| (e.x - x).powi(2) + (e.y - y).powi(2) <= r * r)
+            .map(|(&id, e)| (id, e.x, e.y, &e.state))
+    }
 }
 
 /// 맡은 구역에서 node가 있는 단계. ZoneOwner가 바꾸고, tick마다 step할지와 끝낼지를 정한다(docs/adr/0010).
@@ -123,11 +171,8 @@ fn on_event(
 fn decode<S: Message + Default>(u: Update) -> Option<Entity<S>> {
     match S::decode(u.state) {
         Ok(state) => Some(Entity {
-            x: u.x,
-            y: u.y,
-            state,
             tick: u.tick,
-            inputs: BTreeMap::new(),
+            ..Entity::new(u.x, u.y, state)
         }),
         Err(e) => {
             warn!(id = u.id, error = %e, "bad game state");
@@ -185,7 +230,8 @@ pub async fn run<G: Game>(
     let mut despawned = Vec::new(); // Welcome 전에 받은 Despawn id. 스냅샷에서 되살리지 않는다.
     let mut entities: HashMap<u32, Entity<G::State>> = HashMap::new(); // 맡은 구역의 entity와 halo의 ghost의 최신 상태
     let held = gauge!("entities_held");
-    let dt = SIM_TICK.as_secs_f32();
+    let mut stepped = Vec::new(); // 이 tick에 움직인 entity의 id와 새 위치와 게임 상태. 모두 움직인 뒤에 적는다.
+    let mut sent = Vec::new(); // 이 tick에 step이 내보낸 entity 메시지. 받는 id → 내용
     // 보낼 Update를 앞에서부터 잘라 쓴다. 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
     let mut buf = BytesMut::with_capacity(UPDATE_BUF);
     loop {
@@ -216,7 +262,7 @@ pub async fn run<G: Game>(
                         }
                         Body::Spawn(s) => {
                             info!(id = s.id, x = s.x, y = s.y, tick = n, "spawn");
-                            entities.insert(s.id, Entity { x: s.x, y: s.y, state: game.spawn(s.x, s.y, s.content), tick: 0, inputs: BTreeMap::new() });
+                            entities.insert(s.id, Entity::new(s.x, s.y, game.spawn(s.x, s.y, s.content)));
                         }
                         Body::Despawn(d) => {
                             info!(id = d.id, tick = n, "despawn");
@@ -284,21 +330,32 @@ pub async fn run<G: Game>(
                     && let Some((xs, ys, _)) = range
                 {
                     let inside = |x: f32, y: f32| within(xs, x) && within(ys, y);
-                    for (id, e) in &mut entities {
-                        // n번 내용을 꺼내고, 그보다 앞선 것은 지난 tick의 것이라 버린다.
+                    // 이 tick의 상태를 이미 받았으면 움직이지 않는다. 구역을 넘는 tick에 옛 권한 node의 Update가
+                    // 내 tick보다 먼저 닿으면, 그 tick에 두 번 걷는다.
+                    let moves = |e: &Entity<G::State>| inside(e.x, e.y) && e.tick < n;
+                    for e in entities.values_mut() {
+                        // n번 내용을 꺼내고, 그보다 앞선 것은 지난 tick의 것이라 버린다. 움직일 entity면 게임 상태에 적는다.
+                        // 없으면 게임 상태의 직전 방향으로 걷는다.
                         let content = e.inputs.remove(&n);
                         e.inputs.retain(|&t, _| t > n);
-                        // 이 tick의 상태를 이미 받았으면 움직이지 않는다. 구역을 넘는 tick에 옛 권한 node의 Update가
-                        // 내 tick보다 먼저 닿으면, 그 tick에 두 번 걷는다.
-                        if !inside(e.x, e.y) || e.tick >= n {
-                            continue;
-                        }
-                        // n번 내용이 있으면 게임 상태에 적고 걷는다. 없으면 게임 상태의 직전 방향으로 걷는다.
-                        if let Some(content) = content {
+                        if let Some(content) = content
+                            && moves(e)
+                        {
                             game.input(&mut e.state, content);
                         }
-                        game.step(&mut e.x, &mut e.y, &mut e.state, dt);
-                        e.tick = n;
+                    }
+                    // 모두 같은 월드 뷰를 읽도록, 움직인 결과는 모두 움직인 뒤에 적는다. 도는 순서가 결과를 바꾸지 않는다(docs/adr/0013).
+                    let view = View::new(&entities, n);
+                    for (&id, e) in &entities {
+                        if moves(e) {
+                            let (mut x, mut y, mut state) = (e.x, e.y, e.state.clone());
+                            game.step(id, &mut x, &mut y, &mut state, &view, &mut sent);
+                            stepped.push((id, x, y, state));
+                        }
+                    }
+                    for (id, x, y, state) in stepped.drain(..) {
+                        let e = entities.get_mut(&id).expect("stepped entities are held");
+                        (e.x, e.y, e.state, e.tick) = (x, y, state, n);
                         // 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 보낸다.
                         // 넘었으면 쥐고 있던 내용을 버린다. 새 권한 node는 다음 입력에 겹쳐 실린 내용으로 메운다.
                         let channel = if inside(e.x, e.y) {
@@ -307,10 +364,15 @@ pub async fn run<G: Game>(
                             e.inputs.clear();
                             Channel::Ordered
                         };
-                        let head = Update { id: *id, tick: n, x: e.x, y: e.y, state: Bytes::new() };
+                        let head = Update { id, tick: n, x: e.x, y: e.y, state: Bytes::new() };
                         head.encode_head(e.state.encoded_len(), &mut buf);
                         e.state.encode(&mut buf).expect("BytesMut grows to fit");
                         let _ = hub.send(channel, buf.split().freeze());
+                    }
+                    // step이 내보낸 entity 메시지는 hub가 받는 entity의 권한 node로 넘긴다. 같은 node가 맡은 entity에게도 hub를 거쳐 다음 tick에 닿는다.
+                    for (id, content) in sent.drain(..) {
+                        let message = Packet { body: Some(Body::EntityMessage(EntityMessage { id, content })) };
+                        let _ = hub.send(Channel::Unordered, Bytes::from(message.encode_to_vec()));
                     }
                 }
                 // tick을 마치며 flush해 net tick을 기다리지 않고 보낸다.
@@ -329,5 +391,144 @@ pub async fn run<G: Game>(
                 return End::Disconnected(reason);
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::SocketAddr;
+
+    use super::*;
+    use crate::net::PeerId;
+    use crate::proto::{Spawn, TimeSyncReply, Welcome, ZoneOwner};
+
+    /// 받은 entity 메시지 수를 세는 게임 상태
+    #[derive(Clone, PartialEq, Message)]
+    struct Count {
+        #[prost(uint32, tag = "1")]
+        got: u32,
+    }
+
+    /// 반경 REACH 안의 다른 entity마다 tick마다 entity 메시지를 하나씩 보내고, 받은 것을 센다.
+    struct Greeter;
+
+    const REACH: f32 = 5.0;
+
+    impl Game for Greeter {
+        type State = Count;
+        fn spawn(&mut self, _x: f32, _y: f32, _content: Bytes) -> Count {
+            Count::default()
+        }
+        fn input(&mut self, _state: &mut Count, _content: Bytes) {}
+        fn message(&mut self, state: &mut Count, _content: Bytes, _tick: u64) {
+            state.got += 1;
+        }
+        fn step(
+            &mut self,
+            id: u32,
+            x: &mut f32,
+            y: &mut f32,
+            _state: &mut Count,
+            view: &View<Count>,
+            out: &mut Vec<(u32, Bytes)>,
+        ) {
+            out.extend(
+                view.near(*x, *y, REACH)
+                    .filter(|&(other, ..)| other != id)
+                    .map(|(other, ..)| (other, Bytes::new())),
+            );
+        }
+    }
+
+    fn packet(body: Body) -> Bytes {
+        Packet { body: Some(body) }.encode_to_vec().into()
+    }
+
+    /// 한 node가 맡은 entity끼리의 entity 메시지는 tick 끝에 hub로 갔다가 돌아와 다음 tick 시작에 닿는다.
+    /// 월드 뷰는 반경 안의 entity만 내준다. hub는 받은 entity 메시지를 그대로 돌려보내는 가짜다.
+    #[tokio::test(start_paused = true)]
+    async fn entity_messages_from_step_reach_their_entity_on_the_next_tick() {
+        let (to_hub, mut hub) = mpsc::unbounded_channel();
+        let (to_node, mut events) = mpsc::unbounded_channel();
+        let start = Instant::now();
+        tokio::spawn(
+            async move { run(PeerSender::tcp(to_hub), &mut events, start, 0, Greeter).await },
+        );
+        let from_hub = |body| Event::Message {
+            peer: PeerId::Tcp(SocketAddr::from(([127, 0, 0, 1], 9001))),
+            channel: Channel::Unordered,
+            payload: packet(body),
+        };
+
+        // entity 1과 2는 서로 반경 안이고, 3은 둘의 반경 밖이다.
+        let mut got: HashMap<u32, Vec<(u64, u32)>> = HashMap::new();
+        while got.len() < 3 || got.values().any(|ticks| ticks.len() < 5) {
+            let Packet { body: Some(body) } = Packet::decode(hub.recv().await.unwrap()).unwrap()
+            else {
+                panic!("empty packet")
+            };
+            let reply = match body {
+                Body::TimeSync(s) => vec![Body::TimeSyncReply(TimeSyncReply {
+                    sender_time: s.sender_time,
+                    hub_time: s.sender_time,
+                })],
+                Body::Join(_) => vec![
+                    Body::Welcome(Welcome {
+                        node: 1,
+                        x_min: 0.0,
+                        x_max: WORLD_MAX,
+                        y_min: 0.0,
+                        y_max: WORLD_MAX,
+                        halo: 16.0,
+                        entities: vec![],
+                    }),
+                    Body::ZoneOwner(ZoneOwner {
+                        zone: 0,
+                        node: Some(1),
+                        from_tick: 0,
+                    }),
+                    Body::Spawn(Spawn {
+                        id: 1,
+                        x: 10.0,
+                        y: 10.0,
+                        content: Bytes::new(),
+                    }),
+                    Body::Spawn(Spawn {
+                        id: 2,
+                        x: 13.0,
+                        y: 10.0,
+                        content: Bytes::new(),
+                    }),
+                    Body::Spawn(Spawn {
+                        id: 3,
+                        x: 100.0,
+                        y: 10.0,
+                        content: Bytes::new(),
+                    }),
+                ],
+                Body::EntityMessage(m) => vec![Body::EntityMessage(m)],
+                Body::Update(u) => {
+                    got.entry(u.id)
+                        .or_default()
+                        .push((u.tick, Count::decode(u.state).unwrap().got));
+                    vec![]
+                }
+                body => panic!("unexpected {body:?}"),
+            };
+            for body in reply {
+                to_node.send(from_hub(body)).unwrap();
+            }
+        }
+
+        let first = got[&1][0].0;
+        let expected: Vec<_> = (first..first + 5)
+            .map(|t| (t, (t - first) as u32))
+            .collect();
+        assert_eq!(got[&1][..5], expected);
+        assert_eq!(got[&2][..5], expected);
+        assert_eq!(
+            got[&3][..5],
+            (first..first + 5).map(|t| (t, 0)).collect::<Vec<_>>()
+        );
     }
 }

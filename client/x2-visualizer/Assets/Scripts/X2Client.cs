@@ -14,6 +14,7 @@ using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.Player
 /// hub 시계에 맞춘 로직 tick마다 WASD로 누르고 있는 방향을 입력으로 보내고, 내 플레이어는 서버 답을 기다리지 않고 예측해 그린다.
 /// Space를 누르면 내 플레이어에게 공격 메시지를 보내고 서버 답을 기다리지 않고 공격하는 그림을 그린다.
 /// 다른 entity는 받은 EntityState로 그린다. 플레이어는 닌자 캐릭터로 그린다.
+/// 다친 entity 위에는 HP 막대를 그리고, 죽은 entity는 되살아날 때까지 숨긴다.
 /// 서버 좌표 (x, y)를 Unity (x, y)에 그대로 놓는다. 서버 좌표 1이 타일 한 칸이다.
 /// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다.
 public class X2Client : MonoBehaviour
@@ -58,6 +59,8 @@ public class X2Client : MonoBehaviour
     const int History = 64;
     // 걷는 프레임이 1초에 넘어가는 장 수
     const float WalkRate = 8;
+    // HP 막대의 높이(칸). 너비는 entity 그림과 같은 한 칸이다.
+    const float BarHeight = 0.15f;
     // 움직이는 타일의 프레임이 1초에 넘어가는 장 수
     const float TileRate = 4;
     // 얹는 그림이 놓인 시트. Plant와 Flag는 프레임 4장이 옆으로 놓인 움직이는 그림이다.
@@ -126,8 +129,10 @@ public class X2Client : MonoBehaviour
         public bool monster; // 게임 상태에 몬스터가 있다. 몬스터 그림 한 장을 left대로 좌우로 뒤집어 그린다.
         public bool left; // 마지막으로 왼쪽이나 오른쪽으로 걸은 쪽이 왼쪽이다.
         public SpriteRenderer slash; // 공격하는 그림. 공격하는 동안만 켠다.
+        public SpriteRenderer hpBack, hpFill; // HP 막대의 바탕과 남은 HP. 다쳤을 때만 켠다.
         public ulong tick; // 받은 EntityState 가운데 가장 큰 tick
         public ulong attackUntil; // 그 EntityState의 게임 상태에서 공격이 끝나는 tick
+        public uint hp; // 그 EntityState의 게임 상태의 HP. 0이면 죽어 있어 숨긴다.
 
         /// 걷는지와 보는 쪽을 direction으로 정한다. 서 있으면 보던 쪽을 그대로 본다.
         /// 좌우를 보는 쪽은 왼쪽이나 오른쪽으로 걸을 때만 바뀌어, 위아래로 걸어도 그대로다.
@@ -194,6 +199,7 @@ public class X2Client : MonoBehaviour
     Sprite[][] walks, ninjaWalks; // 캐릭터마다 걷는 그림 16장. 열 × 4 + 프레임 순서다.
     Sprite monsterSprite; // 몬스터 그림 한 장을 다 덮는 그림
     Sprite[] slashes; // 공격하는 그림의 프레임들. 가운데에 놓는다.
+    Sprite bar; // HP 막대를 그리는 흰 한 칸. 왼쪽 가운데에 놓아, 가로로 줄이면 오른쪽 끝이 줄어든다.
     Tilemap ground, decor;
     TileBase[] grass; // 풀 바닥의 그림들. 칸마다 하나를 고른다.
     TileBase[] road, lake; // 길과 물의 그림. 이웃의 비트(Neighbors)마다 하나다.
@@ -209,6 +215,7 @@ public class X2Client : MonoBehaviour
         slashes = new Sprite[slash.width / slash.height];
         for (int k = 0; k < slashes.Length; k++)
             slashes[k] = Sprite.Create(slash, new Rect(k * slash.height, 0, slash.height, slash.height), new Vector2(0.5f, 0.5f), 16, 0, SpriteMeshType.FullRect);
+        bar = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 4, 4), new Vector2(0, 0.5f), 4);
         var grid = new GameObject("Map").AddComponent<Grid>();
         ground = Layer(grid, "Ground", 0);
         decor = Layer(grid, "Decor", 1);
@@ -259,6 +266,20 @@ public class X2Client : MonoBehaviour
         layer.transform.SetParent(grid.transform);
         layer.GetComponent<TilemapRenderer>().sortingOrder = order;
         return layer.GetComponent<Tilemap>();
+    }
+
+    /// parent 위에 놓는 HP 막대 한 겹. 왼쪽 끝이 entity 그림의 왼쪽 끝이고, 가로 크기가 길이다. z가 작을수록 앞에 그린다.
+    SpriteRenderer Bar(Transform parent, float z, Color color)
+    {
+        var layer = new GameObject("hp").AddComponent<SpriteRenderer>();
+        layer.transform.SetParent(parent, false);
+        layer.transform.localPosition = new Vector3(-0.5f, 0.65f, z);
+        layer.transform.localScale = new Vector3(1, BarHeight, 1);
+        layer.sprite = bar;
+        layer.color = color;
+        layer.sortingOrder = 2;
+        layer.enabled = false;
+        return layer;
     }
 
     /// parent를 다 덮는 UI 요소
@@ -402,6 +423,8 @@ public class X2Client : MonoBehaviour
             // 몬스터는 몬스터 그림이고, 플레이어는 닌자 가운데, NPC는 캐릭터 가운데 id로 하나를 고른다.
             var sheets = player.Npc == null && player.Monster == null ? ninjaWalks : walks;
             e = new Entity { renderer = renderer, slash = slash, marker = marker, walk = sheets[u.Id % sheets.Length], monster = player.Monster != null };
+            e.hpBack = Bar(renderer.transform, -0.1f, new Color(0, 0, 0, 0.6f));
+            e.hpFill = Bar(renderer.transform, -0.2f, Color.red);
             if (e.monster)
                 renderer.sprite = monsterSprite;
             entities.Add(u.Id, e);
@@ -418,11 +441,15 @@ public class X2Client : MonoBehaviour
             if (player.Facing != Direction.None)
                 e.Look(player.Facing);
         }
-        // 공격은 tick이 가장 큰 EntityState의 것을 그린다. 내 플레이어의 공격은 누른 즉시 따로 그린다(Draw).
+        // 공격과 HP는 tick이 가장 큰 EntityState의 것을 그린다. 내 플레이어의 공격은 누른 즉시 따로 그린다(Draw).
+        // 되살아나면 죽은 자리에서 이어 그리지 않고 되살아난 자리에 바로 놓는다.
         if (u.Tick >= e.tick)
         {
+            if (e.hp == 0 && player.Hp > 0)
+                e.from = to;
             e.tick = u.Tick;
             e.attackUntil = player.AttackUntil;
+            e.hp = player.Hp;
         }
         if (u.Id == mine)
         {
@@ -538,6 +565,7 @@ public class X2Client : MonoBehaviour
     /// 보는 쪽과 걷는 그림을 로컬 입력의 방향으로 정한다.
     /// 걷는 동안 보는 쪽의 걷는 프레임을 돌리고, 서 있으면 첫 프레임이다. 몬스터는 한 장을 보는 쪽으로 뒤집기만 한다.
     /// 공격하는 동안 보는 쪽 앞에 공격하는 그림을 그린다. 내 플레이어는 로직 tick으로, 다른 entity는 받은 tick에서 지난 시간으로 센다.
+    /// 다쳤으면 위에 남은 HP의 비율만큼 HP 막대를 그리고, 죽었으면 그림과 전체 맵의 점을 모두 숨긴다.
     /// 전체 맵이 켜져 있으면 그 위의 점도 옮긴다. 내 플레이어의 점은 빨갛다.
     void Draw()
     {
@@ -564,6 +592,11 @@ public class X2Client : MonoBehaviour
             else
                 e.renderer.sprite = e.walk[e.facing * 4 + (e.walking ? (int)(Time.time * WalkRate) % 4 : 0)];
             DrawSlash(e, attacked);
+            var alive = e.hp > 0;
+            e.renderer.enabled = e.marker.enabled = alive;
+            e.slash.enabled &= alive;
+            e.hpBack.enabled = e.hpFill.enabled = alive && e.hp < view.MaxHp;
+            e.hpFill.transform.localScale = new Vector3((float)e.hp / view.MaxHp, BarHeight, 1);
             if (mapScreen.gameObject.activeSelf)
             {
                 // 점의 anchor를 맵 그림 안의 비율로 둔다. 화면 크기가 바뀌어도 제자리다.
