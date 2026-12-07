@@ -25,6 +25,9 @@ pub const MAX_PACKET_SIZE: usize = 1200;
 /// 송수신 버퍼 덩어리. datagram과 패킷을 앞에서부터 길이만큼 잘라 쓰고,
 /// 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
 const CHUNK: usize = 64 * 1024;
+/// disconnect를 연달아 보내는 횟수. 일부가 유실돼도 상대가 자기 timeout까지 기다리지 않게 한다.
+/// 받는 쪽은 첫 disconnect에서 끊으므로 나머지는 token이 맞지 않아 버려진다.
+const DISCONNECT_REPEAT: usize = 10;
 
 /// 앱이 PeerSender로 net에 넘기는 것. 메시지와 flush가 한 채널로 와서 순서가 지켜진다.
 pub(crate) enum Out {
@@ -75,6 +78,13 @@ impl Socket {
                 warn!(peer = %addr, error = %e, "send failed");
             }
         }
+    }
+
+    /// disconnect를 DISCONNECT_REPEAT번 연달아 보낸다. 받았는지 확인하지 않는다.
+    async fn send_disconnect(&self, addr: SocketAddr, token: u64) {
+        let packet = Control::Disconnect { token }.encode();
+        self.send(addr, std::iter::repeat_n(packet, DISCONNECT_REPEAT))
+            .await;
     }
 
     /// 앱에 Disconnected를 올리고 센다.
@@ -165,7 +175,7 @@ fn challenge_epoch(started: Instant, now: Instant) -> u64 {
 /// Data tick은 같은 일을 모든 peer에 하고, 보낼 메시지가 없는 peer에는 ack만 담은 패킷을 보내 heartbeat를 겸한다.
 /// Large는 Data tick과 따로 도는 LARGE_TICK마다 보낸다.
 /// disconnect를 받은 peer, timeout 동안 패킷이 없던 peer, 재시도 한도를 넘긴 peer,
-/// shutdown 때 남아 있던 peer에는 Disconnected를 보낸다.
+/// shutdown 때 남아 있던 peer에는 Disconnected를 보낸다. disconnect를 받은 peer 말고는 그 peer에 disconnect도 보낸다.
 /// peer_kind는 상대편 종류(node, gw, client, hub)이고 지표의 `link` 라벨 값이다.
 /// max_peers는 peer 수 상한이다. 닿으면 새 주소의 response를 버리고 센다. 같은 주소의 교체와 accept 재전송은 peer 수를 늘리지 않아 받는다.
 pub async fn serve<F: Future>(
@@ -329,7 +339,8 @@ pub async fn serve<F: Future>(
             }
             _ = interval.tick() => {
                 let now = Instant::now();
-                for addr in table.remove_expired(now) {
+                for (addr, token) in table.remove_expired(now) {
+                    socket.send_disconnect(addr, token).await;
                     if socket.disconnected(&events, addr, DisconnectReason::Timeout).is_err() {
                         return Ok(());
                     }
@@ -352,17 +363,19 @@ pub async fn serve<F: Future>(
                 }
             }
             _ = &mut shutdown => {
-                // 남은 peer에 disconnect를 한 번 보내고, TCP처럼 앱에도 Disconnected를 보낸다 (ADR 0002).
-                // disconnect가 유실되면 상대는 자기 timeout으로 끊는다.
+                // 남은 peer에 disconnect를 보내고, TCP처럼 앱에도 Disconnected를 보낸다 (ADR 0002).
+                // disconnect가 모두 유실되면 상대는 자기 timeout으로 끊는다.
                 for (addr, peer) in &table.peers {
-                    socket.send(*addr, [Control::Disconnect { token: peer.token }.encode()]).await;
+                    socket.send_disconnect(*addr, peer.token).await;
                     let _ = socket.disconnected(&events, *addr, DisconnectReason::Shutdown);
                 }
                 return Ok(());
             }
         }
         for (addr, reason) in failed.drain(..) {
-            table.peers.remove(&addr);
+            if let Some(peer) = table.peers.remove(&addr) {
+                socket.send_disconnect(addr, peer.token).await;
+            }
             if socket.disconnected(&events, addr, reason).is_err() {
                 return Ok(());
             }
@@ -543,8 +556,8 @@ pub async fn connect<F: Future>(
                 }
             }
             _ = &mut shutdown => {
-                // 앱이 끝나기 전에 넣어 둔 메시지(node가 넘겨주며 hub로 되돌린 entity 메시지 등)를 한 번 보내고 disconnect를 한 번 보낸다.
-                // ack을 기다리지 않으니 유실되면 그 메시지는 잃는다(docs/adr/0023). disconnect가 유실되면 서버는 자기 timeout으로 끊는다.
+                // 앱이 끝나기 전에 넣어 둔 메시지(node가 넘겨주며 hub로 되돌린 entity 메시지 등)를 한 번 보내고, 루프를 나가 disconnect를 보낸다.
+                // ack을 기다리지 않으니 유실되면 그 메시지는 잃는다(docs/adr/0023). disconnect가 모두 유실되면 서버는 자기 timeout으로 끊는다.
                 while let Ok((_, _, out)) = out_rx.try_recv() {
                     if let Out::Send { channel, head, payload, .. } = out {
                         peer.send(channel, head, payload);
@@ -553,11 +566,14 @@ pub async fn connect<F: Future>(
                 if peer.has_unflushed() && peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets).is_ok() {
                     socket.send(server, packets.drain(..)).await;
                 }
-                socket.send(server, [Control::Disconnect { token }.encode()]).await;
                 break DisconnectReason::Shutdown;
             }
         }
     };
+    // 서버가 끊었으면 서버에는 이미 이 연결이 없다.
+    if reason != DisconnectReason::Remote {
+        socket.send_disconnect(server, token).await;
+    }
     let _ = socket.disconnected(&events, server, reason);
     Ok(())
 }
@@ -904,6 +920,19 @@ mod tests {
             }
             _ => panic!("expected Event::Disconnected"),
         }
+        // 끊으면서 같은 token의 disconnect를 10번 보낸다.
+        let disconnect = Packet::Control(Control::Disconnect { token });
+        for _ in 0..DISCONNECT_REPEAT {
+            recv_packet(&client, Duration::from_secs(1), |p, _| *p == disconnect)
+                .await
+                .expect("fewer disconnects than DISCONNECT_REPEAT");
+        }
+        assert!(
+            recv_packet(&client, Duration::from_millis(60), |p, _| *p == disconnect)
+                .await
+                .is_none(),
+            "more disconnects than DISCONNECT_REPEAT"
+        );
 
         // 만료된 peer로 보낸 패킷은 송신하지 않고 무시된다.
         let _ = tx.send(Channel::Unreliable, Bytes::from_static(b"late"));
@@ -1901,5 +1930,55 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, Error::Timeout));
+    }
+
+    #[tokio::test]
+    async fn connect_sends_disconnect_on_timeout() {
+        let server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        server.connect(client.local_addr().unwrap()).await.unwrap();
+        let (events_tx, mut events_rx) = mpsc::unbounded_channel();
+        let handle = tokio::spawn(connect(
+            client,
+            "test",
+            server.local_addr().unwrap(),
+            events_tx,
+            std::future::pending::<()>(),
+            Duration::from_millis(100),
+            Duration::from_millis(20),
+        ));
+        let wait = Duration::from_secs(1);
+
+        let Some((Packet::Control(Control::Request { client_salt }), _)) =
+            recv_packet(&server, wait, |_, _| true).await
+        else {
+            panic!("expected request");
+        };
+        let server_salt = 0x5a5a;
+        let token = client_salt ^ server_salt;
+        for control in [
+            Control::Challenge {
+                client_salt,
+                server_salt,
+            },
+            Control::Accept { token },
+        ] {
+            server.send(&control.encode()).await.unwrap();
+        }
+        expect_connected(&mut events_rx).await;
+
+        // 서버가 더 답하지 않으면 클라이언트는 Timeout으로 끝나면서 disconnect를 보낸다.
+        let disconnect = Packet::Control(Control::Disconnect { token });
+        recv_packet(&server, wait, |p, _| *p == disconnect)
+            .await
+            .expect("no disconnect on timeout");
+        assert!(matches!(
+            recv_event(&mut events_rx).await.unwrap(),
+            Event::Disconnected {
+                reason: DisconnectReason::Timeout,
+                ..
+            }
+        ));
+        handle.await.unwrap().unwrap();
     }
 }
