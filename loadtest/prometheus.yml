@@ -17,3 +17,11 @@ scrape_configs:
         labels: { process: node-2 }
       - targets: [node-3:9113]
         labels: { process: node-3 }
+      - targets: [node-4:9114]
+        labels: { process: node-4 }
+      - targets: [node-5:9115]
+        labels: { process: node-5 }
+      - targets: [node-6:9116]
+        labels: { process: node-6 }
+      - targets: [node-7:9117]
+        labels: { process: node-7 }
