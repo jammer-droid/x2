@@ -39,10 +39,13 @@ public class Prediction
     public bool Running => logicTick != null;
 
     /// 그릴 위치. 기록[T−1]과 기록[T]의 예측 위치 사이를 지금 hub tick 안에서 지난 비율만큼 이은 자리다.
+    /// 죽은 동안은 서버처럼 걷지 않아(game/src/visualizer.rs의 step), 키를 누르고 있어도 받은 위치에 서 있다.
     public (float x, float y) At
     {
         get
         {
+            if (received is { hp: 0 } r)
+                return r.at;
             var t = logicTick.Value;
             var (x0, y0) = history[(t - 1) % History].at;
             var (x1, y1) = history[t % History].at;
@@ -132,10 +135,10 @@ public class Prediction
     /// 서버 위치를 같은 tick n의 예측과 비교한다(조정). 걷는 중에는 Tolerance 이상 어긋날 때만,
     /// 지금 내 입력과 서버 게임 상태의 방향이 모두 멈춤이면 조금이라도 어긋나면 고친다.
     /// 고칠 때는 n의 위치를 서버 값으로 바꾸고 기록된 n 뒤의 방향으로 다시 걷는다. 그리는 위치는 바로 새 위치다.
-    /// 기록에 없는 tick(시작 전, 이미 조정에 쓴 tick 이하)은 쓰지 않는다.
+    /// 기록에 없는 tick(시작 전, 이미 조정에 쓴 tick 이하)은 쓰지 않는다. 죽은 동안은 예측을 그리지 않아(At) 고치지 않는다.
     void Reconcile(ulong n, (float x, float y) server, Direction serverDirection)
     {
-        if (logicTick is not ulong t || n <= confirmed || n > t || history[n % History].tick != n)
+        if (logicTick is not ulong t || n <= confirmed || n > t || history[n % History].tick != n || received is { hp: 0 })
             return;
         confirmed = n;
         var (px, py) = history[n % History].at;

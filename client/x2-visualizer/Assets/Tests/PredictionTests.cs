@@ -45,6 +45,23 @@ public class PredictionTests
     }
 
     [Test]
+    public void DeadPlayerStandsWhereItDiedWhileTheKeyIsHeld()
+    {
+        var prediction = Start();
+        prediction.Receive(10, 5, 5, Alive(Direction.None));
+        // 로직 tick 11–13에 오른쪽으로 걸어 (8, 5)를 예측한 뒤에야 tick 11에 (6, 5)에서 죽었다는 것을 받는다.
+        for (ulong now = 10; now <= 12; now++)
+            prediction.Run(now, 1, 0, Direction.Right);
+        prediction.Receive(11, 6, 5, new Player { Direction = Direction.Right, Hp = 0 });
+
+        prediction.Run(13, 1, 0, Direction.Right);
+        Assert.AreEqual((6f, 5f), prediction.At);
+        // 죽은 동안 오래 멈췄다 돌아와도 걷지 않는다.
+        prediction.Run(200, 1, 0, Direction.Right);
+        Assert.AreEqual((6f, 5f), prediction.At);
+    }
+
+    [Test]
     public void AfterRespawnRestartsAtTheRespawnPosition()
     {
         var prediction = Start();
