@@ -310,12 +310,6 @@ pub async fn run<G: Game>(
                     }
                 }
                 held.set(entities.len() as f64);
-                if let Phase::Leaving { until_tick } = phase
-                    && n >= until_tick
-                {
-                    info!(zone, tick = n, "zone handed off");
-                    return End::HandedOff;
-                }
                 // 이 tick에 이 node가 움직이는 entity: 위치가 맡은 구역 안이고 이 tick의 상태를 아직 받지 않았다. 구역을 넘는 tick에
                 // 옛 권한 node의 Update가 내 tick보다 먼저 닿으면, 움직였다간 그 tick에 두 번 걷는다. 입력과 entity 메시지도 움직이는 tick에만 적용한다.
                 // hub는 Welcome을 모두 받은 node에만 소유를 넘기므로, 움직이는 tick에는 range가 정해져 있다.
@@ -332,6 +326,14 @@ pub async fn run<G: Game>(
                             let _ = hub.send(Channel::Unordered, payload);
                         }
                     }
+                }
+                // 넘겨주는 tick에는 아무 entity도 움직이지 않으니, 받아 둔 entity 메시지는 위에서 모두 hub로 되돌렸다. 그것을 보내고 끝낸다.
+                if let Phase::Leaving { until_tick } = phase
+                    && n >= until_tick
+                {
+                    info!(zone, tick = n, "zone handed off");
+                    let _ = hub.flush();
+                    return End::HandedOff;
                 }
                 if steps {
                     for e in entities.values_mut() {
@@ -368,7 +370,9 @@ pub async fn run<G: Game>(
                         let head = Update { id, tick: n, x: e.x, y: e.y, state: Bytes::new() };
                         head.encode_head(e.state.encoded_len(), &mut buf);
                         e.state.encode(&mut buf).expect("BytesMut grows to fit");
-                        let _ = hub.send(channel, buf.split().freeze());
+                        if let Err(err) = hub.send(channel, buf.split().freeze()) {
+                            warn!(id, error = %err, "send update failed");
+                        }
                     }
                     // step이 내보낸 entity 메시지는 hub가 받는 entity의 권한 node로 넘긴다. 같은 node가 맡은 entity에게도 hub를 거쳐 다음 tick에 닿는다.
                     for (id, content) in sent.drain(..) {
@@ -619,6 +623,41 @@ mod tests {
                             Body::EntityMessage(message),
                         ]
                     }
+                }
+                Err(body) => panic!("unexpected {body:?}"),
+            };
+            for body in reply {
+                to_node.send(from_hub(body)).unwrap();
+            }
+        }
+    }
+
+    /// 구역을 넘겨주는 tick 직전에 받은 entity 메시지는 끝나는 node가 받은 그대로 hub로 되돌려, 새 권한 node가 적용한다(docs/adr/0023).
+    #[tokio::test(start_paused = true)]
+    async fn an_entity_message_received_before_the_handoff_tick_goes_back_to_hub() {
+        let (mut hub, to_node) = start(Witness);
+        let mut handed = false;
+        loop {
+            let reply = match handshake(next(&mut hub).await, &[(1, 10.0, 10.0)]) {
+                Ok(reply) => reply,
+                Err(Body::EntityMessage(m)) => {
+                    assert!(handed && m.id == 1, "{m:?}");
+                    break;
+                }
+                Err(Body::Update(_)) if handed => vec![],
+                Err(Body::Update(u)) => {
+                    handed = true;
+                    let owner = ZoneOwner {
+                        zone: 0,
+                        node: Some(2),
+                        from_tick: u.tick + 1,
+                    };
+                    let message = EntityMessage {
+                        id: 1,
+                        content: Bytes::new(),
+                        from_client: false,
+                    };
+                    vec![Body::ZoneOwner(owner), Body::EntityMessage(message)]
                 }
                 Err(body) => panic!("unexpected {body:?}"),
             };
