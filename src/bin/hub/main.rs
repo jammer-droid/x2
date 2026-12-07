@@ -42,6 +42,7 @@ struct Config {
     gw_addr: String,                  // gw가 붙는 bind 주소
     zones: Vec<Zone>,                 // 처음 구역 배치. 목록 순서가 구역 번호다.
     metrics_addr: Option<SocketAddr>, // `/metrics`를 여는 주소. 없으면 열지 않는다.
+    spawns: Option<String>,           // 시작할 때 읽을 spawn 목록 파일. 없으면 읽지 않는다(0021).
 }
 
 impl Default for Config {

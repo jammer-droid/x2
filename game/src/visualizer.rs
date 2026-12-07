@@ -33,6 +33,35 @@ impl Game for Visualizer {
     /// 적힌 방향으로 걷고 월드 끝(0, WORLD_MAX)에서 멈춘다.
     /// NPC는 걸음이나 서 있기가 끝나면 다음 것을 고른다. 걸은 뒤에는 서고, 선 뒤에는 한 방향으로 걷는다.
     fn step(&mut self, x: &mut f32, y: &mut f32, player: &mut Player, dt: f32) {
+        let mut speed = SPEED;
+        if let Some(npc) = &mut player.npc {
+            speed = NPC_SPEED;
+            if npc.ticks == 0 {
+                npc.seed ^= npc.seed << 13;
+                npc.seed ^= npc.seed >> 17;
+                npc.seed ^= npc.seed << 5;
+                let (hx, hy) = (npc.home_x - *x, npc.home_y - *y);
+                (player.direction, npc.ticks) = if player.direction != Direction::None as i32 {
+                    (Direction::None as i32, 20 + npc.seed % 61)
+                } else {
+                    let direction = if hx.abs().max(hy.abs()) <= NPC_ROAM {
+                        1 + (npc.seed >> 8) as i32 % 4
+                    } else if hx.abs() > hy.abs() {
+                        if hx > 0.0 {
+                            Direction::Right as i32
+                        } else {
+                            Direction::Left as i32
+                        }
+                    } else if hy > 0.0 {
+                        Direction::Up as i32
+                    } else {
+                        Direction::Down as i32
+                    };
+                    (direction, 20 + npc.seed % 41)
+                };
+            }
+            npc.ticks -= 1;
+        }
         let (dx, dy) = match player.direction() {
             Direction::None => (0.0, 0.0),
             Direction::Up => (0.0, 1.0),

@@ -82,7 +82,8 @@ pub struct Probe {
     pub hub_time: u64,
 }
 /// 클라이언트→hub, hub→소유 node. Ordered. 클라이언트는 id를 비우고 hub가 매겨 채운다(0012).
-#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+/// content는 만들 entity를 게임이 정한 내용이고 월드 계층은 풀지 않는다(0013).
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Spawn {
     #[prost(uint32, tag = "1")]
     pub id: u32,
@@ -90,6 +91,14 @@ pub struct Spawn {
     pub x: f32,
     #[prost(float, tag = "3")]
     pub y: f32,
+    #[prost(bytes = "bytes", tag = "4")]
+    pub content: ::prost::bytes::Bytes,
+}
+/// spawn 목록 파일의 내용. 게임이 만들고 hub가 시작할 때 읽는다(0021). 요청한 클라이언트가 없는 spawn 요청들이다.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Spawns {
+    #[prost(message, repeated, tag = "1")]
+    pub spawns: ::prost::alloc::vec::Vec<Spawn>,
 }
 /// hub→spawn한 클라이언트. Ordered. 클라이언트의 Spawn으로 만든 entity의 id다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
