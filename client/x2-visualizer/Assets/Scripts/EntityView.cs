@@ -12,7 +12,7 @@ public class EntityView
     float at; // to를 받은 시각(초)
     ulong tick; // 받아들인 EntityState의 tick
     ulong attackUntil; // 그 게임 상태에서 공격이 끝나는 tick
-    ulong invulnerableUntil;
+    ulong invulnerableUntil; // 그 게임 상태에서 무적이 끝나는 tick
 
     public EntityView(MapView view) => this.view = view;
 

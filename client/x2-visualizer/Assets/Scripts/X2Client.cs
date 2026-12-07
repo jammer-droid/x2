@@ -39,10 +39,10 @@ public class X2Client : MonoBehaviour
     // 캐릭터들의 걷는 그림. 칸이 4×4이고, 열은 아래·위·왼쪽·오른쪽을 보는 그림, 행은 걷는 프레임이다.
     // 플레이어는 닌자들 가운데, NPC는 캐릭터들 가운데 id로 하나를 고른다.
     [SerializeField] Texture2D[] characters, ninjas;
-    [SerializeField] Texture2D monsterPicture;
+    [SerializeField] Texture2D monsterPicture; // 몬스터도 캐릭터와 같은 4×4 걷는 시트를 쓴다.
     // 공격하는 그림. 32×32 프레임 4장이 옆으로 놓여 있고 오른쪽을 친다.
     [SerializeField] Texture2D slash;
-    [SerializeField] AudioClip slashSound, hitSound;
+    [SerializeField] AudioClip slashSound, hitSound; // 내 공격이 시작될 때와 내 HP가 줄었을 때 내는 소리
 
     [DllImport("x2")] static extern IntPtr x2_connect(string addr);
     [DllImport("x2")] static extern int x2_poll(IntPtr c, byte[] buf, UIntPtr cap);
@@ -167,7 +167,7 @@ public class X2Client : MonoBehaviour
     bool spawnSent;
     uint? mine; // 첫 Spawned로 받은 내 entity id
     Prediction prediction; // 내 플레이어의 예측. 첫 Spawned를 받으면 만든다.
-    PlayerCombatSounds sounds;
+    AudioSource combatAudio;
     Facing myFacing = Facing.Down; // 내 플레이어를 그린 보는 쪽. 예측하는 동안 로컬 입력의 방향으로 바꾼다.
     Camera cam;
     Image loading; // 로딩 화면. 맵을 받으면 끈다.
@@ -203,8 +203,7 @@ public class X2Client : MonoBehaviour
     void Start()
     {
         cam = Camera.main;
-        var audio = gameObject.AddComponent<AudioSource>();
-        sounds = new PlayerCombatSounds(() => audio.PlayOneShot(slashSound), () => audio.PlayOneShot(hitSound));
+        combatAudio = gameObject.AddComponent<AudioSource>();
         walks = Array.ConvertAll(characters, Walk);
         ninjaWalks = Array.ConvertAll(ninjas, Walk);
         monsterWalk = Walk(monsterPicture);
@@ -627,9 +626,10 @@ public class X2Client : MonoBehaviour
             entities.Add(u.Id, e);
         }
         bool damaged = e.received.Receive(state, player, Time.time);
-        sounds.Hit(mine, u.Id, damaged);
         if (u.Id == mine)
         {
+            if (damaged)
+                combatAudio.PlayOneShot(hitSound);
             hpHud.Show(e.received.Hp, view.MaxHp);
             prediction.Receive(u, player);
         }
@@ -639,8 +639,9 @@ public class X2Client : MonoBehaviour
     /// 공격이 끝나기 전이나 죽어 있을 때 누른 것은 서버도 무시하므로 보내지 않는다(Prediction.Attack). 피해는 예측하지 않는다.
     void AttackKey()
     {
-        if (!Keyboard.current.spaceKey.wasPressedThisFrame || mine is not uint id || !sounds.Attack(prediction))
+        if (!Keyboard.current.spaceKey.wasPressedThisFrame || mine is not uint id || !prediction.Attack())
             return;
+        combatAudio.PlayOneShot(slashSound);
         var content = new MessageContent { Attack = new Attack() }.ToByteString();
         var packet = new Packet { EntityMessage = new EntityMessage { Id = id, Content = content } }.ToByteArray();
         x2_send(client, Unordered, packet, (UIntPtr)packet.Length);
@@ -673,7 +674,7 @@ public class X2Client : MonoBehaviour
 
     /// entity마다 받은 위치로 이어 그리고(EntityView.At), 카메라를 내 플레이어에 맞춘다.
     /// 로직 tick을 시작한 뒤의 내 플레이어는 예측이 낸 위치에 그리고, 보는 쪽과 걷는 그림을 로컬 입력의 방향으로 정한다.
-    /// 걷는 동안 보는 쪽의 걷는 프레임을 돌리고, 서 있으면 첫 프레임이다. 몬스터는 한 장을 보는 쪽으로 뒤집기만 한다.
+    /// 걷는 동안 보는 쪽의 걷는 프레임을 돌리고, 서 있으면 첫 프레임이다.
     /// 공격하는 동안 보는 쪽 앞에 공격하는 그림을 그린다. 내 플레이어는 로직 tick으로, 다른 entity는 받은 tick에서 지난 시간으로 센다.
     /// 다쳤으면 위에 남은 HP의 비율만큼 HP 막대를 그리고, 죽었으면 그림과 전체 맵의 점을 모두 숨긴다.
     /// 전체 맵이 켜져 있으면 그 위의 점도 옮긴다. 내 플레이어의 점은 빨갛다.

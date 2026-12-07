@@ -328,31 +328,47 @@ mod tests {
         assert_eq!(player.facing(), Direction::Left);
     }
 
-    /// 시작 지점 마을의 집(game/src/map.rs의 village)으로 걸어 올라가면 집 바로 아래 칸에서 선다. 옆으로는 그대로 걷는다.
+    /// 아래에서 걸어오면 물과 나무와 집 앞에서는 서고, 꽃은 지나간다.
     #[test]
-    fn a_player_stands_before_a_blocked_tile() {
-        let mut game = Visualizer;
-        let mut player = game.spawn(0.0, 0.0, Bytes::new(), true);
-        let (house_x, house_y) = (map::START.0 as f32 + 3.0, map::START.1 as f32 + 10.0);
-        let (mut x, mut y) = (house_x + 1.5, house_y - 1.0);
-        let input = |direction| {
-            Bytes::from(
-                PlayerInput {
-                    direction: direction as i32,
-                }
-                .encode_to_vec(),
-            )
-        };
+    fn a_player_stops_at_water_trees_and_houses_but_walks_across_flowers() {
+        use crate::proto::TileKind::{Flower, House, Tree, Water};
 
-        game.input(&mut player, input(Direction::Up));
-        for tick in 0..10 {
-            step_alone(&mut game, &mut x, &mut y, &mut player, tick);
+        let map = &*map::MAP;
+        let width = map.width as usize;
+        let stride = SPEED * SIM_TICK.as_secs_f32();
+        for kind in [Water, Tree, House, Flower] {
+            // 나무와 집은 그림이 놓인 칸 바로 오른쪽, 그림만 덮는 칸으로 걷는다.
+            let dx = usize::from(matches!(kind, Tree | House));
+            assert!(dx < map.kinds[kind as usize].width as usize);
+            let (cx, cy) = map
+                .tiles
+                .iter()
+                .enumerate()
+                .filter(|&(_, &k)| k == kind as u8)
+                .map(|(i, _)| ((i % width + dx) as f32, (i / width) as f32))
+                .find(|&(x, y)| {
+                    y > 0.0
+                        && !blocked(x, y - 1.0)
+                        && (kind != Flower || (y + 1.0 < map.height as f32 && !blocked(x, y + 1.0)))
+                })
+                .unwrap_or_else(|| panic!("아래에서 걸어갈 {kind:?}가 없다"));
+            let start = (cx + 0.5, cy - stride / 2.0);
+            let (mut x, mut y) = start;
+            let mut game = Visualizer;
+            let mut player = game.spawn(x, y, Bytes::new(), true);
+            player.direction = Direction::Up as i32;
+            for tick in 0..=(1.0 / stride).ceil() as u64 {
+                step_alone(&mut game, &mut x, &mut y, &mut player, tick);
+            }
+            if kind == Flower {
+                assert_eq!((x, y.floor()), (start.0, cy + 1.0), "{kind:?}");
+            } else {
+                assert_eq!((x, y), start, "{kind:?}");
+                player.direction = Direction::Right as i32;
+                step_alone(&mut game, &mut x, &mut y, &mut player, 10);
+                assert_eq!((x, y), (start.0 + stride, start.1), "{kind:?}");
+            }
         }
-        assert_eq!((x, y), (house_x + 1.5, house_y - 0.25));
-
-        game.input(&mut player, input(Direction::Right));
-        step_alone(&mut game, &mut x, &mut y, &mut player, 10);
-        assert_eq!((x, y), (house_x + 1.75, house_y - 0.25));
     }
 
     /// spawn 목록에서 content가 고른 entity들의 위치와 게임 상태

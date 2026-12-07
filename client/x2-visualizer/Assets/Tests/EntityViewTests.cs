@@ -25,6 +25,21 @@ public class EntityViewTests
     }
 
     [Test]
+    public void OnlyANewerSnapshotWithLowerHpReportsDamage()
+    {
+        var entity = new EntityView(TestMap.Create());
+        bool Receive(ulong tick, uint hp) => entity.Receive(State(tick, 5, 5), new Player { Hp = hp }, 0);
+
+        Assert.IsFalse(Receive(10, 30));
+        Assert.IsTrue(Receive(12, 20));
+        Assert.IsFalse(Receive(12, 20)); // 같은 상태가 다시 왔다.
+        Assert.IsFalse(Receive(11, 10)); // 늦게 온 상태는 HP가 더 낮아도 피해가 아니다.
+        Assert.IsFalse(Receive(13, 20));
+        Assert.IsTrue(Receive(14, 0));
+        Assert.IsFalse(Receive(74, 30)); // 되살아났다.
+    }
+
+    [Test]
     public void AHitPlayerBlinksUntilTheServerEndTickEvenWithoutMoreSnapshots()
     {
         var entity = new EntityView(TestMap.Create());
