@@ -137,6 +137,10 @@ pub struct EntityMessage {
     pub id: u32,
     #[prost(bytes = "bytes", tag = "2")]
     pub content: ::prost::bytes::Bytes,
+    /// 클라이언트가 보낸 것인가. hub가 클라이언트의 것을 넘길 때 켜고, 클라이언트가 적은 값은 덮어쓴다.
+    /// node가 보낸 것과 되돌린 것은 그대로 둔다. 게임은 이것으로 클라이언트가 보낼 수 있는 내용만 받는다.
+    #[prost(bool, tag = "3")]
+    pub from_client: bool,
 }
 /// gw→hub. 클라이언트가 보낸 채널 그대로. client는 gw가 매긴 클라이언트 번호다.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

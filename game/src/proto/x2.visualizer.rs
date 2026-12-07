@@ -11,7 +11,7 @@ pub struct Player {
     /// 있으면 몬스터다
     #[prost(message, optional, tag = "3")]
     pub monster: ::core::option::Option<Monster>,
-    /// 보는 쪽. 플레이어가 마지막으로 걸은 쪽이고, 걷기 전에는 아래다. 공격은 이쪽 앞을 친다
+    /// 보는 쪽. 마지막으로 걸은 쪽이고 쫓는 몬스터는 대상 쪽이다. 플레이어는 걷기 전에 아래다. 공격은 이쪽 앞을 친다
     #[prost(enumeration = "Direction", tag = "4")]
     pub facing: i32,
     /// 공격이 끝나는 tick 번호. 이 tick 전까지 공격하고, 그 전에 닿은 공격 메시지는 무시한다

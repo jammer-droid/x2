@@ -39,34 +39,35 @@ namespace X2 {
             "IAEoAhIPCgdjb250ZW50GAQgASgMIiMKBlNwYXducxIZCgZzcGF3bnMYASAD",
             "KAsyCS54Mi5TcGF3biIVCgdTcGF3bmVkEgoKAmlkGAEgASgNIhUKB0Rlc3Bh",
             "d24SCgoCaWQYASABKA0iMwoFSW5wdXQSCgoCaWQYASABKA0SDAoEdGljaxgC",
-            "IAEoBBIQCghjb250ZW50cxgDIAMoDCIsCg1FbnRpdHlNZXNzYWdlEgoKAmlk",
-            "GAEgASgNEg8KB2NvbnRlbnQYAiABKAwiLQoKRnJvbUNsaWVudBIOCgZjbGll",
-            "bnQYASABKA0SDwoHcGF5bG9hZBgCIAEoDCIcCgpDbGllbnRMZWZ0Eg4KBmNs",
-            "aWVudBgBIAEoDSIrCghUb0NsaWVudBIOCgZjbGllbnQYASABKA0SDwoHcGF5",
-            "bG9hZBgCIAEoDCIWCgNNYXASDwoHY29udGVudBgBIAEoDCIVCgVTcGxpdBIM",
-            "CgR6b25lGAEgASgNIh0KBU1lcmdlEgkKAWEYASABKA0SCQoBYhgCIAEoDSKr",
-            "AQoIWm9uZUluZm8SDAoEem9uZRgBIAEoDRINCgV4X21pbhgCIAEoAhINCgV4",
-            "X21heBgDIAEoAhINCgV5X21pbhgEIAEoAhINCgV5X21heBgFIAEoAhIRCgRu",
-            "b2RlGAYgASgNSACIAQESEQoJZnJvbV90aWNrGAcgASgEEhcKCnVudGlsX3Rp",
-            "Y2sYCCABKARIAYgBAUIHCgVfbm9kZUINCgtfdW50aWxfdGljayJICgpab25l",
-            "TGF5b3V0EhsKBXpvbmVzGAEgAygLMgwueDIuWm9uZUluZm8SHQoHcGVuZGlu",
-            "ZxgCIAMoCzIMLngyLlpvbmVJbmZvItsFCgZQYWNrZXQSHAoGdXBkYXRlGAEg",
-            "ASgLMgoueDIuVXBkYXRlSAASJwoMZW50aXR5X3N0YXRlGAIgASgLMg8ueDIu",
-            "RW50aXR5U3RhdGVIABIhCgl0aW1lX3N5bmMYAyABKAsyDC54Mi5UaW1lU3lu",
-            "Y0gAEiwKD3RpbWVfc3luY19yZXBseRgEIAEoCzIRLngyLlRpbWVTeW5jUmVw",
-            "bHlIABIeCgd3ZWxjb21lGAUgASgLMgsueDIuV2VsY29tZUgAEiMKCnpvbmVf",
-            "b3duZXIYBiABKAsyDS54Mi5ab25lT3duZXJIABIaCgVzcGF3bhgHIAEoCzIJ",
-            "LngyLlNwYXduSAASHgoHc3Bhd25lZBgIIAEoCzILLngyLlNwYXduZWRIABIe",
-            "CgdkZXNwYXduGAkgASgLMgsueDIuRGVzcGF3bkgAEiUKC2Zyb21fY2xpZW50",
-            "GAogASgLMg4ueDIuRnJvbUNsaWVudEgAEiUKC2NsaWVudF9sZWZ0GAsgASgL",
-            "Mg4ueDIuQ2xpZW50TGVmdEgAEiEKCXRvX2NsaWVudBgMIAEoCzIMLngyLlRv",
-            "Q2xpZW50SAASGAoEam9pbhgNIAEoCzIILngyLkpvaW5IABIaCgVwcm9iZRgO",
-            "IAEoCzIJLngyLlByb2JlSAASKQoNam9pbl9yZWplY3RlZBgPIAEoCzIQLngy",
-            "LkpvaW5SZWplY3RlZEgAEhoKBWlucHV0GBAgASgLMgkueDIuSW5wdXRIABIW",
-            "CgNtYXAYESABKAsyBy54Mi5NYXBIABIaCgVzcGxpdBgSIAEoCzIJLngyLlNw",
-            "bGl0SAASGgoFbWVyZ2UYEyABKAsyCS54Mi5NZXJnZUgAEiUKC3pvbmVfbGF5",
-            "b3V0GBQgASgLMg4ueDIuWm9uZUxheW91dEgAEisKDmVudGl0eV9tZXNzYWdl",
-            "GBUgASgLMhEueDIuRW50aXR5TWVzc2FnZUgAQgYKBGJvZHliBnByb3RvMw=="));
+            "IAEoBBIQCghjb250ZW50cxgDIAMoDCJBCg1FbnRpdHlNZXNzYWdlEgoKAmlk",
+            "GAEgASgNEg8KB2NvbnRlbnQYAiABKAwSEwoLZnJvbV9jbGllbnQYAyABKAgi",
+            "LQoKRnJvbUNsaWVudBIOCgZjbGllbnQYASABKA0SDwoHcGF5bG9hZBgCIAEo",
+            "DCIcCgpDbGllbnRMZWZ0Eg4KBmNsaWVudBgBIAEoDSIrCghUb0NsaWVudBIO",
+            "CgZjbGllbnQYASABKA0SDwoHcGF5bG9hZBgCIAEoDCIWCgNNYXASDwoHY29u",
+            "dGVudBgBIAEoDCIVCgVTcGxpdBIMCgR6b25lGAEgASgNIh0KBU1lcmdlEgkK",
+            "AWEYASABKA0SCQoBYhgCIAEoDSKrAQoIWm9uZUluZm8SDAoEem9uZRgBIAEo",
+            "DRINCgV4X21pbhgCIAEoAhINCgV4X21heBgDIAEoAhINCgV5X21pbhgEIAEo",
+            "AhINCgV5X21heBgFIAEoAhIRCgRub2RlGAYgASgNSACIAQESEQoJZnJvbV90",
+            "aWNrGAcgASgEEhcKCnVudGlsX3RpY2sYCCABKARIAYgBAUIHCgVfbm9kZUIN",
+            "CgtfdW50aWxfdGljayJICgpab25lTGF5b3V0EhsKBXpvbmVzGAEgAygLMgwu",
+            "eDIuWm9uZUluZm8SHQoHcGVuZGluZxgCIAMoCzIMLngyLlpvbmVJbmZvItsF",
+            "CgZQYWNrZXQSHAoGdXBkYXRlGAEgASgLMgoueDIuVXBkYXRlSAASJwoMZW50",
+            "aXR5X3N0YXRlGAIgASgLMg8ueDIuRW50aXR5U3RhdGVIABIhCgl0aW1lX3N5",
+            "bmMYAyABKAsyDC54Mi5UaW1lU3luY0gAEiwKD3RpbWVfc3luY19yZXBseRgE",
+            "IAEoCzIRLngyLlRpbWVTeW5jUmVwbHlIABIeCgd3ZWxjb21lGAUgASgLMgsu",
+            "eDIuV2VsY29tZUgAEiMKCnpvbmVfb3duZXIYBiABKAsyDS54Mi5ab25lT3du",
+            "ZXJIABIaCgVzcGF3bhgHIAEoCzIJLngyLlNwYXduSAASHgoHc3Bhd25lZBgI",
+            "IAEoCzILLngyLlNwYXduZWRIABIeCgdkZXNwYXduGAkgASgLMgsueDIuRGVz",
+            "cGF3bkgAEiUKC2Zyb21fY2xpZW50GAogASgLMg4ueDIuRnJvbUNsaWVudEgA",
+            "EiUKC2NsaWVudF9sZWZ0GAsgASgLMg4ueDIuQ2xpZW50TGVmdEgAEiEKCXRv",
+            "X2NsaWVudBgMIAEoCzIMLngyLlRvQ2xpZW50SAASGAoEam9pbhgNIAEoCzII",
+            "LngyLkpvaW5IABIaCgVwcm9iZRgOIAEoCzIJLngyLlByb2JlSAASKQoNam9p",
+            "bl9yZWplY3RlZBgPIAEoCzIQLngyLkpvaW5SZWplY3RlZEgAEhoKBWlucHV0",
+            "GBAgASgLMgkueDIuSW5wdXRIABIWCgNtYXAYESABKAsyBy54Mi5NYXBIABIa",
+            "CgVzcGxpdBgSIAEoCzIJLngyLlNwbGl0SAASGgoFbWVyZ2UYEyABKAsyCS54",
+            "Mi5NZXJnZUgAEiUKC3pvbmVfbGF5b3V0GBQgASgLMg4ueDIuWm9uZUxheW91",
+            "dEgAEisKDmVudGl0eV9tZXNzYWdlGBUgASgLMhEueDIuRW50aXR5TWVzc2Fn",
+            "ZUgAQgYKBGJvZHliBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -84,7 +85,7 @@ namespace X2 {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Spawned), global::X2.Spawned.Parser, new[]{ "Id" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Despawn), global::X2.Despawn.Parser, new[]{ "Id" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Input), global::X2.Input.Parser, new[]{ "Id", "Tick", "Contents" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.EntityMessage), global::X2.EntityMessage.Parser, new[]{ "Id", "Content" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.EntityMessage), global::X2.EntityMessage.Parser, new[]{ "Id", "Content", "FromClient" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.FromClient), global::X2.FromClient.Parser, new[]{ "Client", "Payload" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.ClientLeft), global::X2.ClientLeft.Parser, new[]{ "Client" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.ToClient), global::X2.ToClient.Parser, new[]{ "Client", "Payload" }, null, null, null, null),
@@ -3627,6 +3628,7 @@ namespace X2 {
     public EntityMessage(EntityMessage other) : this() {
       id_ = other.id_;
       content_ = other.content_;
+      fromClient_ = other.fromClient_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -3660,6 +3662,22 @@ namespace X2 {
       }
     }
 
+    /// <summary>Field number for the "from_client" field.</summary>
+    public const int FromClientFieldNumber = 3;
+    private bool fromClient_;
+    /// <summary>
+    /// 클라이언트가 보낸 것인가. hub가 클라이언트의 것을 넘길 때 켜고, 클라이언트가 적은 값은 덮어쓴다.
+    /// node가 보낸 것과 되돌린 것은 그대로 둔다. 게임은 이것으로 클라이언트가 보낼 수 있는 내용만 받는다.
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool FromClient {
+      get { return fromClient_; }
+      set {
+        fromClient_ = value;
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -3677,6 +3695,7 @@ namespace X2 {
       }
       if (Id != other.Id) return false;
       if (Content != other.Content) return false;
+      if (FromClient != other.FromClient) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -3686,6 +3705,7 @@ namespace X2 {
       int hash = 1;
       if (Id != 0) hash ^= Id.GetHashCode();
       if (Content.Length != 0) hash ^= Content.GetHashCode();
+      if (FromClient != false) hash ^= FromClient.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -3712,6 +3732,10 @@ namespace X2 {
         output.WriteRawTag(18);
         output.WriteBytes(Content);
       }
+      if (FromClient != false) {
+        output.WriteRawTag(24);
+        output.WriteBool(FromClient);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -3730,6 +3754,10 @@ namespace X2 {
         output.WriteRawTag(18);
         output.WriteBytes(Content);
       }
+      if (FromClient != false) {
+        output.WriteRawTag(24);
+        output.WriteBool(FromClient);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -3745,6 +3773,9 @@ namespace X2 {
       }
       if (Content.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeBytesSize(Content);
+      }
+      if (FromClient != false) {
+        size += 1 + 1;
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -3763,6 +3794,9 @@ namespace X2 {
       }
       if (other.Content.Length != 0) {
         Content = other.Content;
+      }
+      if (other.FromClient != false) {
+        FromClient = other.FromClient;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -3791,6 +3825,10 @@ namespace X2 {
             Content = input.ReadBytes();
             break;
           }
+          case 24: {
+            FromClient = input.ReadBool();
+            break;
+          }
         }
       }
     #endif
@@ -3816,6 +3854,10 @@ namespace X2 {
           }
           case 18: {
             Content = input.ReadBytes();
+            break;
+          }
+          case 24: {
+            FromClient = input.ReadBool();
             break;
           }
         }

@@ -221,7 +221,7 @@ namespace X2.Visualizer {
     public const int FacingFieldNumber = 4;
     private global::X2.Visualizer.Direction facing_ = global::X2.Visualizer.Direction.None;
     /// <summary>
-    /// 보는 쪽. 플레이어가 마지막으로 걸은 쪽이고, 걷기 전에는 아래다. 공격은 이쪽 앞을 친다
+    /// 보는 쪽. 마지막으로 걸은 쪽이고 쫓는 몬스터는 대상 쪽이다. 플레이어는 걷기 전에 아래다. 공격은 이쪽 앞을 친다
     /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
