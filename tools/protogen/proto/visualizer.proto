@@ -11,7 +11,7 @@ enum Direction {
 }
 
 // entity의 게임 상태. Update.state에 싣는다. 방향을 여기에 둬서 권한 node가 바뀌어도 이어서 걷는다(0014).
-// spawn 목록의 요청 내용(Spawn.content)도 이 메시지다. 클라이언트의 spawn 요청은 내용을 보지 않고 서 있는 플레이어가 된다(0021).
+// spawn 목록의 요청 내용(Spawn.content)도 이 메시지다. 클라이언트의 spawn 요청에서는 npc가 있는지만 읽어 NPC나 서 있는 플레이어가 된다(0021).
 message Player {
   Direction direction = 1;
   Npc npc = 2; // 있으면 NPC다

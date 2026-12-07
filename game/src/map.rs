@@ -292,7 +292,7 @@ impl Map {
 }
 
 /// 칸마다 정해진 난수. 같은 칸은 늘 같은 값이다.
-fn hash(x: i32, y: i32) -> u32 {
+pub(crate) fn hash(x: i32, y: i32) -> u32 {
     let h = (x as u32)
         .wrapping_mul(374761393)
         .wrapping_add((y as u32).wrapping_mul(668265263));
