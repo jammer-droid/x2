@@ -11,8 +11,8 @@ use crate::visualizer::{ATTACK_TICKS, GROUNDS, MAX_HP, SPEED};
 
 /// 맵 한 변의 타일 수
 const SIZE: i32 = WORLD_MAX as i32;
-/// 시작 지점. 맵 파일에 실려 가고 클라이언트가 그 자리에 spawn한다. 이곳을 지나는 가로세로 길이 월드를 가로지른다.
-const START: (i32, i32) = (495, 495);
+/// 시작 지점. 맵 파일에 실려 가고 클라이언트가 그 자리에 spawn한다. 죽은 플레이어도 여기서 되살아난다. 이곳을 지나는 가로세로 길이 월드를 가로지른다.
+pub(crate) const START: (i32, i32) = (495, 495);
 /// 마을 사이의 거리. 마을은 시작 지점과, 거기서 길을 따라 이 거리마다 있다.
 const VILLAGE_GAP: i32 = 200;
 /// 마을 한가운데들. 시작 지점과, 거기서 가로세로 길을 따라 VILLAGE_GAP마다 양쪽으로 둘씩이다.
@@ -99,6 +99,7 @@ pub fn spawns() -> Spawns {
                     ground: ground as u32,
                     ticks: 0,
                     seed: h | 1,
+                    target: None,
                 };
                 spawn(
                     x,

@@ -6,6 +6,7 @@ use prost::bytes::Bytes;
 use x2::SIM_TICK;
 use x2::world::{Game, View, WORLD_MAX};
 
+use crate::map::START;
 use crate::proto::message_content::Kind;
 use crate::proto::{Damage, Direction, MessageContent, Player, PlayerInput};
 
@@ -27,6 +28,10 @@ const NPC_SPEED: f32 = 2.0;
 const NPC_ROAM: f32 = 8.0;
 /// 몬스터가 걷는 속도
 const MONSTER_SPEED: f32 = 1.5;
+/// 맞은 몬스터가 때린 플레이어를 쫓는 거리. 이보다 멀어지면 다시 돌아다닌다. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다.
+const CHASE_RANGE: f32 = 6.0;
+/// 쫓는 몬스터는 플레이어와 가로세로 모두 이 칸 수 안이면 멈춰 서서 친다. REACH 안이다.
+const HOLD: f32 = 1.0;
 /// 사냥터들. (x0, y0, x1, y1)이고 몬스터는 x0 이상 x1 이하, y0 이상 y1 이하에 있다.
 /// 마을과 겹치지 않는다. 처음 둘은 기본 구역 배치(2×2)의 경계 x = 500과 y = 500에 걸쳐, 몬스터가 구역을 넘나든다.
 /// 마지막은 시작 지점의 마을 바로 위여서 시작하고 곧 닿는다.
@@ -67,19 +72,22 @@ impl Game for Visualizer {
         }
     }
 
-    /// 공격 메시지를 받으면 tick부터 ATTACK_TICKS 동안 공격한다. 공격이 끝나기 전에 닿은 것은 버린다.
+    /// 공격 메시지를 받으면 tick부터 ATTACK_TICKS 동안 공격한다. 공격이 끝나기 전이나 죽은 동안 닿은 것은 버린다.
     /// 피해 메시지를 받으면 HP를 DAMAGE만큼 잃고, 0이 되면 죽어 RESPAWN_TICKS 뒤에 되살아난다. 죽은 동안 닿은 것은 버린다.
-    /// 풀지 못한 내용은 버린다.
+    /// 몬스터는 피해 메시지의 때린 entity를 쫓는 대상으로 적는다. 풀지 못한 내용은 버린다.
     fn message(&mut self, player: &mut Player, content: Bytes, tick: u64) {
         let Ok(MessageContent { kind: Some(kind) }) = MessageContent::decode(content) else {
             return;
         };
         match kind {
-            Kind::Attack(_) if tick >= player.attack_until => {
+            Kind::Attack(_) if player.hp > 0 && tick >= player.attack_until => {
                 player.attack_until = tick + ATTACK_TICKS
             }
-            Kind::Damage(_) if player.hp > 0 => {
+            Kind::Damage(Damage { from }) if player.hp > 0 => {
                 player.hp = player.hp.saturating_sub(DAMAGE);
+                if let Some(monster) = &mut player.monster {
+                    monster.target = Some(from);
+                }
                 if player.hp == 0 {
                     player.respawn_at = tick + RESPAWN_TICKS;
                 }
@@ -88,10 +96,13 @@ impl Game for Visualizer {
         }
     }
 
-    /// 죽은 entity는 되살아나는 tick까지 서 있고, 그 tick에 HP를 채운다. 몬스터는 자기 사냥터 안의 아무 데서나 되살아난다.
+    /// 죽은 entity는 되살아나는 tick까지 서 있고, 그 tick에 HP를 채운다. 몬스터는 자기 사냥터 안의 아무 데서나 쫓는 대상 없이,
+    /// 플레이어는 맵의 시작 지점에서 되살아난다.
     /// 공격을 시작한 tick에는 보는 쪽 앞의 REACH 안에서 살아 있는 몬스터마다 피해 메시지를 보낸다.
     /// 적힌 방향으로 걷고 월드 끝(0, WORLD_MAX)에서 멈춘다. 몬스터는 자기 사냥터의 끝에서 멈춘다.
     /// NPC와 몬스터는 걸음이나 서 있기가 끝나면 다음 것을 고른다. 걸은 뒤에는 서고, 선 뒤에는 한 방향으로 걷는다.
+    /// 쫓는 대상이 있는 몬스터는 그 플레이어가 월드 뷰의 CHASE_RANGE 안에 살아 있는 동안 돌아다니지 않고 그쪽을 보고 걸어가,
+    /// REACH 안에 들면 ATTACK_TICKS마다 공격해 피해 메시지를 보낸다. 그렇지 않으면 대상을 지우고 다시 돌아다닌다.
     fn step(
         &mut self,
         id: u32,
@@ -111,6 +122,9 @@ impl Game for Visualizer {
                     *x = x0 + (monster.seed % 1001) as f32 / 1000.0 * (x1 - x0);
                     xorshift(&mut monster.seed);
                     *y = y0 + (monster.seed % 1001) as f32 / 1000.0 * (y1 - y0);
+                    monster.target = None;
+                } else {
+                    (*x, *y) = (START.0 as f32, START.1 as f32);
                 }
             }
             return;
@@ -120,10 +134,7 @@ impl Game for Visualizer {
             for (target, tx, ty, other) in view.near(*x, *y, REACH) {
                 if other.monster.is_some() && other.hp > 0 && (tx - *x) * fx + (ty - *y) * fy > 0.0
                 {
-                    let damage = MessageContent {
-                        kind: Some(Kind::Damage(Damage { from: id })),
-                    };
-                    out.push((target, damage.encode_to_vec().into()));
+                    out.push((target, damage(id)));
                 }
             }
         }
@@ -139,16 +150,8 @@ impl Game for Visualizer {
                 } else {
                     let direction = if hx.abs().max(hy.abs()) <= NPC_ROAM {
                         1 + (npc.seed >> 8) as i32 % 4
-                    } else if hx.abs() > hy.abs() {
-                        if hx > 0.0 {
-                            Direction::Right as i32
-                        } else {
-                            Direction::Left as i32
-                        }
-                    } else if hy > 0.0 {
-                        Direction::Up as i32
                     } else {
-                        Direction::Down as i32
+                        heading(hx, hy) as i32
                     };
                     (direction, 20 + npc.seed % 41)
                 };
@@ -159,20 +162,68 @@ impl Game for Visualizer {
         if let Some(monster) = &mut player.monster {
             speed = MONSTER_SPEED;
             (x0, y0, x1, y1) = GROUNDS[monster.ground as usize];
-            if monster.ticks == 0 {
-                xorshift(&mut monster.seed);
-                (player.direction, monster.ticks) = if player.direction != Direction::None as i32 {
-                    (Direction::None as i32, 20 + monster.seed % 61)
+            let chased = monster
+                .target
+                .and_then(|target| {
+                    view.near(*x, *y, CHASE_RANGE)
+                        .find(|&(id, ..)| id == target)
+                })
+                .filter(|(.., other)| other.hp > 0);
+            if let Some((target, tx, ty, _)) = chased {
+                let (dx, dy) = (tx - *x, ty - *y);
+                let facing = heading(dx, dy);
+                player.facing = facing as i32;
+                player.direction = if dx.abs().max(dy.abs()) <= HOLD {
+                    Direction::None as i32
                 } else {
-                    (1 + (monster.seed >> 8) as i32 % 4, 20 + monster.seed % 41)
+                    facing as i32
                 };
+                if dx.hypot(dy) <= REACH && tick >= player.attack_until {
+                    player.attack_until = tick + ATTACK_TICKS;
+                    out.push((target, damage(id)));
+                }
+            } else {
+                monster.target = None;
+                if monster.ticks == 0 {
+                    xorshift(&mut monster.seed);
+                    (player.direction, monster.ticks) =
+                        if player.direction != Direction::None as i32 {
+                            (Direction::None as i32, 20 + monster.seed % 61)
+                        } else {
+                            (1 + (monster.seed >> 8) as i32 % 4, 20 + monster.seed % 41)
+                        };
+                }
+                monster.ticks -= 1;
             }
-            monster.ticks -= 1;
         }
         let (dx, dy) = toward(player.direction());
         *x = (*x + dx * speed * dt).clamp(x0, x1);
         *y = (*y + dy * speed * dt).clamp(y0, y1);
     }
+}
+
+/// (dx, dy) 쪽에 가장 가까운 방향. 가로와 세로 가운데 더 먼 쪽이다.
+fn heading(dx: f32, dy: f32) -> Direction {
+    if dx.abs() > dy.abs() {
+        if dx > 0.0 {
+            Direction::Right
+        } else {
+            Direction::Left
+        }
+    } else if dy > 0.0 {
+        Direction::Up
+    } else {
+        Direction::Down
+    }
+}
+
+/// id가 때린 피해 메시지의 내용
+fn damage(id: u32) -> Bytes {
+    MessageContent {
+        kind: Some(Kind::Damage(Damage { from: id })),
+    }
+    .encode_to_vec()
+    .into()
 }
 
 /// direction 쪽으로 한 칸 가는 (x, y)의 변화. NONE이면 가지 않는다.
@@ -197,7 +248,7 @@ fn xorshift(seed: &mut u32) {
 mod tests {
     use super::*;
     use crate::map;
-    use crate::proto::{Attack, Damage, Monster, Npc};
+    use crate::proto::{Attack, Monster, Npc};
     use std::collections::HashMap;
     use x2::world::Entity;
 
@@ -246,15 +297,6 @@ mod tests {
     fn attack() -> Bytes {
         MessageContent {
             kind: Some(Kind::Attack(Attack {})),
-        }
-        .encode_to_vec()
-        .into()
-    }
-
-    /// from이 때린 피해 메시지의 내용
-    fn damage(from: u32) -> Bytes {
-        MessageContent {
-            kind: Some(Kind::Damage(Damage { from })),
         }
         .encode_to_vec()
         .into()
@@ -342,6 +384,7 @@ mod tests {
         let (x0, y0, x1, y1) = GROUNDS[0];
         assert_eq!(monster.2.hp, MAX_HP);
         assert!((x0..=x1).contains(&monster.0) && (y0..=y1).contains(&monster.1));
+        assert_eq!(monster.2.monster.unwrap().target, None);
     }
 
     /// Space를 연달아 눌러도 공격이 끝나기 전에 닿은 공격은 무시하고, 끝난 tick부터 다시 공격한다.
@@ -442,6 +485,146 @@ mod tests {
             step(&mut old, &mut monster, tick);
             step(&mut new, &mut copy, tick);
             assert_eq!(copy, monster);
+        }
+    }
+
+    /// others가 서 있는 월드 뷰에서 id인 entity의 tick의 step. 보낸 entity 메시지를 돌려준다.
+    fn step_among(
+        game: &mut Visualizer,
+        id: u32,
+        (x, y, player): &mut (f32, f32, Player),
+        others: &[(u32, f32, f32, Player)],
+        tick: u64,
+    ) -> Vec<(u32, Bytes)> {
+        let mut world: HashMap<u32, Entity<Player>> = others
+            .iter()
+            .map(|&(id, x, y, p)| (id, Entity::new(x, y, p)))
+            .collect();
+        world.insert(id, Entity::new(*x, *y, *player));
+        let mut out = Vec::new();
+        game.step(id, x, y, player, &View::new(&world, tick), &mut out);
+        out
+    }
+
+    /// 맞은 몬스터는 때린 플레이어 쪽으로 걸어가, 닿는 범위에 들면 ATTACK_TICKS마다 그 플레이어에게 피해 메시지를 보낸다.
+    #[test]
+    fn a_hit_monster_walks_to_its_attacker_and_attacks_it() {
+        let mut game = Visualizer;
+        let player = (7, 504.0, 400.0, game.spawn(504.0, 400.0, Bytes::new()));
+        let mut monster = (500.0, 400.0, monster(&mut game));
+        game.message(&mut monster.2, damage(7), 100);
+
+        let mut hits = Vec::new();
+        for tick in 100..200 {
+            let out = step_among(&mut game, 3, &mut monster, &[player], tick);
+            if !out.is_empty() {
+                assert_eq!(out, vec![(7, damage(3))], "tick {tick}");
+                assert!(
+                    504.0 - monster.0 <= REACH,
+                    "tick {tick}: {}에서 쳤다",
+                    monster.0
+                );
+                hits.push(tick);
+            }
+        }
+        assert!(hits.len() >= 2, "{hits:?}");
+        assert!(
+            hits.windows(2).all(|w| w[1] - w[0] == ATTACK_TICKS),
+            "{hits:?}"
+        );
+        assert_eq!(monster.2.facing(), Direction::Right);
+        assert!(monster.2.attack_until > 100);
+    }
+
+    /// 쫓는 몬스터는 사냥터 끝에서 멈추고, 플레이어가 CHASE_RANGE보다 멀어지면 쫓기를 그만두고 다시 돌아다닌다.
+    #[test]
+    fn a_chasing_monster_stops_at_its_ground_edge_and_roams_again_when_left() {
+        let mut game = Visualizer;
+        let (x0, y0, x1, y1) = GROUNDS[0];
+        let mut monster = (x1 - 2.0, 400.0, monster(&mut game));
+        game.message(&mut monster.2, damage(7), 100);
+        let in_ground =
+            |(x, y, _): &(f32, f32, Player)| (x0..=x1).contains(x) && (y0..=y1).contains(y);
+
+        let outside = (7, x1 + 3.0, 400.0, game.spawn(0.0, 0.0, Bytes::new()));
+        for tick in 100..300 {
+            let out = step_among(&mut game, 3, &mut monster, &[outside], tick);
+            assert!(in_ground(&monster), "tick {tick}: {monster:?}");
+            assert_eq!(out, vec![], "tick {tick}");
+        }
+        assert_eq!(monster.0, x1);
+
+        let away = (7, x1 + CHASE_RANGE + 1.0, 400.0, outside.3);
+        let edge = (monster.0, monster.1);
+        let mut moved = false;
+        for tick in 300..600 {
+            step_among(&mut game, 3, &mut monster, &[away], tick);
+            assert!(in_ground(&monster), "tick {tick}: {monster:?}");
+            moved |= (monster.0, monster.1) != edge;
+        }
+        assert_eq!(monster.2.monster.unwrap().target, None);
+        assert!(moved, "사냥터 끝 {edge:?}에서 움직이지 않았다");
+    }
+
+    /// 맞지 않은 몬스터는 플레이어가 바로 옆에 있어도 아무도 없을 때처럼 돌아다니고 치지 않는다.
+    #[test]
+    fn a_monster_not_hit_ignores_players_next_to_it() {
+        let mut game = Visualizer;
+        let mut alone = spawned(|p| p.monster.is_some()).remove(0);
+        let mut beside = alone;
+        let player = game.spawn(0.0, 0.0, Bytes::new());
+        for tick in 0..2000 {
+            step(&mut game, &mut alone, tick);
+            let next_to = (7, beside.0 + 1.0, beside.1, player);
+            assert_eq!(
+                step_among(&mut game, 3, &mut beside, &[next_to], tick),
+                vec![]
+            );
+            assert_eq!(beside, alone, "tick {tick}");
+        }
+    }
+
+    /// 플레이어는 피해로 HP를 잃고 0이면 죽는다. 죽은 동안 입력이 있어도 움직이지 않고, Space를 눌러도 공격하지 않으며,
+    /// RESPAWN_TICKS 뒤에 맵의 시작 지점에서 HP가 찬 채로 되살아나 다시 걷는다.
+    #[test]
+    fn a_dead_player_stays_still_then_respawns_full_at_the_start() {
+        let mut game = Visualizer;
+        let mut player = (520.0, 400.0, game.spawn(520.0, 400.0, Bytes::new()));
+        game.message(&mut player.2, damage(3), 100);
+        assert_eq!(player.2.hp, MAX_HP - DAMAGE);
+        while player.2.hp > 0 {
+            game.message(&mut player.2, damage(3), 100);
+        }
+        let right = PlayerInput {
+            direction: Direction::Right as i32,
+        };
+        game.input(&mut player.2, right.encode_to_vec().into());
+        game.message(&mut player.2, attack(), 101);
+        let monster = (3, 521.0, 400.0, monster(&mut game));
+        for tick in 101..100 + RESPAWN_TICKS {
+            let out = step_among(&mut game, 7, &mut player, &[monster], tick);
+            assert_eq!(out, vec![], "tick {tick}");
+            assert_eq!((player.0, player.1), (520.0, 400.0), "tick {tick}");
+        }
+
+        step_among(&mut game, 7, &mut player, &[monster], 100 + RESPAWN_TICKS);
+        assert_eq!((player.0, player.1), (START.0 as f32, START.1 as f32));
+        assert_eq!(player.2.hp, MAX_HP);
+        step_among(&mut game, 7, &mut player, &[], 101 + RESPAWN_TICKS);
+        assert!(player.0 > START.0 as f32);
+    }
+
+    /// 쫓던 플레이어가 죽거나 월드 뷰에서 보이지 않으면 치지 않고 쫓기를 그만둔다.
+    #[test]
+    fn a_monster_gives_up_on_a_dead_or_unseen_target() {
+        let mut game = Visualizer;
+        let mut dead = game.spawn(0.0, 0.0, Bytes::new());
+        dead.hp = 0;
+        for others in [vec![(7, 501.0, 400.0, dead)], vec![]] {
+            let mut monster = (500.0, 400.0, monster(&mut game));
+            game.message(&mut monster.2, damage(7), 100);
+            assert_eq!(step_among(&mut game, 3, &mut monster, &others, 100), vec![]);
+            assert_eq!(monster.2.monster.unwrap().target, None, "{others:?}");
         }
     }
 }
