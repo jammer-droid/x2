@@ -8,32 +8,24 @@
   "panels": [
     {
       "id": 1,
+      "type": "row",
+      "title": "node",
+      "collapsed": false,
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 1 },
+      "panels": []
+    },
+    {
+      "id": 2,
       "type": "timeseries",
       "title": "CPU",
-      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 10 },
+      "gridPos": { "x": 0, "y": 1, "w": 6, "h": 6 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "percentunit" }, "overrides": [] },
       "targets": [
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "rate(process_cpu_seconds_total{job=\"x2\"}[$__rate_interval])",
-          "legendFormat": "{{process}}"
-        }
-      ]
-    },
-    {
-      "id": 2,
-      "type": "timeseries",
-      "title": "RSS",
-      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 10 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "process_resident_memory_bytes{job=\"x2\"}",
+          "expr": "rate(process_cpu_seconds_total{job=\"x2\", process=~\"node-.*\"}[$__rate_interval])",
           "legendFormat": "{{process}}"
         }
       ]
@@ -41,97 +33,84 @@
     {
       "id": 3,
       "type": "timeseries",
-      "title": "sim tick 처리 시간",
-      "gridPos": { "x": 0, "y": 10, "w": 12, "h": 10 },
+      "title": "RSS",
+      "gridPos": { "x": 6, "y": 1, "w": 6, "h": 6 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
       "targets": [
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "histogram_quantile(0.5, rate(sim_tick_duration_seconds_bucket{job=\"x2\"}[$__rate_interval]))",
-          "legendFormat": "{{process}} p50"
-        },
-        {
-          "refId": "B",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "histogram_quantile(0.99, rate(sim_tick_duration_seconds_bucket{job=\"x2\"}[$__rate_interval]))",
-          "legendFormat": "{{process}} p99"
+          "expr": "process_resident_memory_bytes{job=\"x2\", process=~\"node-.*\"}",
+          "legendFormat": "{{process}}"
         }
       ]
     },
     {
       "id": 4,
       "type": "timeseries",
-      "title": "sim tick 시작 지연",
-      "gridPos": { "x": 12, "y": 10, "w": 12, "h": 10 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "histogram_quantile(0.5, rate(sim_tick_start_delay_seconds_bucket{job=\"x2\"}[$__rate_interval]))",
-          "legendFormat": "{{process}} p50"
-        },
-        {
-          "refId": "B",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "histogram_quantile(0.99, rate(sim_tick_start_delay_seconds_bucket{job=\"x2\"}[$__rate_interval]))",
-          "legendFormat": "{{process}} p99"
-        }
-      ]
-    },
-    {
-      "id": 5,
-      "type": "timeseries",
-      "title": "hub가 받은 Update",
-      "gridPos": { "x": 0, "y": 20, "w": 12, "h": 10 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "rate(updates_received_total{job=\"x2\"}[$__rate_interval])",
-          "legendFormat": "받은 수"
-        },
-        {
-          "refId": "B",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "entities{job=\"x2\"} * 20",
-          "legendFormat": "entity 수 × 20"
-        }
-      ]
-    },
-    {
-      "id": 6,
-      "type": "timeseries",
-      "title": "hub가 버린 Update",
-      "gridPos": { "x": 12, "y": 20, "w": 12, "h": 10 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "rate(updates_dropped_total{job=\"x2\"}[$__rate_interval])",
-          "legendFormat": "{{reason}}"
-        }
-      ]
-    },
-    {
-      "id": 7,
-      "type": "timeseries",
-      "title": "entity 수",
-      "gridPos": { "x": 0, "y": 30, "w": 12, "h": 10 },
+      "title": "든 entity 수",
+      "gridPos": { "x": 12, "y": 1, "w": 6, "h": 6 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
       "targets": [
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "entities{job=\"x2\"}",
+          "expr": "entities_held{job=\"x2\", process=~\"node-.*\"}",
+          "legendFormat": "{{process}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "sim tick 처리 시간 p99",
+      "gridPos": { "x": 18, "y": 1, "w": 6, "h": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": { "axisSoftMax": 0.05, "thresholdsStyle": { "mode": "line" } },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 0.05 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "histogram_quantile(0.99, rate(sim_tick_duration_seconds_bucket{job=\"x2\", process=~\"node-.*\"}[$__rate_interval]))",
+          "legendFormat": "{{process}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "row",
+      "title": "hub",
+      "collapsed": false,
+      "gridPos": { "x": 0, "y": 7, "w": 24, "h": 1 },
+      "panels": []
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "CPU",
+      "gridPos": { "x": 0, "y": 8, "w": 6, "h": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "rate(process_cpu_seconds_total{job=\"x2\", process=\"hub\"}[$__rate_interval])",
           "legendFormat": "{{process}}"
         }
       ]
@@ -139,15 +118,15 @@
     {
       "id": 8,
       "type": "timeseries",
-      "title": "클라이언트 수",
-      "gridPos": { "x": 12, "y": 30, "w": 12, "h": 10 },
+      "title": "RSS",
+      "gridPos": { "x": 6, "y": 8, "w": 6, "h": 6 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
       "targets": [
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "clients{job=\"x2\"}",
+          "expr": "process_resident_memory_bytes{job=\"x2\", process=\"hub\"}",
           "legendFormat": "{{process}}"
         }
       ]
@@ -155,54 +134,116 @@
     {
       "id": 9,
       "type": "timeseries",
-      "title": "datagram 송수신",
-      "gridPos": { "x": 0, "y": 40, "w": 12, "h": 10 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "fieldConfig": { "defaults": { "unit": "pps" }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "rate(datagrams_sent_total{job=\"x2\"}[$__rate_interval])",
-          "legendFormat": "{{process}} → {{link}}"
-        },
-        {
-          "refId": "B",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "rate(datagrams_received_total{job=\"x2\"}[$__rate_interval])",
-          "legendFormat": "{{process}} ← {{link}}"
-        }
-      ]
-    },
-    {
-      "id": 10,
-      "type": "timeseries",
-      "title": "재전송",
-      "gridPos": { "x": 12, "y": 40, "w": 12, "h": 10 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "fieldConfig": { "defaults": { "unit": "pps" }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "rate(retransmits_total{job=\"x2\"}[$__rate_interval])",
-          "legendFormat": "{{process}} → {{link}} {{channel}}"
-        }
-      ]
-    },
-    {
-      "id": 11,
-      "type": "timeseries",
-      "title": "끊김 (최근 1분)",
-      "gridPos": { "x": 0, "y": 50, "w": 12, "h": 10 },
+      "title": "entity 수",
+      "gridPos": { "x": 12, "y": 8, "w": 6, "h": 6 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
       "targets": [
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "increase(disconnects_total{job=\"x2\"}[1m])",
-          "legendFormat": "{{process}} – {{link}} {{reason}}"
+          "expr": "entities{job=\"x2\", process=\"hub\"}",
+          "legendFormat": "{{process}}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "받아들인 Update",
+      "gridPos": { "x": 18, "y": 8, "w": 6, "h": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "rate(updates_received_total{job=\"x2\", process=\"hub\"}[$__rate_interval]) - sum without (reason) (rate(updates_dropped_total{job=\"x2\", process=\"hub\"}[$__rate_interval]))",
+          "legendFormat": "받아들인 수"
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "entities{job=\"x2\", process=\"hub\"} * 20",
+          "legendFormat": "entity 수 × 20"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "row",
+      "title": "gw",
+      "collapsed": false,
+      "gridPos": { "x": 0, "y": 14, "w": 24, "h": 1 },
+      "panels": []
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "CPU",
+      "gridPos": { "x": 0, "y": 15, "w": 6, "h": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "rate(process_cpu_seconds_total{job=\"x2\", process=\"gw\"}[$__rate_interval])",
+          "legendFormat": "{{process}}"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "RSS",
+      "gridPos": { "x": 6, "y": 15, "w": 6, "h": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "process_resident_memory_bytes{job=\"x2\", process=\"gw\"}",
+          "legendFormat": "{{process}}"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "클라이언트 수",
+      "gridPos": { "x": 12, "y": 15, "w": 6, "h": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "clients{job=\"x2\", process=\"gw\"}",
+          "legendFormat": "{{process}}"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "datagram 송수신",
+      "gridPos": { "x": 18, "y": 15, "w": 6, "h": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "pps" }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum without (link) (rate(datagrams_sent_total{job=\"x2\", process=\"gw\"}[$__rate_interval]))",
+          "legendFormat": "송신"
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum without (link) (rate(datagrams_received_total{job=\"x2\", process=\"gw\"}[$__rate_interval]))",
+          "legendFormat": "수신"
         }
       ]
     }
