@@ -2,3 +2,4 @@
 hubs = ["hub:9002"]           # 붙을 hub 주소들
 client_addr = "0.0.0.0:9003"  # 클라이언트가 붙는 bind 주소
 metrics_addr = "0.0.0.0:9101" # /metrics를 여는 주소
+map = "/map.bin"              # 클라이언트가 붙으면 보낼 맵 파일. compose가 config/map.bin을 마운트한다
