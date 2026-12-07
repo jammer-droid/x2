@@ -55,28 +55,30 @@ public class EntityView
     float Since(float now) => (now - at) / view.SimTick;
 }
 
-/// 걷는지와 보는 쪽. 걷는 그림은 보는 쪽 열이고, 공격하는 그림을 보는 쪽 앞에 그린다. 몬스터 그림은 Left대로 좌우로 뒤집는다.
+/// 걷는지와 보는 쪽. 걷는 그림은 보는 쪽 열이고, 공격하는 그림을 보는 쪽 앞에 그린다.
 public readonly struct Facing
 {
-    public static readonly Facing Down = new(Direction.Down, false, false);
+    public static readonly Facing Down = new(Direction.Down, false);
+    // 방향마다 걷는 그림에서 그쪽을 보는 열. Direction 순서다.
+    static readonly int[] columns = { 0, 1, 0, 2, 3 };
+    const float WalkRate = 8; // 초당 걸음 프레임 수
 
     public readonly Direction Look;
     public readonly bool Walking;
-    /// 마지막으로 왼쪽이나 오른쪽을 본 쪽이 왼쪽이다.
-    public readonly bool Left;
 
-    Facing(Direction look, bool walking, bool left)
+    Facing(Direction look, bool walking)
     {
         Look = look;
         Walking = walking;
-        Left = left;
     }
 
     /// direction으로 걷는지와 보는 쪽을 정한다. 서 있으면 보던 쪽을 그대로 본다.
     public Facing Face(Direction direction) =>
-        direction == Direction.None ? new(Look, false, Left) : new Facing(Look, true, Left).Toward(direction);
+        new(direction == Direction.None ? Look : direction, direction != Direction.None);
 
-    /// direction 쪽을 본다. 좌우를 보는 쪽은 왼쪽이나 오른쪽을 볼 때만 바뀌어, 위아래를 봐도 그대로다.
-    public Facing Toward(Direction direction) =>
-        new(direction, Walking, direction is Direction.Left or Direction.Right ? direction == Direction.Left : Left);
+    /// 걸음과 상관없이 direction 쪽을 본다.
+    public Facing Toward(Direction direction) => new(direction, Walking);
+
+    /// now(초)에 그릴 걷는 그림. 보는 쪽의 네 프레임을 돌고, 서면 그 열의 첫 그림을 그린다.
+    public int WalkFrame(float now) => columns[(int)Look] * 4 + (Walking ? (int)(now * WalkRate) % 4 : 0);
 }

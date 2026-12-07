@@ -6,6 +6,24 @@ public class EntityViewTests
     /// tick에 (x, y)에 있다는 구역 0의 EntityState
     static X2.EntityState State(ulong tick, float x, float y) => new() { Update = new X2.Update { Tick = tick, X = x, Y = y } };
 
+    [TestCase(Direction.Down, 0, 1, 2, 3)]
+    [TestCase(Direction.Up, 4, 5, 6, 7)]
+    [TestCase(Direction.Left, 8, 9, 10, 11)]
+    [TestCase(Direction.Right, 12, 13, 14, 15)]
+    public void MonsterWalkCyclesInItsFacingColumnAndStopsOnItsFirstFrame(Direction direction, int first, int second, int third, int fourth)
+    {
+        var entity = new EntityView(TestMap.Create());
+        var monster = new Player { Monster = new Monster(), Direction = direction, Facing = direction, Hp = 30 };
+        entity.Receive(State(11, 5, 5), monster, 0);
+        var walk = entity.Facing;
+        CollectionAssert.AreEqual(new[] { first, second, third, fourth, first },
+            new[] { walk.WalkFrame(0), walk.WalkFrame(0.125f), walk.WalkFrame(0.25f), walk.WalkFrame(0.375f), walk.WalkFrame(0.5f) });
+
+        monster.Direction = Direction.None;
+        entity.Receive(State(12, 5, 5), monster, 0.625f);
+        Assert.AreEqual(first, entity.Facing.WalkFrame(0.625f));
+    }
+
     [Test]
     public void AnOlderWalkArrivingAfterAnAttackKeepsThePositionAndFacing()
     {
@@ -19,7 +37,6 @@ public class EntityViewTests
         Assert.AreEqual((5f, 5f), entity.At(0.2f));
         Assert.AreEqual(Direction.Right, entity.Facing.Look);
         Assert.IsFalse(entity.Facing.Walking);
-        Assert.IsFalse(entity.Facing.Left);
         // tick 11에서 반 tick 지나, 공격이 시작된 tick 10에서 1.5 tick 지났다.
         Assert.AreEqual(1.5f, entity.Attacked(0.05f));
     }
