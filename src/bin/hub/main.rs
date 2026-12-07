@@ -16,9 +16,9 @@ use x2::error::{Error, Result};
 use x2::net::{Channel, Event, PeerId, PeerSender, batch, udp};
 use x2::proto::packet::Body;
 use x2::proto::{
-    ClientLeft, Despawn, EntityState, FromClient, Input, Join, JoinRejected, Merge, Packet, Probe,
-    Spawn, Spawned, Spawns, Split, TimeSyncReply, ToClient, Update, Welcome, ZoneInfo, ZoneLayout,
-    ZoneOwner,
+    ClientLeft, Despawn, EntityMessage, EntityState, FromClient, Input, Join, JoinRejected, Merge,
+    Packet, Probe, Spawn, Spawned, Spawns, Split, TimeSyncReply, ToClient, Update, Welcome,
+    ZoneInfo, ZoneLayout, ZoneOwner,
 };
 use x2::world::WORLD_MAX;
 use zones::{Handoff, Left, Zone, Zones};
@@ -97,6 +97,26 @@ fn body_of(mut packet: Bytes) -> Option<Bytes> {
     prost::encoding::decode_key(&mut packet).ok()?;
     let len = prost::encoding::decode_varint(&mut packet).ok()?;
     (len == packet.len() as u64).then_some(packet)
+}
+
+/// entity e를 tick에 움직이는 node. hub가 아는 최신 위치를 담은 구역을 그 tick에 맡은 node다.
+fn authority_of(zones: &Zones, e: &Entity, tick: u64) -> Option<PeerId> {
+    zones.authority(zones.zone_at(e.update.x, e.update.y, tick), tick)
+}
+
+/// 클라이언트 client(gw, gw가 매긴 클라이언트 번호)가 entity id에게 보낸 것(입력, entity 메시지)을 tick에 넘길 node.
+/// 그 클라이언트가 spawn한 entity가 아니거나(없는 entity, 남의 entity) 권한 node가 없는 구역이면 None이다.
+fn client_route(
+    entities: &HashMap<u32, Entity>,
+    zones: &Zones,
+    client: (PeerId, u32),
+    id: u32,
+    tick: u64,
+) -> Option<PeerId> {
+    entities
+        .get(&id)
+        .filter(|e| e.client == Some(client))
+        .and_then(|e| authority_of(zones, e, tick))
 }
 
 /// gone이 고른 entity를 table에서 지우고 Despawn을 모든 node와 gw에 보낸다.
@@ -441,6 +461,17 @@ async fn run(
                             }
                             e.update = u;
                         }
+                        // 권한 node가 아니라서 node가 되돌린 entity 메시지. hub가 아는 최신 위치의 권한 node에 받은 바이트 그대로 다시 넘긴다.
+                        // despawn된 entity에게 가는 것은 버린다(docs/adr/0023).
+                        Ok(Packet {
+                            body: Some(Body::EntityMessage(EntityMessage { id, .. })),
+                        }) => {
+                            if let Some(node) = entities.get(&id).and_then(|e| authority_of(&zones, e, now_tick()))
+                                && let Err(e) = nodes[&node].1.send(Channel::Unordered, payload)
+                            {
+                                warn!(peer = ?node, error = %e, "send to node failed");
+                            }
+                        }
                         Ok(packet) => warn!(?peer, ?packet, "unexpected packet"),
                         Err(e) => warn!(?peer, error = %e, "bad packet"),
                     },
@@ -509,10 +540,18 @@ async fn run(
                             Ok(Packet {
                                 body: Some(Body::Input(Input { id, tick, .. })),
                             }) => {
-                                if let Some(e) = entities.get(&id)
-                                    && e.client == Some((peer, client))
-                                    && let Some(node) = zones.authority(zones.zone_at(e.update.x, e.update.y, tick), tick)
+                                if let Some(node) = client_route(&entities, &zones, (peer, client), id, tick)
                                     && let Err(e) = nodes[&node].1.send(Channel::Unreliable, payload)
+                                {
+                                    warn!(peer = ?node, error = %e, "send to node failed");
+                                }
+                            }
+                            // entity 메시지도 입력처럼 그 entity를 spawn한 클라이언트의 것만, 지금 tick의 권한 node에 받은 바이트 그대로 넘긴다(docs/adr/0023).
+                            Ok(Packet {
+                                body: Some(Body::EntityMessage(EntityMessage { id, .. })),
+                            }) => {
+                                if let Some(node) = client_route(&entities, &zones, (peer, client), id, now_tick())
+                                    && let Err(e) = nodes[&node].1.send(Channel::Unordered, payload)
                                 {
                                     warn!(peer = ?node, error = %e, "send to node failed");
                                 }
@@ -611,4 +650,45 @@ async fn main() -> Result<()> {
     run(zones, node_rx, gw_rx, held).await;
     node_serve.await.expect("node udp::serve panicked")?;
     gw_serve.await.expect("gw udp::serve panicked")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zones::tests::{owned_grid, peer};
+
+    fn entity(x: f32, y: f32, client: (PeerId, u32)) -> Entity {
+        Entity {
+            update: Update {
+                x,
+                y,
+                ..Default::default()
+            },
+            client: Some(client),
+        }
+    }
+
+    /// 클라이언트가 보낸 것은 그 클라이언트가 spawn한 entity의 권한 node로만 간다. 남의 entity나 없는(despawn된) entity에게 가는 것은 버린다.
+    #[test]
+    fn a_client_reaches_only_the_entity_it_spawned() {
+        let (zones, now) = owned_grid();
+        let tick = now / SIM_TICK.as_micros() as u64;
+        let (mine, other) = ((peer(100), 1), (peer(100), 2));
+        let entities = HashMap::from([
+            (7, entity(100.0, 100.0, mine)),
+            (8, entity(600.0, 100.0, mine)),
+            (9, entity(100.0, 100.0, other)),
+        ]);
+
+        assert_eq!(
+            client_route(&entities, &zones, mine, 7, tick),
+            Some(peer(1))
+        );
+        assert_eq!(
+            client_route(&entities, &zones, mine, 8, tick),
+            Some(peer(2))
+        );
+        assert_eq!(client_route(&entities, &zones, mine, 9, tick), None);
+        assert_eq!(client_route(&entities, &zones, mine, 10, tick), None);
+    }
 }

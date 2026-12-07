@@ -50,6 +50,7 @@ public class MapView
         Start = ((int)content.StartX, (int)content.StartY);
         speed = content.Speed;
         SimTick = content.SimTick;
+        AttackTicks = content.AttackTicks;
     }
 
     /// 맵에 적힌 가로세로 칸 수. 월드 끝이기도 하다.
@@ -59,6 +60,8 @@ public class MapView
     public (int x, int y) Start { get; }
     /// 맵에 실려 온 서버의 sim tick 길이(초)
     public float SimTick { get; }
+    /// 맵에 실려 온 서버의 공격이 이어지는 tick 수. 공격 사이의 시간이기도 하다.
+    public uint AttackTicks { get; }
 
     /// 서버의 걸음(game/src/visualizer.rs의 step)을 옮긴 것: 한 sim tick에 네 방향 가운데 하나로 맵에 실려 온 속도 × sim tick칸 가고,
     /// 월드 끝(맵 크기)에서 멈춘다. 장애물이 생기면 서버와 같은 맵으로 같은 검사를 여기서 한다.

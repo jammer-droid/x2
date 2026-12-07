@@ -573,14 +573,14 @@ impl Zones {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::collections::HashSet;
     use std::net::SocketAddr;
 
     const HALO: f32 = 16.0;
 
-    fn peer(port: u16) -> PeerId {
+    pub(crate) fn peer(port: u16) -> PeerId {
         PeerId::Udp(SocketAddr::from(([127, 0, 0, 1], port)))
     }
 
@@ -744,7 +744,7 @@ mod tests {
     }
 
     /// 2×2의 구역마다 node 하나(포트 1부터 4)가 맡은 뒤의 상태와, 모두 맡은 tick의 시각(µs)
-    fn owned_grid() -> (Zones, u64) {
+    pub(crate) fn owned_grid() -> (Zones, u64) {
         let mut zones = Zones::new(grid(), HALO).unwrap();
         let mut from_tick = 0;
         for zone in 0..4 {

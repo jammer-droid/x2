@@ -4,10 +4,13 @@ use prost::Message;
 use prost::bytes::Bytes;
 use x2::world::{Game, WORLD_MAX};
 
-use crate::proto::{Direction, Player, PlayerInput};
+use crate::proto::message_content::Kind;
+use crate::proto::{Direction, MessageContent, Player, PlayerInput};
 
 /// 걷는 속도. 1초에 가는 타일 수다. 맵 파일에 실어 클라이언트도 이 값으로 예측한다.
 pub(crate) const SPEED: f32 = 5.0;
+/// 공격이 이어지는 tick 수. 공격 사이의 시간이기도 하다. 맵 파일에 실어 클라이언트도 이 동안 그린다.
+pub(crate) const ATTACK_TICKS: u64 = 8;
 /// NPC가 걷는 속도
 const NPC_SPEED: f32 = 2.0;
 /// NPC는 집에서 가로나 세로로 이 칸 수를 넘게 벗어나면 집 쪽으로 돌아선다.
@@ -30,15 +33,35 @@ pub struct Visualizer;
 impl Game for Visualizer {
     type State = Player;
 
-    /// 내용에 적힌 entity를 만든다. 내용이 비면 서 있는 플레이어다.
+    /// 내용에 적힌 entity를 만든다. 내용이 비면 아래를 보고 서 있는 플레이어다.
     fn spawn(&mut self, _x: f32, _y: f32, content: Bytes) -> Player {
+        if content.is_empty() {
+            return Player {
+                facing: Direction::Down as i32,
+                ..Default::default()
+            };
+        }
         Player::decode(content).unwrap_or_default()
     }
 
-    /// 입력의 방향을 플레이어에 적는다. 풀지 못한 입력은 버린다.
+    /// 입력의 방향을 플레이어에 적고, 걸으면 그쪽을 본다. 풀지 못한 입력은 버린다.
     fn input(&mut self, player: &mut Player, content: Bytes) {
         if let Ok(input) = PlayerInput::decode(content) {
             player.direction = input.direction;
+            if input.direction != Direction::None as i32 {
+                player.facing = input.direction;
+            }
+        }
+    }
+
+    /// 공격 메시지를 받으면 tick부터 ATTACK_TICKS 동안 공격한다. 공격이 끝나기 전에 닿은 것과 풀지 못한 내용은 버린다.
+    fn message(&mut self, player: &mut Player, content: Bytes, tick: u64) {
+        if let Ok(MessageContent {
+            kind: Some(Kind::Attack(_)),
+        }) = MessageContent::decode(content)
+            && tick >= player.attack_until
+        {
+            player.attack_until = tick + ATTACK_TICKS;
         }
     }
 
@@ -109,8 +132,29 @@ fn xorshift(seed: &mut u32) {
 mod tests {
     use super::*;
     use crate::map;
-    use crate::proto::Npc;
+    use crate::proto::{Attack, Npc};
     use x2::SIM_TICK;
+
+    fn walk(game: &mut Visualizer, player: &mut Player, direction: Direction) {
+        let input = PlayerInput {
+            direction: direction as i32,
+        };
+        game.input(player, input.encode_to_vec().into());
+        game.step(&mut 0.0, &mut 0.0, player, SIM_TICK.as_secs_f32());
+    }
+
+    /// 플레이어는 걷기 전에는 아래를 보고, 서면 마지막으로 걸은 쪽을 그대로 본다.
+    #[test]
+    fn a_standing_player_faces_where_it_last_walked() {
+        let mut game = Visualizer;
+        let mut player = game.spawn(0.0, 0.0, Bytes::new());
+        assert_eq!(player.facing(), Direction::Down);
+
+        walk(&mut game, &mut player, Direction::Left);
+        walk(&mut game, &mut player, Direction::None);
+        assert_eq!(player.direction(), Direction::None);
+        assert_eq!(player.facing(), Direction::Left);
+    }
 
     /// spawn 목록에서 content가 고른 entity들의 위치와 게임 상태
     fn spawned(pick: impl Fn(&Player) -> bool) -> Vec<(f32, f32, Player)> {
@@ -124,6 +168,31 @@ mod tests {
 
     fn step(game: &mut Visualizer, (x, y, player): &mut (f32, f32, Player)) {
         game.step(x, y, player, SIM_TICK.as_secs_f32());
+    }
+
+    /// 클라이언트가 보내는 공격 메시지의 내용
+    fn attack() -> Bytes {
+        MessageContent {
+            kind: Some(Kind::Attack(Attack {})),
+        }
+        .encode_to_vec()
+        .into()
+    }
+
+    /// Space를 연달아 눌러도 공격이 끝나기 전에 닿은 공격은 무시하고, 끝난 tick부터 다시 공격한다.
+    #[test]
+    fn attack_messages_before_the_attack_ends_are_ignored() {
+        let mut game = Visualizer;
+        let mut player = game.spawn(0.0, 0.0, Bytes::new());
+
+        game.message(&mut player, attack(), 100);
+        assert_eq!(player.attack_until, 100 + ATTACK_TICKS);
+
+        game.message(&mut player, attack(), 100 + ATTACK_TICKS - 1);
+        assert_eq!(player.attack_until, 100 + ATTACK_TICKS);
+
+        game.message(&mut player, attack(), 100 + ATTACK_TICKS);
+        assert_eq!(player.attack_until, 100 + 2 * ATTACK_TICKS);
     }
 
     /// NPC의 걷는 규칙을 고정한다: 첫 마을의 NPC 셋이 5000 tick 걸은 뒤의 위치와 게임 상태.

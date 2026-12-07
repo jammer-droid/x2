@@ -16,7 +16,7 @@ use crate::clock::{Clock, micros};
 use crate::metrics::{SIM_TICK_DURATION, SIM_TICK_START_DELAY};
 use crate::net::{Channel, DisconnectReason, Event, PeerSender};
 use crate::proto::packet::Body;
-use crate::proto::{Join, Packet, Update};
+use crate::proto::{EntityMessage, Join, Packet, Update};
 
 /// 월드의 한 변. 좌표는 x, y 모두 0 이상 WORLD_MAX 이하다.
 pub const WORLD_MAX: f32 = 1000.0;
@@ -45,6 +45,8 @@ pub trait Game {
     fn spawn(&mut self, x: f32, y: f32, content: Bytes) -> Self::State;
     /// 클라이언트가 보낸 그 tick의 입력 내용을 entity의 게임 상태에 적는다. 권한 node가 step 앞에 부른다(docs/adr/0018).
     fn input(&mut self, state: &mut Self::State, content: Bytes);
+    /// entity 메시지의 내용을 entity의 게임 상태에 적용한다. 권한 node가 tick 번호 tick의 시작에 step 앞에서 부른다(docs/adr/0023).
+    fn message(&mut self, state: &mut Self::State, content: Bytes, tick: u64);
     /// entity 하나를 dt초만큼 움직인다.
     fn step(&mut self, x: &mut f32, y: &mut f32, state: &mut Self::State, dt: f32);
 }
@@ -85,12 +87,14 @@ fn tick_start(start: Instant, n: u64, offset: i64) -> Instant {
 }
 
 /// TimeSyncReply는 받는 즉시 clock에 넘긴다. Probe는 받는 즉시 그대로 돌려보낸다. tick 시작까지 미루면 그 대기가 hub가 재는 RTT에 섞인다.
-/// 다른 메시지는 pending에 추가한다. hub 연결이 끝났으면 그 이유를 돌려준다. event가 None이면 connect가 끝나 events가 닫힌 것이다.
+/// entity 메시지는 되돌릴 때 다시 인코딩하지 않도록 받은 바이트와 함께 messages에, 다른 메시지는 pending에 추가한다.
+/// hub 연결이 끝났으면 그 이유를 돌려준다. event가 None이면 connect가 끝나 events가 닫힌 것이다.
 fn on_event(
     event: Option<Event>,
     hub: &PeerSender,
     clock: &mut Clock,
     pending: &mut Vec<Body>,
+    messages: &mut Vec<(EntityMessage, Bytes)>,
 ) -> Option<DisconnectReason> {
     let payload = match event {
         Some(Event::Message { payload, .. }) => payload,
@@ -109,6 +113,7 @@ fn on_event(
                 warn!(error = %e, "send probe failed");
             }
         }
+        Body::EntityMessage(m) => messages.push((m, payload)),
         body => pending.push(body),
     }
     None
@@ -154,9 +159,10 @@ pub async fn run<G: Game>(
     // 첫 동기화: 답이 하나라도 올 때까지 묶음을 보낸다. 그 전에는 시뮬레이션을 시작하지 않는다.
     let mut clock = Clock::new(&hub, start);
     let mut pending = Vec::new(); // tick 시작에 반영할 hub 메시지
+    let mut messages = Vec::new(); // tick 시작에 적용하거나 되돌릴 entity 메시지와 받은 바이트
     let mut offset = loop {
         tokio::select! {
-            event = events.recv() => if let Some(reason) = on_event(event, &hub, &mut clock, &mut pending) {
+            event = events.recv() => if let Some(reason) = on_event(event, &hub, &mut clock, &mut pending, &mut messages) {
                 return End::Disconnected(reason);
             },
             _ = sleep_until(clock.due()) => if let Some(sample) = clock.close(&hub) {
@@ -262,6 +268,17 @@ pub async fn run<G: Game>(
                     info!(zone, tick = n, "zone handed off");
                     return End::HandedOff;
                 }
+                // entity 메시지는 tick 시작에 step 앞에서 게임 상태에 적용한다. 이 tick에 그 entity를 움직이는 권한 node가 아니면
+                // 받은 그대로 hub로 되돌려, hub가 아는 최신 위치의 권한 node로 다시 넘기게 한다(docs/adr/0023).
+                for (m, payload) in messages.drain(..) {
+                    match entities.get_mut(&m.id) {
+                        Some(e) if phase.steps(n) && range.is_some_and(|(xs, ys, _)| within(xs, e.x) && within(ys, e.y)) => game.message(&mut e.state, m.content, n),
+                        _ => {
+                            debug!(id = m.id, tick = n, "entity message returned");
+                            let _ = hub.send(Channel::Unordered, payload);
+                        }
+                    }
+                }
                 // 위치가 맡은 구역 안인 entity만 움직인다. 넘겨받은 entity는 받은 게임 상태에서 이어서 움직인다.
                 if phase.steps(n)
                     && let Some((xs, ys, _)) = range
@@ -308,7 +325,7 @@ pub async fn run<G: Game>(
                 info!(from_us = offset, to_us = sample.offset, tick = n, "offset moved");
                 offset = sample.offset;
             },
-            event = events.recv() => if let Some(reason) = on_event(event, &hub, &mut clock, &mut pending) {
+            event = events.recv() => if let Some(reason) = on_event(event, &hub, &mut clock, &mut pending, &mut messages) {
                 return End::Disconnected(reason);
             },
         }

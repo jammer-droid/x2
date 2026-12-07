@@ -97,6 +97,15 @@ message Input {
   repeated bytes contents = 3;
 }
 
+// 클라이언트→hub→권한 node, node→hub→권한 node. Unordered. entity id에게 한 번 닿아야 하는 사건이다(0023).
+// 클라이언트는 Spawned로 받은 id에게만 보낸다. 받은 node가 그 entity의 권한 node가 아니면 받은 그대로 hub로 되돌리고,
+// hub는 아는 최신 위치로 다시 넘긴다. despawn된 entity에게 가는 것은 hub가 버린다.
+// content는 게임이 정하고 월드 계층은 풀지 않는다.
+message EntityMessage {
+  uint32 id = 1;
+  bytes content = 2;
+}
+
 // gw→hub. 클라이언트가 보낸 채널 그대로. client는 gw가 매긴 클라이언트 번호다.
 message FromClient {
   uint32 client = 1;
@@ -177,5 +186,6 @@ message Packet {
     Split split = 18;
     Merge merge = 19;
     ZoneLayout zone_layout = 20;
+    EntityMessage entity_message = 21;
   }
 }

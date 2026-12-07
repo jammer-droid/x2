@@ -12,7 +12,8 @@ using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.Player
 
 /// gw에 붙어 맵을 받고, 맵을 그린 뒤에 내 플레이어를 spawn한다. 맵이 올 때까지는 로딩 화면이다.
 /// hub 시계에 맞춘 로직 tick마다 WASD로 누르고 있는 방향을 입력으로 보내고, 내 플레이어는 서버 답을 기다리지 않고 예측해 그린다.
-/// 다른 entity는 받은 EntityState로 그린다.
+/// Space를 누르면 내 플레이어에게 공격 메시지를 보내고 서버 답을 기다리지 않고 공격하는 그림을 그린다.
+/// 다른 entity는 받은 EntityState로 그린다. 플레이어는 닌자 캐릭터로 그린다.
 /// 서버 좌표 (x, y)를 Unity (x, y)에 그대로 놓는다. 서버 좌표 1이 타일 한 칸이다.
 /// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다.
 public class X2Client : MonoBehaviour
@@ -22,9 +23,12 @@ public class X2Client : MonoBehaviour
     [SerializeField] Texture2D floor, water, nature, house; // 타일 시트: 풀과 길, 물, 나무와 풀꽃, 건물
     [SerializeField] Texture2D plant, ripples, flag; // 움직이는 그림: 꽃, 물결, 깃발. 프레임 4장이 옆으로 놓여 있다.
     // 캐릭터들의 걷는 그림. 칸이 4×4이고, 열은 아래·위·왼쪽·오른쪽을 보는 그림, 행은 걷는 프레임이다.
-    [SerializeField] Texture2D[] characters;
+    // 플레이어는 닌자들 가운데, NPC는 캐릭터들 가운데 id로 하나를 고른다.
+    [SerializeField] Texture2D[] characters, ninjas;
     // 몬스터 그림. Tiny Creatures(CC0)의 16×16 한 장이고 오른쪽을 본다. 걷는 프레임과 방향별 그림이 없다.
     [SerializeField] Texture2D monsterPicture;
+    // 공격하는 그림. 32×32 프레임 4장이 옆으로 놓여 있고 오른쪽을 친다.
+    [SerializeField] Texture2D slash;
 
     [DllImport("x2")] static extern IntPtr x2_connect(string addr);
     [DllImport("x2")] static extern int x2_poll(IntPtr c, byte[] buf, UIntPtr cap);
@@ -44,6 +48,7 @@ public class X2Client : MonoBehaviour
 
     // net의 Channel 선언 순서
     const uint Ordered = 0;
+    const uint Unordered = 1;
     const uint Unreliable = 2;
     // 입력에 겹쳐 싣는 최근 tick 수. 사라진 입력의 내용을 다음 입력이 메운다(docs/adr/0018).
     const int Overlap = 3;
@@ -116,9 +121,13 @@ public class X2Client : MonoBehaviour
         public uint zone; // to를 담은 구역 번호
         public Sprite[] walk; // 캐릭터의 걷는 그림. 열 × 4 + 프레임 순서다.
         public int facing; // 보는 쪽의 열
+        public Direction look = Direction.Down; // 보는 쪽. 공격하는 그림을 이쪽 앞에 그린다.
         public bool walking;
         public bool monster; // 게임 상태에 몬스터가 있다. 몬스터 그림 한 장을 left대로 좌우로 뒤집어 그린다.
         public bool left; // 마지막으로 왼쪽이나 오른쪽으로 걸은 쪽이 왼쪽이다.
+        public SpriteRenderer slash; // 공격하는 그림. 공격하는 동안만 켠다.
+        public ulong tick; // 받은 EntityState 가운데 가장 큰 tick
+        public ulong attackUntil; // 그 EntityState의 게임 상태에서 공격이 끝나는 tick
 
         /// 걷는지와 보는 쪽을 direction으로 정한다. 서 있으면 보던 쪽을 그대로 본다.
         /// 좌우를 보는 쪽은 왼쪽이나 오른쪽으로 걸을 때만 바뀌어, 위아래로 걸어도 그대로다.
@@ -126,9 +135,16 @@ public class X2Client : MonoBehaviour
         {
             walking = direction != Direction.None;
             if (walking)
-                facing = columns[(int)direction];
+                Look(direction);
             if (direction is Direction.Left or Direction.Right)
                 left = direction == Direction.Left;
+        }
+
+        /// direction 쪽을 본다.
+        public void Look(Direction direction)
+        {
+            look = direction;
+            facing = columns[(int)direction];
         }
     }
 
@@ -162,6 +178,7 @@ public class X2Client : MonoBehaviour
     MapView view; // 서버가 준 맵. 받기 전에는 null이다.
     bool spawnSent;
     uint? mine; // Spawned로 받은 내 entity id
+    ulong attackUntil; // 내 플레이어의 공격이 끝나는 로직 tick. 그 전에 누른 Space는 무시한다.
     // 내 플레이어의 EntityState 가운데 tick이 가장 큰 것의 tick, 게임 상태의 방향, 위치. Unreliable이라 순서가 바뀌어 온다.
     (ulong tick, Direction direction, Vector2 at)? received;
     ulong? logicTick; // 마지막으로 돈 로직 tick의 번호(T). 로직 tick을 시작하기 전에는 null이다.
@@ -174,8 +191,9 @@ public class X2Client : MonoBehaviour
     Image loading; // 로딩 화면. 맵을 받으면 끈다.
     Image mapScreen; // 전체 맵 화면. 화면을 어둡게 덮는 바탕이고 M으로 켜고 끈다.
     RawImage fullMap; // 전체 맵 화면 안의 맵 그림. 처음 켤 때 그린다.
-    Sprite[][] walks; // 캐릭터마다 걷는 그림 16장. 열 × 4 + 프레임 순서다.
+    Sprite[][] walks, ninjaWalks; // 캐릭터마다 걷는 그림 16장. 열 × 4 + 프레임 순서다.
     Sprite monsterSprite; // 몬스터 그림 한 장을 다 덮는 그림
+    Sprite[] slashes; // 공격하는 그림의 프레임들. 가운데에 놓는다.
     Tilemap ground, decor;
     TileBase[] grass; // 풀 바닥의 그림들. 칸마다 하나를 고른다.
     TileBase[] road, lake; // 길과 물의 그림. 이웃의 비트(Neighbors)마다 하나다.
@@ -185,14 +203,12 @@ public class X2Client : MonoBehaviour
     void Start()
     {
         cam = Camera.main;
-        walks = new Sprite[characters.Length][];
-        for (int i = 0; i < walks.Length; i++)
-        {
-            walks[i] = new Sprite[16];
-            for (int k = 0; k < 16; k++)
-                walks[i][k] = Cell(characters[i], k / 4, k % 4);
-        }
+        walks = Array.ConvertAll(characters, Walk);
+        ninjaWalks = Array.ConvertAll(ninjas, Walk);
         monsterSprite = Cell(monsterPicture, 0, 0);
+        slashes = new Sprite[slash.width / slash.height];
+        for (int k = 0; k < slashes.Length; k++)
+            slashes[k] = Sprite.Create(slash, new Rect(k * slash.height, 0, slash.height, slash.height), new Vector2(0.5f, 0.5f), 16, 0, SpriteMeshType.FullRect);
         var grid = new GameObject("Map").AddComponent<Grid>();
         ground = Layer(grid, "Ground", 0);
         decor = Layer(grid, "Decor", 1);
@@ -226,6 +242,15 @@ public class X2Client : MonoBehaviour
         client = x2_connect(gwAddress);
         if (client == IntPtr.Zero)
             Debug.LogError($"x2_connect failed: {gwAddress}");
+    }
+
+    /// 캐릭터 시트의 걷는 그림 16장. 열 × 4 + 프레임 순서다.
+    static Sprite[] Walk(Texture2D sheet)
+    {
+        var walk = new Sprite[16];
+        for (int k = 0; k < 16; k++)
+            walk[k] = Cell(sheet, k / 4, k % 4);
+        return walk;
     }
 
     static Tilemap Layer(Grid grid, string name, int order)
@@ -346,6 +371,7 @@ public class X2Client : MonoBehaviour
         }
         ReadKeys();
         RunLogicTicks();
+        AttackKey();
         if (Keyboard.current.mKey.wasPressedThisFrame)
         {
             if (fullMap.texture == null)
@@ -365,11 +391,17 @@ public class X2Client : MonoBehaviour
             var renderer = new GameObject($"entity {u.Id}").AddComponent<SpriteRenderer>();
             renderer.sortingOrder = 2;
             renderer.transform.position = to;
+            // 공격하는 그림은 entity를 따라다니고, 같은 순서에서 카메라 쪽으로 조금 앞에 놓아 entity들 위에 그린다.
+            var slash = new GameObject("slash").AddComponent<SpriteRenderer>();
+            slash.transform.SetParent(renderer.transform, false);
+            slash.sortingOrder = 2;
+            slash.enabled = false;
             var marker = new GameObject($"marker {u.Id}").AddComponent<Image>();
             marker.transform.SetParent(fullMap.transform, false);
             marker.rectTransform.sizeDelta = new Vector2(8, 8);
-            // 몬스터는 몬스터 그림이고, 다른 entity는 id로 캐릭터 하나를 고른다.
-            e = new Entity { renderer = renderer, marker = marker, walk = walks[u.Id % walks.Length], monster = player.Monster != null };
+            // 몬스터는 몬스터 그림이고, 플레이어는 닌자 가운데, NPC는 캐릭터 가운데 id로 하나를 고른다.
+            var sheets = player.Npc == null && player.Monster == null ? ninjaWalks : walks;
+            e = new Entity { renderer = renderer, slash = slash, marker = marker, walk = sheets[u.Id % sheets.Length], monster = player.Monster != null };
             if (e.monster)
                 renderer.sprite = monsterSprite;
             entities.Add(u.Id, e);
@@ -378,16 +410,38 @@ public class X2Client : MonoBehaviour
         e.to = to;
         e.at = Time.time;
         e.zone = state.Zone;
-        // 게임 상태의 방향으로 걷는지와 보는 쪽을 정한다. 예측하는 내 플레이어는 로컬 입력의 방향을 따른다(Draw).
+        // 게임 상태의 방향으로 걷는지와 보는 쪽을 정한다. 서 있으면 게임 상태의 보는 쪽을 본다. 예측하는 내 플레이어는 로컬 입력의 방향을 따른다(Draw).
         var direction = player.Direction;
         if (u.Id != mine || logicTick == null)
+        {
             e.Face(direction);
+            if (player.Facing != Direction.None)
+                e.Look(player.Facing);
+        }
+        // 공격은 tick이 가장 큰 EntityState의 것을 그린다. 내 플레이어의 공격은 누른 즉시 따로 그린다(Draw).
+        if (u.Tick >= e.tick)
+        {
+            e.tick = u.Tick;
+            e.attackUntil = player.AttackUntil;
+        }
         if (u.Id == mine)
         {
             if (received is not { } r || u.Tick > r.tick)
                 received = (u.Tick, direction, to);
             Reconcile(u.Tick, to, direction);
         }
+    }
+
+    /// Space를 누르면 내 플레이어에게 공격 메시지를 Unordered로 보내고, 그 로직 tick부터 공격하는 그림을 그린다(docs/adr/0023).
+    /// 공격이 끝나기 전에 누른 것은 서버도 무시하므로 보내지 않는다. 피해는 예측하지 않는다.
+    void AttackKey()
+    {
+        if (!Keyboard.current.spaceKey.wasPressedThisFrame || mine is not uint id || logicTick is not ulong t || t < attackUntil)
+            return;
+        attackUntil = t + view.AttackTicks;
+        var content = new MessageContent { Attack = new Attack() }.ToByteString();
+        var packet = new Packet { EntityMessage = new EntityMessage { Id = id, Content = content } }.ToByteArray();
+        x2_send(client, Unordered, packet, (UIntPtr)packet.Length);
     }
 
     /// 눌린 방향 키를 누른 순서대로 적는다. 둘 이상 누르고 있으면 마지막에 누른 키를 따르고, 그 키를 떼면 아직 눌린 키로 돌아간다.
@@ -483,25 +537,33 @@ public class X2Client : MonoBehaviour
     /// 로직 tick을 시작한 뒤의 내 플레이어는 기록[T−1]과 기록[T]의 예측 위치 사이를 지금 hub tick 안에서 지난 비율만큼 이어 그리고,
     /// 보는 쪽과 걷는 그림을 로컬 입력의 방향으로 정한다.
     /// 걷는 동안 보는 쪽의 걷는 프레임을 돌리고, 서 있으면 첫 프레임이다. 몬스터는 한 장을 보는 쪽으로 뒤집기만 한다.
+    /// 공격하는 동안 보는 쪽 앞에 공격하는 그림을 그린다. 내 플레이어는 로직 tick으로, 다른 entity는 받은 tick에서 지난 시간으로 센다.
     /// 전체 맵이 켜져 있으면 그 위의 점도 옮긴다. 내 플레이어의 점은 빨갛다.
     void Draw()
     {
         foreach (var (id, e) in entities)
         {
             Vector2 p;
+            float attacked; // 공격이 시작된 뒤 지난 tick 수
             if (id == mine && logicTick is ulong t)
             {
                 var (_, direction, at) = history[t % History];
                 p = Vector2.Lerp(history[(t - 1) % History].at, at, progress);
                 e.Face(direction);
+                attacked = (long)t - ((long)attackUntil - view.AttackTicks) + progress;
             }
             else
-                p = Vector2.Lerp(e.from, e.to, (Time.time - e.at) / view.SimTick);
+            {
+                var since = (Time.time - e.at) / view.SimTick;
+                p = Vector2.Lerp(e.from, e.to, since);
+                attacked = (long)e.tick - ((long)e.attackUntil - view.AttackTicks) + since;
+            }
             e.renderer.transform.position = p;
             if (e.monster)
                 e.renderer.flipX = e.left;
             else
                 e.renderer.sprite = e.walk[e.facing * 4 + (e.walking ? (int)(Time.time * WalkRate) % 4 : 0)];
+            DrawSlash(e, attacked);
             if (mapScreen.gameObject.activeSelf)
             {
                 // 점의 anchor를 맵 그림 안의 비율로 둔다. 화면 크기가 바뀌어도 제자리다.
@@ -514,6 +576,26 @@ public class X2Client : MonoBehaviour
                 FillAround(p);
             }
         }
+    }
+
+    /// 공격이 시작된 뒤 attacked tick이 지났으면 공격하는 그림의 프레임들을 공격하는 동안 차례로 보는 쪽 한 칸 앞에 그리고, 공격하지 않으면 끈다.
+    /// 그림은 오른쪽을 쳐서, 보는 쪽으로 돌려 놓는다.
+    void DrawSlash(Entity e, float attacked)
+    {
+        var frame = (int)(attacked / view.AttackTicks * slashes.Length);
+        e.slash.enabled = attacked >= 0 && frame < slashes.Length;
+        if (!e.slash.enabled)
+            return;
+        e.slash.sprite = slashes[frame];
+        var (dx, dy, angle) = e.look switch
+        {
+            Direction.Up => (0, 1, 90),
+            Direction.Down => (0, -1, -90),
+            Direction.Left => (-1, 0, 180),
+            _ => (1, 0, 0),
+        };
+        e.slash.transform.localPosition = new Vector3(dx, dy, -0.1f);
+        e.slash.transform.localRotation = Quaternion.Euler(0, 0, angle);
     }
 
     /// 화면에 걸친 조각 가운데 아직 채우지 않은 것을 채운다. 월드 전체는 타일 백만 칸이라 한 번에 채우지 않는다.
