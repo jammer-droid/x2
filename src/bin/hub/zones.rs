@@ -631,13 +631,13 @@ pub(crate) mod tests {
     }
 
     /// node가 구역 0으로 join하고, `all_replied`로 정해진 소유 변경을 돌려준다.
-    fn handoff(zones: &mut Zones, node: PeerId, now: u64) -> Handoff {
+    pub(crate) fn handoff(zones: &mut Zones, node: PeerId, now: u64) -> Handoff {
         zones.join(node, 0, now).unwrap();
         all_replied(zones, node, now)
     }
 
     /// join한 node가 Welcome을 모두 받고, Probe를 받은 node가 모두 now(µs)에 회신한다. 그렇게 정해진 소유 변경을 돌려준다.
-    pub(crate) fn all_replied(zones: &mut Zones, node: PeerId, now: u64) -> Handoff {
+    fn all_replied(zones: &mut Zones, node: PeerId, now: u64) -> Handoff {
         let waiting = zones.large_acked(node).to_vec();
         waiting
             .into_iter()
