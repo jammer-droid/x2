@@ -196,4 +196,33 @@ public class MapViewTests
         foreach (var kind in kinds.Except(new[] { TileKind.Grass, TileKind.Road, TileKind.Water }))
             Assert.IsNotEmpty(X2Client.pictures[(int)kind], $"{kind}");
     }
+
+    /// width×height 풀밭. 한 tick에 0.25칸 간다.
+    static MapView Field(int width, int height) => new(new MapContent
+    {
+        Tiles = ByteString.CopyFrom(new byte[width * height]), Width = (uint)width, Height = (uint)height, Speed = 4, SimTick = 0.0625f,
+    });
+
+    [Test]
+    public void WalkTakesOneStepForEachTickAfterTheReceivedTick()
+    {
+        Assert.AreEqual((5f, 6f), Field(10, 10).Walk(5, 5, Direction.Up, 10, 14));
+    }
+
+    [Test]
+    public void WalkStandsWhenTheReceivedTickIsNotBeforeTheEnd()
+    {
+        var map = Field(10, 10);
+        Assert.AreEqual((5f, 5f), map.Walk(5, 5, Direction.Up, 14, 14));
+        // 시계 오차로 받은 tick이 더 늦다. tick을 빼면 넘친다.
+        Assert.AreEqual((5f, 5f), map.Walk(5, 5, Direction.Up, 20, 14));
+    }
+
+    [Test]
+    public void WalkStopsAtTheWorldEdge()
+    {
+        var map = Field(10, 10);
+        Assert.AreEqual((10f, 5f), map.Walk(9.5f, 5, Direction.Right, 0, 10));
+        Assert.AreEqual((5f, 0f), map.Walk(5, 0.25f, Direction.Down, 0, 10));
+    }
 }
