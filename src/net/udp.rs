@@ -138,15 +138,15 @@ impl Disconnects {
     }
 }
 
-/// challenge가 유효한 구간의 길이. response는 지금 구간이나 바로 앞 구간에 만든 challenge만 받으므로 challenge는 만든 뒤 5~10초 동안 쓸 수 있다.
-const CHALLENGE_EPOCH: Duration = Duration::from_secs(5);
+/// epoch 하나의 길이. response는 지금 epoch나 바로 앞 epoch에 만든 challenge만 받으므로 challenge는 만든 뒤 5~10초 동안 쓸 수 있다.
+const EPOCH_LEN: Duration = Duration::from_secs(5);
 
-// challenge 패킷에 담을 server salt를 계산한다. epoch는 started 뒤 지난 CHALLENGE_EPOCH 수다.
+// challenge 패킷에 담을 server salt를 계산한다. epoch는 started 뒤 지난 EPOCH_LEN 수다.
 fn server_salt(secret: &RandomState, epoch: u64, addr: SocketAddr, client_salt: u64) -> u64 {
     secret.hash_one((epoch, addr, client_salt))
 }
 
-// response에 실려 온 server_salt가 지금 epoch나 바로 앞 epoch로 만든 것인지 본다.
+// response에 실려 온 server_salt가 받을 수 있는 epoch로 만든 것인지 본다.
 fn server_salt_matches(
     secret: &RandomState,
     epoch: u64,
@@ -161,7 +161,7 @@ fn server_salt_matches(
 }
 
 fn challenge_epoch(started: Instant, now: Instant) -> u64 {
-    now.duration_since(started).as_secs() / CHALLENGE_EPOCH.as_secs()
+    now.duration_since(started).as_secs() / EPOCH_LEN.as_secs()
 }
 
 /// shutdown이 끝날 때까지 연결을 받고 연결된 peer와 패킷을 주고받는다.
@@ -234,7 +234,7 @@ pub async fn serve<F: Future>(
                     }
                     // 2. Client: Response -> Server: Connected
                     Packet::Control(Control::Response { client_salt, server_salt: echoed }) => {
-                        // 이 주소로 보낸 challenge를 받은 상대만 맞는 server_salt를 싣는다. 앞 epoch보다 오래된 challenge는 버린다.
+                        // 이 주소로 보낸 challenge를 받은 상대만 맞는 server_salt를 싣는다.
                         if !server_salt_matches(&secret, challenge_epoch(started, now), addr, client_salt, echoed) {
                             continue;
                         }
@@ -1167,8 +1167,9 @@ mod tests {
             spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
         let client = client_socket(server_addr).await;
 
-        // crc32 + type + client_salt만 있는 13B request에는 그보다 큰 challenge로 답하지 않는다.
-        let mut unpadded = Control::Request { client_salt: 1 }.encode()[..13].to_vec();
+        // crc32 + type + client_salt만 있는 request에는 그보다 큰 challenge로 답하지 않는다.
+        let mut unpadded =
+            Control::Request { client_salt: 1 }.encode()[..packet::CRC_LEN + 1 + 8].to_vec();
         packet::write_crc(&mut unpadded);
         client.send(&unpadded).await.unwrap();
         let challenge = recv_packet(&client, Duration::from_millis(100), |p, _| {
