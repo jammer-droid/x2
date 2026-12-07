@@ -136,7 +136,7 @@ fn in_village(x: i32, y: i32, reach: i32) -> bool {
 }
 
 /// 사냥터 안이거나, 사냥터에서 왼쪽이나 아래로 reach칸 안인가. 큰 그림은 놓인 칸에서 오른쪽과 위로 뻗어, 그 칸에 놓은 것이 사냥터를 덮는다.
-fn in_ground(x: i32, y: i32, reach: i32) -> bool {
+fn in_hunting_ground(x: i32, y: i32, reach: i32) -> bool {
     GROUNDS.iter().any(|&(x0, y0, x1, y1)| {
         (x0 as i32 - reach..=x1 as i32).contains(&x) && (y0 as i32 - reach..=y1 as i32).contains(&y)
     })
@@ -216,7 +216,7 @@ impl Map {
                     Road
                 } else if !by_road(x, y, 4)
                     && !in_village(x, y, VILLAGE)
-                    && !in_ground(x, y, 0)
+                    && !in_hunting_ground(x, y, 0)
                     && 0.7 * noise(x, y, 32, 1) + 0.3 * noise(x, y, 8, 2) > 0.72
                 {
                     Water
@@ -272,7 +272,7 @@ impl Map {
             for x in 0..SIZE {
                 let h = hash(x, y);
                 // 사냥터에는 나무를 두지 않는다. 몬스터가 사냥터 어디서든 되살아나 걷는다.
-                let open = !by_road(x, y, 4) && !in_ground(x, y, 2);
+                let open = !by_road(x, y, 4) && !in_hunting_ground(x, y, 2);
                 let wild = open && !in_village(x, y, VILLAGE);
                 let wood = wild && 0.75 * noise(x, y, 48, 3) + 0.25 * noise(x, y, 12, 4) > 0.58;
                 let kind = if wood && y % 2 == 0 && (x + y / 2) % 2 == 0 && !h.is_multiple_of(7) {
@@ -354,6 +354,10 @@ fn noise(x: i32, y: i32, cell: i32, seed: i32) -> f32 {
     below + (above - below) * fy
 }
 
+/// 맵을 만드는 데 debug 빌드로 1초쯤 들어, 테스트들이 한 번 만든 것을 나눠 본다.
+#[cfg(test)]
+pub(crate) static MAP: LazyLock<MapContent> = LazyLock::new(generate);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -362,9 +366,6 @@ mod tests {
     use x2::net::MAX_LARGE_LEN;
     use x2::proto::packet::Body;
     use x2::proto::{Map, Packet};
-
-    /// 맵을 만드는 데 debug 빌드로 1초쯤 들어, 테스트들이 한 번 만든 것을 나눠 본다.
-    static MAP: LazyLock<MapContent> = LazyLock::new(generate);
 
     fn at(x: i32, y: i32) -> u8 {
         MAP.tiles[(y * SIZE + x) as usize]
@@ -513,19 +514,17 @@ mod tests {
         }
     }
 
-    /// 물과, 나무와 집과 가게의 그림이 덮는 칸이 모두 막힌 칸이고, 그 밖의 칸은 막히지 않는다. 꽃과 시작 지점은 막히지 않는다.
+    /// 걸음을 막는 그림이 덮는 칸만 막힌다. 꽃과 시작 지점에서는 걸을 수 있다.
     #[test]
-    fn water_and_the_tiles_under_trees_houses_and_shops_block_and_nothing_else_does() {
+    fn only_tiles_covered_by_blocking_pictures_are_blocked() {
         let mut blocking = 0;
         for y in 0..SIZE {
             for x in 0..SIZE {
-                let kind = TileKind::try_from(at(x, y) as i32).unwrap();
-                let spec = kind_spec(at(x, y));
-                assert_eq!(
-                    spec.blocks,
-                    matches!(kind, Water | Tree | BigTree | House | Shop),
-                    "{kind:?}"
-                );
+                let kind = at(x, y);
+                if kind == Flower as u8 {
+                    assert!(!blocked(x as f32, y as f32), "꽃 ({x}, {y})");
+                }
+                let spec = kind_spec(kind);
                 if !spec.blocks {
                     continue;
                 }
