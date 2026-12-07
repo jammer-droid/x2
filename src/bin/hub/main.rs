@@ -43,7 +43,7 @@ struct Config {
     zones: Vec<Zone>,                 // 처음 구역 배치. 목록 순서가 구역 번호다.
     metrics_addr: Option<SocketAddr>, // `/metrics`를 여는 주소. 없으면 열지 않는다.
     spawns: Option<String>,           // 시작할 때 읽을 spawn 목록 파일. 없으면 읽지 않는다(0021).
-    halo: f32, // halo의 폭. node는 Welcome으로 받는다(0022). 게임이 이웃을 읽는 반경은 이보다 좁게 잡는다.
+    halo: f32,                        // halo의 폭(0022)
 }
 
 impl Default for Config {
@@ -418,11 +418,11 @@ async fn run(
                             // 받은 바이트를 다시 인코딩하지 않고, 구역+halo가 새 위치를 담는 node에 넘긴다(docs/adr/0022). 권한 node는 빼고 넘긴다.
                             // 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 넘긴다.
                             // 직전 위치만 담던 node에는 벗어나는 이 Update를 Ordered로 넘긴다. 잃으면 그 node에 ghost가 마지막 위치에 남는다.
-                            let channel = if to == from { Channel::Unreliable } else { Channel::Ordered };
+                            let staying = if to == from { Channel::Unreliable } else { Channel::Ordered };
                             receivers.clear();
                             receivers.extend(zones.receivers(u.x, u.y, u.tick));
-                            let left = zones.receivers(e.update.x, e.update.y, u.tick).filter(|p| !receivers.contains(p));
-                            for (other, channel) in receivers.iter().map(|&p| (p, channel)).chain(left.map(|p| (p, Channel::Ordered))) {
+                            let exited = zones.receivers(e.update.x, e.update.y, u.tick).filter(|p| !receivers.contains(p));
+                            for (other, channel) in receivers.iter().map(|&p| (p, staying)).chain(exited.map(|p| (p, Channel::Ordered))) {
                                 if other != peer
                                     && let Err(e) = nodes[&other].1.send(channel, payload.clone())
                                 {

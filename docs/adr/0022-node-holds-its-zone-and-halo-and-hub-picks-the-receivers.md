@@ -1,6 +1,6 @@
 # node는 구역과 halo의 entity만 들고, 받을 node는 hub가 고른다
 
-hub가 받은 `Update`를 보낸 node를 뺀 모든 node에 넘기면, node마다 월드 전체를 들고 entity 수 × node 수만큼 받는다. NPC와 몬스터가 늘면 이것이 node와 hub의 일을 키운다. 그래서 node는 맡은 구역과 halo의 entity만 든다. halo는 구역의 사각형을 상하좌우로 같은 폭만큼 넓힌 사각형에서 구역을 뺀 띠이고, 월드 밖으로는 넓히지 않는다. halo에 든 다른 구역의 entity는 ghost로 든다. node는 ghost를 `step`하지 않고 받은 `Update`로 통째로 덮어쓴다.
+hub가 받은 `Update`를 보낸 node를 뺀 모든 node에 넘기면, node마다 월드 전체를 들고 entity 수 × node 수만큼 받는다. NPC와 몬스터가 늘면 이것이 node와 hub의 일을 키운다. 그래서 node는 맡은 구역의 entity와 halo의 ghost만 든다(halo와 ghost의 뜻은 `GLOSSARY.md`).
 
 권한 node는 지금처럼 `Update`를 hub에만 보낸다. hub가 직전 위치와 새 위치를 구역 배치에 대어 받을 node를 고른다. 받을 node는 구역+halo가 그 위치를 담는 구역의 소유 node와, 그 구역으로 join 중인 node다. 소유 변경이 정해진 구역은 from_tick 전까지 옛 소유 node도 받는다.
 
@@ -26,5 +26,4 @@ hub가 받은 `Update`를 보낸 node를 뺀 모든 node에 넘기면, node마�
 
 - 게임이 이웃을 읽는 반경(0013의 월드 보기)은 halo의 폭보다 좁게 잡는다.
 - `Despawn`은 지금처럼 모든 node에 보낸다. hub가 `Update`를 받아들이는 검사, gw로 가는 `EntityState`, 입력 전달은 바뀌지 않는다.
-- 0010의 "B는 T 전에도 A의 `Update`를 브로드캐스트로 받는다"는 hub가 join 중인 node에 넘기는 것으로 바뀐다.
-- hub가 받을 node를 고르는 일은 `Zones::receivers`(`src/bin/hub/zones.rs`)가, 구역+halo를 읽는 뜻은 hub와 node가 함께 쓰는 `world::near`가 맡는다. node가 든 entity 수는 지표 `entities_held`다.
+- hub가 받을 node를 고르는 일은 `Zones::receivers`(`src/bin/hub/zones.rs`)가, 구역+halo를 읽는 뜻은 hub와 node가 함께 쓰는 `world::reaches`가 맡는다. node가 든 entity 수는 지표 `entities_held`다.

@@ -30,10 +30,11 @@ pub fn within([a, b]: [f32; 2], p: f32) -> bool {
     p >= a && (p < b || b == WORLD_MAX)
 }
 
-/// p가 범위를 양쪽으로 halo만큼 넓힌 범위 안인가. hub와 node가 구역+halo를 이 뜻으로 읽는다(docs/adr/0022).
+/// (x, y)가 x 범위 xs와 y 범위 ys의 사각형을 상하좌우로 halo만큼 넓힌 사각형 안인가. hub와 node가 구역+halo를 이 뜻으로 읽는다(docs/adr/0022).
 /// 월드 밖으로 넓힌 몫은 월드 안의 위치를 더 담지 않는다.
-pub fn near([a, b]: [f32; 2], halo: f32, p: f32) -> bool {
-    within([a - halo, b + halo], p)
+pub fn reaches(xs: [f32; 2], ys: [f32; 2], halo: f32, x: f32, y: f32) -> bool {
+    let near = |[a, b]: [f32; 2], p| within([a - halo, b + halo], p);
+    near(xs, x) && near(ys, y)
 }
 
 /// 게임 계층. entity가 무엇이고 한 sim tick에 무엇을 하는지 정한다.
@@ -174,11 +175,7 @@ pub async fn run<G: Game>(
 
     let mut me = None; // Welcome이 알려 준 내 node id
     let mut phase = Phase::Joining;
-    let mut range = None; // 맡은 구역의 x 범위와 y 범위와 halo의 폭. Welcome을 반영하면 정해진다.
-    // (x, y)가 range의 구역+halo 안인가. 밖의 entity는 들지 않는다(docs/adr/0022).
-    let reaches = |(xs, ys, halo): ([f32; 2], [f32; 2], f32), x: f32, y: f32| {
-        near(xs, halo, x) && near(ys, halo, y)
-    };
+    let mut range = None; // 맡은 구역의 x 범위와 y 범위와 halo의 폭. Welcome을 반영하면 정해진다. 구역+halo 밖의 entity는 들지 않는다(docs/adr/0022).
     let mut despawned = Vec::new(); // Welcome 전에 받은 Despawn id. 스냅샷에서 되살리지 않는다.
     let mut entities: HashMap<u32, Entity<G::State>> = HashMap::new(); // 맡은 구역의 entity와 halo의 ghost의 최신 상태
     let held = gauge!("entities_held");
@@ -196,10 +193,8 @@ pub async fn run<G: Game>(
                         Body::Welcome(w) => {
                             info!(node = w.node, zone, x_min = w.x_min, x_max = w.x_max, y_min = w.y_min, y_max = w.y_max, halo = w.halo, entities = w.entities.len(), tick = n, "welcome");
                             me = Some(w.node);
-                            let r = ([w.x_min, w.x_max], [w.y_min, w.y_max], w.halo);
-                            range = Some(r);
-                            // Welcome 전에는 구역+halo를 몰라 받은 Update를 모두 들었다. 그 가운데 벗어난 것을 지운다.
-                            entities.retain(|_, e| reaches(r, e.x, e.y));
+                            let (xs, ys, halo) = ([w.x_min, w.x_max], [w.y_min, w.y_max], w.halo);
+                            range = Some((xs, ys, halo));
                             // Welcome은 Large라 뒤에 보낸 Spawn·Update·Despawn이 먼저 와 있을 수 있다. 그쪽이 더 새 상태다.
                             for u in w.entities {
                                 if !despawned.contains(&u.id)
@@ -209,6 +204,9 @@ pub async fn run<G: Game>(
                                     slot.insert(e);
                                 }
                             }
+                            // Welcome 전에는 구역+halo를 몰라 받은 Update를 모두 들었다. 그 가운데 벗어난 것을 지운다.
+                            // 스냅샷을 채운 뒤에 지워야, 벗어난 entity의 자리를 스냅샷의 옛 상태가 다시 채우지 않는다.
+                            entities.retain(|_, e| reaches(xs, ys, halo, e.x, e.y));
                         }
                         Body::Spawn(s) => {
                             info!(id = s.id, x = s.x, y = s.y, tick = n, "spawn");
@@ -222,7 +220,7 @@ pub async fn run<G: Game>(
                             }
                         }
                         // hub는 구역+halo를 벗어나는 Update를 넘겨 알린다. 그 ghost를 지운다(docs/adr/0022).
-                        Body::Update(u) if range.is_some_and(|r| !reaches(r, u.x, u.y)) => {
+                        Body::Update(u) if range.is_some_and(|(xs, ys, halo)| !reaches(xs, ys, halo, u.x, u.y)) => {
                             debug!(id = u.id, x = u.x, y = u.y, tick = n, "ghost dropped");
                             entities.remove(&u.id);
                         }

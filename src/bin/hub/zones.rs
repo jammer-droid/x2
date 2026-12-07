@@ -7,7 +7,7 @@ use serde::Deserialize;
 use x2::SIM_TICK;
 use x2::error::{Error, Result};
 use x2::net::PeerId;
-use x2::world::{WORLD_MAX, near, within};
+use x2::world::{self, WORLD_MAX, within};
 
 // sim tick 하나의 길이(µs). 시각(µs)과 tick을 오갈 때 쓴다.
 const TICK_US: u64 = SIM_TICK.as_micros() as u64;
@@ -30,9 +30,9 @@ impl Zone {
         within(self.x, x) && within(self.y, y)
     }
 
-    /// (x, y)가 이 구역+halo, 곧 구역을 상하좌우로 halo만큼 넓힌 사각형 안인가(docs/adr/0022)
+    /// (x, y)가 이 구역+halo 안인가
     pub fn reaches(&self, x: f32, y: f32, halo: f32) -> bool {
-        near(self.x, halo, x) && near(self.y, halo, y)
+        world::reaches(self.x, self.y, halo, x, y)
     }
 }
 
@@ -1192,7 +1192,7 @@ mod tests {
     }
 
     #[test]
-    fn halo_width_comes_from_the_zones() {
+    fn with_a_zero_halo_only_the_owner_of_the_zone_receives() {
         let mut zones = Zones::new(grid(), 0.0).unwrap();
         for zone in 0..4 {
             zones.join(peer(zone as u16 + 1), zone, 0).unwrap();
