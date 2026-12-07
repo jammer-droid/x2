@@ -42,7 +42,8 @@ pub trait Game {
     /// `Update.state`에 싣는 게임 상태. step은 tick 시작의 상태를 월드 뷰로 두고 복사본을 움직인다.
     type State: Message + Default + Clone;
     /// (x, y)에 만들 entity 하나의 게임 상태를 spawn 요청의 내용으로 만든다. id와 위치는 월드 계층이 정한다.
-    fn spawn(&mut self, x: f32, y: f32, content: Bytes) -> Self::State;
+    /// from_client면 클라이언트가 요청한 것이다(hub가 표시한다). 게임은 출처마다 받을 내용을 정한다.
+    fn spawn(&mut self, x: f32, y: f32, content: Bytes, from_client: bool) -> Self::State;
     /// 클라이언트가 보낸 그 tick의 입력 내용을 entity의 게임 상태에 적는다. 권한 node가 step 앞에 부른다(docs/adr/0018).
     fn input(&mut self, state: &mut Self::State, content: Bytes);
     /// entity 메시지의 내용을 entity의 게임 상태에 적용한다. 권한 node가 tick 번호 tick의 시작에 step 앞에서 부른다(docs/adr/0023).
@@ -263,7 +264,7 @@ pub async fn run<G: Game>(
                         }
                         Body::Spawn(s) => {
                             info!(id = s.id, x = s.x, y = s.y, tick = n, "spawn");
-                            entities.insert(s.id, Entity::new(s.x, s.y, game.spawn(s.x, s.y, s.content)));
+                            entities.insert(s.id, Entity::new(s.x, s.y, game.spawn(s.x, s.y, s.content, s.from_client)));
                         }
                         Body::Despawn(d) => {
                             info!(id = d.id, tick = n, "despawn");
@@ -416,7 +417,7 @@ mod tests {
 
     impl Game for Greeter {
         type State = Count;
-        fn spawn(&mut self, _x: f32, _y: f32, _content: Bytes) -> Count {
+        fn spawn(&mut self, _x: f32, _y: f32, _content: Bytes, _from_client: bool) -> Count {
             Count::default()
         }
         fn input(&mut self, _state: &mut Count, _content: Bytes) {}
@@ -456,7 +457,7 @@ mod tests {
 
     impl Game for Witness {
         type State = Seen;
-        fn spawn(&mut self, _x: f32, _y: f32, _content: Bytes) -> Seen {
+        fn spawn(&mut self, _x: f32, _y: f32, _content: Bytes, _from_client: bool) -> Seen {
             Seen::default()
         }
         fn input(&mut self, _state: &mut Seen, _content: Bytes) {}
@@ -541,6 +542,7 @@ mod tests {
                         x,
                         y,
                         content: Bytes::new(),
+                        from_client: false,
                     })
                 });
                 Ok([welcome, owner].into_iter().chain(spawns).collect())
