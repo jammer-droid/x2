@@ -24,6 +24,6 @@ hub가 받은 `Update`를 보낸 node를 뺀 모든 node에 넘기면, node마�
 
 ## Consequences
 
-- 게임이 이웃을 읽는 반경(0013의 월드 보기)은 halo의 폭보다 좁게 잡는다.
+- 게임이 이웃을 읽는 반경(0013의 월드 뷰)은 halo의 폭보다 좁게 잡는다.
 - `Despawn`은 지금처럼 모든 node에 보낸다. hub가 `Update`를 받아들이는 검사, gw로 가는 `EntityState`, 입력 전달은 바뀌지 않는다.
 - hub가 받을 node를 고르는 일은 `Zones::receivers`(`src/bin/hub/zones.rs`)가, 구역+halo를 읽는 뜻은 hub와 node가 함께 쓰는 `world::reaches`가 맡는다. node가 든 entity 수는 지표 `entities_held`다.
