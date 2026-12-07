@@ -24,7 +24,7 @@ public class X2Client : MonoBehaviour
     // 캐릭터들의 걷는 그림. 칸이 4×4이고, 열은 아래·위·왼쪽·오른쪽을 보는 그림, 행은 걷는 프레임이다.
     [SerializeField] Texture2D[] characters;
     // 몬스터 그림. Tiny Creatures(CC0)의 16×16 한 장이고 오른쪽을 본다. 걷는 프레임과 방향별 그림이 없다.
-    [SerializeField] Texture2D monster;
+    [SerializeField] Texture2D monsterPicture;
 
     [DllImport("x2")] static extern IntPtr x2_connect(string addr);
     [DllImport("x2")] static extern int x2_poll(IntPtr c, byte[] buf, UIntPtr cap);
@@ -192,7 +192,7 @@ public class X2Client : MonoBehaviour
             for (int k = 0; k < 16; k++)
                 walks[i][k] = Cell(characters[i], k / 4, k % 4);
         }
-        monsterSprite = Cell(monster, 0, 0);
+        monsterSprite = Cell(monsterPicture, 0, 0);
         var grid = new GameObject("Map").AddComponent<Grid>();
         ground = Layer(grid, "Ground", 0);
         decor = Layer(grid, "Decor", 1);

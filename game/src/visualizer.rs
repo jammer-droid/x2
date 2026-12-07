@@ -15,7 +15,7 @@ const NPC_ROAM: f32 = 8.0;
 /// 몬스터가 걷는 속도
 const MONSTER_SPEED: f32 = 1.5;
 /// 사냥터들. (x0, y0, x1, y1)이고 몬스터는 x0 이상 x1 이하, y0 이상 y1 이하에 있다.
-/// 마을과 겹치지 않는다. 처음 둘은 기본 구역 배치(2×2)의 경계 x = 500과 y = 500에 걸친다.
+/// 마을과 겹치지 않는다. 처음 둘은 기본 구역 배치(2×2)의 경계 x = 500과 y = 500에 걸쳐, 몬스터가 구역을 넘나든다.
 pub(crate) const GROUNDS: [(f32, f32, f32, f32); 4] = [
     (470.0, 370.0, 530.0, 420.0),
     (560.0, 470.0, 640.0, 530.0),
@@ -124,9 +124,9 @@ mod tests {
         game.step(x, y, player, SIM_TICK.as_secs_f32());
     }
 
-    /// 몬스터를 더하기 전의 코드가 첫 마을의 NPC 셋을 5000 tick 걸린 결과다.
+    /// NPC의 걷는 규칙을 고정한다: 첫 마을의 NPC 셋이 5000 tick 걸은 뒤의 위치와 게임 상태.
     #[test]
-    fn npcs_walk_as_before() {
+    fn first_village_npcs_reach_fixed_states_after_5000_ticks() {
         let npc = |home_x, home_y, direction: Direction, ticks, seed| Player {
             direction: direction as i32,
             npc: Some(Npc {
