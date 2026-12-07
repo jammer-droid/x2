@@ -17,7 +17,8 @@ flowchart LR
 
 ### 게임(`game/`)
 
-- `x2-game`: 게임 계층. `x2`의 `Game`을 구현하고 그 게임으로 `node` 바이너리를 만든다. 맵은 `cargo run --bin map`이 `config/map.bin`으로 쓰고, gw가 그 파일을 읽어 붙는 클라이언트에 보낸다.
+- `x2-game`: 게임 계층. `x2`의 `Game`을 구현하고, `node`를 실행한다.
+- 맵은 `cargo run --bin map`을 호출해 `config/map.bin`으로 만든다. gw가 그 파일을 로드하고 클라이언트에게 보낸다.
 
 ### 클라이언트(`client/`)
 
@@ -27,7 +28,7 @@ flowchart LR
 cargo rustc --lib --release --crate-type cdylib && cp target/release/libx2.dylib client/x2-visualizer/Assets/Plugins/
 ```
 
-- 그림(`Assets/Tiles`, `Assets/Characters`)은 [Ninja Adventure pack](https://pixel-boy.itch.io/ninja-adventure-asset-pack)(CC0)의 파일을 고치지 않고 가져온 것이다.
+- 스프라이트(`Assets/Tiles`, `Assets/Characters`)는 [Ninja Adventure pack](https://pixel-boy.itch.io/ninja-adventure-asset-pack)(CC0)을 사용한다.
 
 ### 툴(`tools/`)
 
@@ -35,7 +36,7 @@ cargo rustc --lib --release --crate-type cdylib && cp target/release/libx2.dylib
 
 ## 커밋
 
-`.githooks/pre-commit`이 `cargo fmt --check`로 포맷이 어긋난 커밋을 막는다. clone한 뒤 한 번 켠다.
+`.githooks/pre-commit`이 `cargo fmt --check`로 포매터를 한 번 확인한다.
 
 ```sh
 git config core.hooksPath .githooks
