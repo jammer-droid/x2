@@ -42,7 +42,8 @@ pub trait Game {
     /// `Update.state`에 싣는 게임 상태. step은 tick 시작의 상태를 월드 뷰로 두고 복사본을 움직인다.
     type State: Message + Default + Clone;
     /// (x, y)에 만들 entity 하나의 게임 상태를 spawn 요청의 내용으로 만든다. id와 위치는 월드 계층이 정한다.
-    fn spawn(&mut self, x: f32, y: f32, content: Bytes) -> Self::State;
+    /// from_client면 클라이언트가 요청한 것이다(hub가 표시한다). 게임은 출처마다 받을 내용을 정한다.
+    fn spawn(&mut self, x: f32, y: f32, content: Bytes, from_client: bool) -> Self::State;
     /// 클라이언트가 보낸 그 tick의 입력 내용을 entity의 게임 상태에 적는다. 권한 node가 step 앞에 부른다(docs/adr/0018).
     fn input(&mut self, state: &mut Self::State, content: Bytes);
     /// entity 메시지의 내용을 entity의 게임 상태에 적용한다. 권한 node가 tick 번호 tick의 시작에 step 앞에서 부른다(docs/adr/0023).
@@ -230,6 +231,7 @@ pub async fn run<G: Game>(
     let mut range = None; // 맡은 구역의 x 범위와 y 범위와 halo의 폭. Welcome을 반영하면 정해진다. 구역+halo 밖의 entity는 들지 않는다(docs/adr/0022).
     let mut despawned = Vec::new(); // Welcome 전에 받은 Despawn id. 스냅샷에서 되살리지 않는다.
     let mut entities: HashMap<u32, Entity<G::State>> = HashMap::new(); // 맡은 구역의 entity와 halo의 ghost의 최신 상태
+    let mut sent_ticks: HashMap<u32, u64> = HashMap::new(); // entity id → hub가 이 node에 보낸 그 entity의 Update 가운데 가장 큰 tick. Despawn이 지운다.
     let held = gauge!("entities_held");
     let mut stepped = Vec::new(); // 이 tick에 움직인 entity의 id와 새 위치와 게임 상태. 모두 움직인 뒤에 적는다.
     let mut sent = Vec::new(); // 이 tick에 step이 내보낸 entity 메시지. 받는 id → 내용
@@ -250,8 +252,11 @@ pub async fn run<G: Game>(
                             range = Some((xs, ys, halo));
                             // Welcome은 Large라 뒤에 보낸 Spawn·Update·Despawn이 먼저 와 있을 수 있다. 그쪽이 더 새 상태다.
                             for u in w.entities {
-                                if !despawned.contains(&u.id)
-                                    && let Entry::Vacant(slot) = entities.entry(u.id)
+                                if despawned.contains(&u.id) || sent_ticks.get(&u.id).is_some_and(|&t| u.tick <= t) {
+                                    continue;
+                                }
+                                sent_ticks.insert(u.id, u.tick);
+                                if let Entry::Vacant(slot) = entities.entry(u.id)
                                     && let Some(e) = decode(u)
                                 {
                                     slot.insert(e);
@@ -263,23 +268,31 @@ pub async fn run<G: Game>(
                         }
                         Body::Spawn(s) => {
                             info!(id = s.id, x = s.x, y = s.y, tick = n, "spawn");
-                            entities.insert(s.id, Entity::new(s.x, s.y, game.spawn(s.x, s.y, s.content)));
+                            entities.insert(s.id, Entity::new(s.x, s.y, game.spawn(s.x, s.y, s.content, s.from_client)));
                         }
                         Body::Despawn(d) => {
                             info!(id = d.id, tick = n, "despawn");
                             entities.remove(&d.id);
+                            sent_ticks.remove(&d.id);
                             if range.is_none() {
                                 despawned.push(d.id);
                             }
                         }
+                        // hub와 node 사이의 UDP가 순서를 바꾸면 hub가 앞서 보낸 것보다 옛 Update가 늦게 닿는다. 지운 ghost를 되살리면
+                        // hub는 그 node에 그 entity의 Update를 더 보내지 않아 Despawn까지 남으므로 버린다. 든 상태의 tick은 이 node가 움직인
+                        // tick일 수 있어 견주지 않는다(docs/adr/0022).
+                        Body::Update(u) if sent_ticks.get(&u.id).is_some_and(|&t| u.tick <= t) => {}
                         // hub는 구역+halo를 벗어나는 Update를 넘겨 알린다. 그 ghost를 지운다(docs/adr/0022).
                         Body::Update(u) if range.is_some_and(|(xs, ys, halo)| !reaches(xs, ys, halo, u.x, u.y)) => {
                             debug!(id = u.id, x = u.x, y = u.y, tick = n, "ghost dropped");
+                            sent_ticks.insert(u.id, u.tick);
                             entities.remove(&u.id);
                         }
                         // 다른 node가 움직인 상태다. 넘겨받을 tick의 입력 내용을 먼저 받아 두었으면 그대로 둔다(docs/adr/0018).
+                        // 지운 ghost의 것이면 다시 들어온 것이다.
                         Body::Update(u) => {
                             let id = u.id;
+                            sent_ticks.insert(id, u.tick);
                             if let Some(mut e) = decode(u) {
                                 if let Some(old) = entities.remove(&id) {
                                     e.inputs = old.inputs;
@@ -309,12 +322,6 @@ pub async fn run<G: Game>(
                     }
                 }
                 held.set(entities.len() as f64);
-                if let Phase::Leaving { until_tick } = phase
-                    && n >= until_tick
-                {
-                    info!(zone, tick = n, "zone handed off");
-                    return End::HandedOff;
-                }
                 // 이 tick에 이 node가 움직이는 entity: 위치가 맡은 구역 안이고 이 tick의 상태를 아직 받지 않았다. 구역을 넘는 tick에
                 // 옛 권한 node의 Update가 내 tick보다 먼저 닿으면, 움직였다간 그 tick에 두 번 걷는다. 입력과 entity 메시지도 움직이는 tick에만 적용한다.
                 // hub는 Welcome을 모두 받은 node에만 소유를 넘기므로, 움직이는 tick에는 range가 정해져 있다.
@@ -331,6 +338,13 @@ pub async fn run<G: Game>(
                             let _ = hub.send(Channel::Unordered, payload);
                         }
                     }
+                }
+                // 넘겨주는 tick에는 아무 entity도 움직이지 않으니, 받아 둔 entity 메시지는 위에서 모두 hub로 되돌렸다. 끝나면 connect가 그것을 보낸다.
+                if let Phase::Leaving { until_tick } = phase
+                    && n >= until_tick
+                {
+                    info!(zone, tick = n, "zone handed off");
+                    return End::HandedOff;
                 }
                 if steps {
                     for e in entities.values_mut() {
@@ -367,7 +381,9 @@ pub async fn run<G: Game>(
                         let head = Update { id, tick: n, x: e.x, y: e.y, state: Bytes::new() };
                         head.encode_head(e.state.encoded_len(), &mut buf);
                         e.state.encode(&mut buf).expect("BytesMut grows to fit");
-                        let _ = hub.send(channel, buf.split().freeze());
+                        if let Err(err) = hub.send(channel, buf.split().freeze()) {
+                            warn!(id, error = %err, "send update failed");
+                        }
                     }
                     // step이 내보낸 entity 메시지는 hub가 받는 entity의 권한 node로 넘긴다. 같은 node가 맡은 entity에게도 hub를 거쳐 다음 tick에 닿는다.
                     for (id, content) in sent.drain(..) {
@@ -416,7 +432,7 @@ mod tests {
 
     impl Game for Greeter {
         type State = Count;
-        fn spawn(&mut self, _x: f32, _y: f32, _content: Bytes) -> Count {
+        fn spawn(&mut self, _x: f32, _y: f32, _content: Bytes, _from_client: bool) -> Count {
             Count::default()
         }
         fn input(&mut self, _state: &mut Count, _content: Bytes) {}
@@ -456,7 +472,7 @@ mod tests {
 
     impl Game for Witness {
         type State = Seen;
-        fn spawn(&mut self, _x: f32, _y: f32, _content: Bytes) -> Seen {
+        fn spawn(&mut self, _x: f32, _y: f32, _content: Bytes, _from_client: bool) -> Seen {
             Seen::default()
         }
         fn input(&mut self, _state: &mut Seen, _content: Bytes) {}
@@ -512,9 +528,9 @@ mod tests {
         body
     }
 
-    /// 가짜 hub가 시계 맞추기와 join에 보내는 답. join에는 월드 전체인 구역 0을 tick 0부터 node 1에 맡기고 (id, x, y)마다 spawn한다.
+    /// 가짜 hub가 시계 맞추기와 join에 보내는 답. join에는 x 0 이상 x_max 미만인 구역 0을 tick 0부터 node 1에 맡기고 (id, x, y)마다 spawn한다.
     /// 그 밖의 것은 Err로 돌려 테스트가 답한다.
-    fn handshake(body: Body, spawns: &[(u32, f32, f32)]) -> Result<Vec<Body>, Body> {
+    fn handshake(body: Body, x_max: f32, spawns: &[(u32, f32, f32)]) -> Result<Vec<Body>, Body> {
         match body {
             Body::TimeSync(s) => Ok(vec![Body::TimeSyncReply(TimeSyncReply {
                 sender_time: s.sender_time,
@@ -524,7 +540,7 @@ mod tests {
                 let welcome = Body::Welcome(Welcome {
                     node: 1,
                     x_min: 0.0,
-                    x_max: WORLD_MAX,
+                    x_max,
                     y_min: 0.0,
                     y_max: WORLD_MAX,
                     halo: 16.0,
@@ -541,6 +557,7 @@ mod tests {
                         x,
                         y,
                         content: Bytes::new(),
+                        from_client: false,
                     })
                 });
                 Ok([welcome, owner].into_iter().chain(spawns).collect())
@@ -558,7 +575,7 @@ mod tests {
         let spawns = [(1, 10.0, 10.0), (2, 13.0, 10.0), (3, 100.0, 10.0)];
         let mut got: HashMap<u32, Vec<(u64, u32)>> = HashMap::new();
         while got.len() < 3 || got.values().any(|ticks| ticks.len() < 5) {
-            let reply = match handshake(next(&mut hub).await, &spawns) {
+            let reply = match handshake(next(&mut hub).await, WORLD_MAX, &spawns) {
                 Ok(reply) => reply,
                 Err(Body::EntityMessage(m)) => vec![Body::EntityMessage(m)],
                 Err(Body::Update(u)) => {
@@ -593,7 +610,7 @@ mod tests {
         let (mut hub, to_node) = start(Witness);
         let mut ahead = false;
         loop {
-            let reply = match handshake(next(&mut hub).await, &[(1, 10.0, 10.0)]) {
+            let reply = match handshake(next(&mut hub).await, WORLD_MAX, &[(1, 10.0, 10.0)]) {
                 Ok(reply) => reply,
                 Err(Body::EntityMessage(m)) => vec![Body::EntityMessage(m)],
                 Err(Body::Update(u)) => {
@@ -618,6 +635,161 @@ mod tests {
                         ]
                     }
                 }
+                Err(body) => panic!("unexpected {body:?}"),
+            };
+            for body in reply {
+                to_node.send(from_hub(body)).unwrap();
+            }
+        }
+    }
+
+    /// 구역을 넘겨주는 tick 직전에 받은 entity 메시지는 끝나는 node가 받은 그대로 hub로 되돌려, 새 권한 node가 적용한다(docs/adr/0023).
+    #[tokio::test(start_paused = true)]
+    async fn an_entity_message_received_before_the_handoff_tick_goes_back_to_hub() {
+        let (mut hub, to_node) = start(Witness);
+        let mut handed = false;
+        loop {
+            let reply = match handshake(next(&mut hub).await, WORLD_MAX, &[(1, 10.0, 10.0)]) {
+                Ok(reply) => reply,
+                Err(Body::EntityMessage(m)) => {
+                    assert!(handed && m.id == 1, "{m:?}");
+                    break;
+                }
+                Err(Body::Update(_)) if handed => vec![],
+                Err(Body::Update(u)) => {
+                    handed = true;
+                    let owner = ZoneOwner {
+                        zone: 0,
+                        node: Some(2),
+                        from_tick: u.tick + 1,
+                    };
+                    let message = EntityMessage {
+                        id: 1,
+                        content: Bytes::new(),
+                        from_client: false,
+                    };
+                    vec![Body::ZoneOwner(owner), Body::EntityMessage(message)]
+                }
+                Err(body) => panic!("unexpected {body:?}"),
+            };
+            for body in reply {
+                to_node.send(from_hub(body)).unwrap();
+            }
+        }
+    }
+
+    /// 구역+halo를 벗어나는 Update(tick k+1) 뒤에 늦게 닿은 Update(tick k)는 지운 ghost를 되살리지 않고,
+    /// 그보다 큰 tick의 Update는 다시 들어온 것이라 ghost를 만든다(docs/adr/0022). ghost는 월드 뷰에 들면 entity 메시지를 받는 것으로 본다.
+    #[tokio::test(start_paused = true)]
+    async fn a_late_update_does_not_bring_back_a_dropped_ghost() {
+        let (mut hub, to_node) = start(Greeter);
+        let ghost = |tick, x| {
+            Body::Update(Update {
+                id: 2,
+                tick,
+                x,
+                y: 10.0,
+                state: Bytes::new(),
+            })
+        };
+        let mut updates = 0; // 받은 entity 1의 Update 수
+        loop {
+            // 구역 0은 x 0 이상 100 미만이다. entity 1은 구역 끝에 있어 x 102의 ghost가 반경 안에 든다.
+            let reply = match handshake(next(&mut hub).await, 100.0, &[(1, 98.0, 10.0)]) {
+                Ok(reply) => reply,
+                // 다시 들인 Update를 보낸 뒤 첫 tick에야 ghost가 월드 뷰에 든다.
+                Err(Body::EntityMessage(m)) => {
+                    assert_eq!((m.id, updates), (2, 5));
+                    break;
+                }
+                Err(Body::Update(_)) => {
+                    updates += 1;
+                    assert!(updates <= 5, "the re-entered ghost got no entity message");
+                    match updates {
+                        1 => vec![ghost(5, 102.0), ghost(6, 200.0), ghost(5, 102.0)],
+                        4 => vec![ghost(7, 102.0)],
+                        _ => vec![],
+                    }
+                }
+                Err(body) => panic!("unexpected {body:?}"),
+            };
+            for body in reply {
+                to_node.send(from_hub(body)).unwrap();
+            }
+        }
+    }
+
+    /// Welcome 전에 받은 벗어나는 Update(tick 6)도 적어 두어, Welcome 뒤에 늦게 닿은 halo 안의 Update(tick 5)는 ghost를 만들지 않는다(docs/adr/0022).
+    #[tokio::test(start_paused = true)]
+    async fn an_exit_before_welcome_keeps_a_late_update_from_making_a_ghost() {
+        let (mut hub, to_node) = start(Greeter);
+        let ghost = |tick, x| {
+            Body::Update(Update {
+                id: 2,
+                tick,
+                x,
+                y: 10.0,
+                state: Bytes::new(),
+            })
+        };
+        let mut updates = 0; // 받은 entity 1의 Update 수
+        while updates < 3 {
+            let reply = match next(&mut hub).await {
+                // 구역 0은 x 0 이상 100 미만이다. ghost가 생기면 x 98의 entity 1의 반경 안이라 entity 메시지를 받는다.
+                body @ Body::Join(_) => {
+                    let welcome = handshake(body, 100.0, &[(1, 98.0, 10.0)]).unwrap();
+                    [ghost(6, 200.0)]
+                        .into_iter()
+                        .chain(welcome)
+                        .chain([ghost(5, 102.0)])
+                        .collect()
+                }
+                body => match handshake(body, 100.0, &[]) {
+                    Ok(reply) => reply,
+                    Err(Body::Update(u)) => {
+                        assert_eq!(u.id, 1);
+                        updates += 1;
+                        vec![]
+                    }
+                    Err(body) => panic!("unexpected {body:?}"),
+                },
+            };
+            for body in reply {
+                to_node.send(from_hub(body)).unwrap();
+            }
+        }
+    }
+
+    /// node가 몇 tick 움직인 entity라도, hub가 그 entity에 보낸 적 없는 tick의 벗어나는 Update는 node의 tick 이하여도 그 entity를 지운다.
+    /// 든 상태의 tick은 node 자신의 step일 수 있어 hub가 보낸 Update와 견주지 않는다(docs/adr/0022).
+    #[tokio::test(start_paused = true)]
+    async fn an_exit_at_or_below_the_local_tick_removes_an_entity_the_node_stepped() {
+        let (mut hub, to_node) = start(Greeter);
+        // 구역 0은 x 0 이상 300 미만이다. entity 2는 entity 1에서 멀리 있어, entity 1이 지워진 뒤에도 tick마다 Update를 보낸다.
+        let spawns = [(1, 10.0, 10.0), (2, 200.0, 10.0)];
+        let mut stepped = 0; // 받은 entity 1의 Update 수
+        let mut exit = None; // 벗어나는 Update의 tick
+        loop {
+            let reply = match handshake(next(&mut hub).await, 300.0, &spawns) {
+                Ok(reply) => reply,
+                Err(Body::Update(u)) => match exit {
+                    Some(t) if u.tick > t => {
+                        assert_eq!(u.id, 2, "the exited entity is still stepped");
+                        break;
+                    }
+                    Some(_) => vec![],
+                    None if u.id == 1 => {
+                        stepped += 1;
+                        if stepped < 3 {
+                            vec![]
+                        } else {
+                            // node가 방금 움직인 tick이다. hub는 entity 1의 Update를 이 node에 보낸 적이 없다.
+                            exit = Some(u.tick);
+                            vec![Body::Update(Update { x: 900.0, ..u })]
+                        }
+                    }
+                    None => vec![],
+                },
                 Err(body) => panic!("unexpected {body:?}"),
             };
             for body in reply {

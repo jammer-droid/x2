@@ -50,9 +50,9 @@ pub struct Visualizer;
 impl Game for Visualizer {
     type State = Player;
 
-    /// 내용에 적힌 entity를 HP가 찬 채로 만든다. 내용이 비면 아래를 보고 서 있는 플레이어다.
-    fn spawn(&mut self, _x: f32, _y: f32, content: Bytes) -> Player {
-        let mut player = if content.is_empty() {
+    /// 클라이언트가 요청하면 내용을 보지 않고 아래를 보고 서 있는 플레이어를, spawn 목록이 요청하면 내용에 적힌 entity를 만든다. 모두 HP가 찬 채로 생긴다.
+    fn spawn(&mut self, _x: f32, _y: f32, content: Bytes, from_client: bool) -> Player {
+        let mut player = if from_client {
             Player {
                 facing: Direction::Down as i32,
                 ..Default::default()
@@ -296,7 +296,7 @@ mod tests {
     #[test]
     fn a_standing_player_faces_where_it_last_walked() {
         let mut game = Visualizer;
-        let mut player = game.spawn(0.0, 0.0, Bytes::new());
+        let mut player = game.spawn(0.0, 0.0, Bytes::new(), true);
         assert_eq!(player.facing(), Direction::Down);
 
         walk(&mut game, &mut player, Direction::Left);
@@ -310,7 +310,7 @@ mod tests {
         map::spawns()
             .spawns
             .into_iter()
-            .map(|s| (s.x, s.y, Visualizer.spawn(s.x, s.y, s.content)))
+            .map(|s| (s.x, s.y, Visualizer.spawn(s.x, s.y, s.content, false)))
             .filter(|(_, _, p)| pick(p))
             .collect()
     }
@@ -334,16 +334,31 @@ mod tests {
             monster: Some(Monster::default()),
             ..Default::default()
         };
-        game.spawn(0.0, 0.0, content.encode_to_vec().into())
+        game.spawn(0.0, 0.0, content.encode_to_vec().into(), false)
     }
 
     /// 플레이어, NPC, 몬스터 모두 HP가 찬 채로 생긴다.
     #[test]
     fn every_entity_spawns_with_full_hp() {
-        assert_eq!(Visualizer.spawn(0.0, 0.0, Bytes::new()).hp, MAX_HP);
+        assert_eq!(Visualizer.spawn(0.0, 0.0, Bytes::new(), true).hp, MAX_HP);
         for (x, y, p) in spawned(|_| true) {
             assert_eq!(p.hp, MAX_HP, "({x}, {y})");
         }
+    }
+
+    /// 클라이언트의 spawn 요청은 무엇을 적었든 경험치 0인, 아래를 보고 서 있는 플레이어를 만든다.
+    #[test]
+    fn a_client_spawn_makes_a_fresh_player_whatever_it_carries() {
+        let content = Player {
+            exp: 99,
+            monster: Some(Monster::default()),
+            ..Default::default()
+        };
+        let player = Visualizer.spawn(0.0, 0.0, content.encode_to_vec().into(), true);
+        assert_eq!(player.exp, 0);
+        assert_eq!(player.monster, None);
+        assert_eq!(player.facing(), Direction::Down);
+        assert_eq!(player.hp, MAX_HP);
     }
 
     /// 공격을 시작한 tick에, 보는 쪽 앞의 닿는 범위 안에서 살아 있는 몬스터마다 때린 플레이어의 id를 실은 피해 메시지를 하나 보낸다.
@@ -351,7 +366,7 @@ mod tests {
     #[test]
     fn an_attack_damages_living_monsters_in_front_within_reach() {
         let mut game = Visualizer;
-        let mut player = game.spawn(500.0, 400.0, Bytes::new());
+        let mut player = game.spawn(500.0, 400.0, Bytes::new(), true);
         walk(&mut game, &mut player, Direction::Right);
         walk(&mut game, &mut player, Direction::None);
         game.message(&mut player, attack(), true, 100);
@@ -417,7 +432,7 @@ mod tests {
     #[test]
     fn attack_messages_before_the_attack_ends_are_ignored() {
         let mut game = Visualizer;
-        let mut player = game.spawn(0.0, 0.0, Bytes::new());
+        let mut player = game.spawn(0.0, 0.0, Bytes::new(), true);
 
         game.message(&mut player, attack(), true, 100);
         assert_eq!(player.attack_until, 100 + ATTACK_TICKS);
@@ -433,7 +448,7 @@ mod tests {
     #[test]
     fn a_client_can_send_only_attacks() {
         let mut game = Visualizer;
-        let mut player = game.spawn(0.0, 0.0, Bytes::new());
+        let mut player = game.spawn(0.0, 0.0, Bytes::new(), true);
         game.message(&mut player, damage(7), true, 100);
         game.message(&mut player, kill(), true, 100);
         assert_eq!((player.hp, player.exp), (MAX_HP, 0));
@@ -459,7 +474,7 @@ mod tests {
         let (to, content) = sent.remove(0);
         assert_eq!(to, 8);
 
-        let mut player = (520.0, 400.0, game.spawn(520.0, 400.0, Bytes::new()));
+        let mut player = (520.0, 400.0, game.spawn(520.0, 400.0, Bytes::new(), true));
         game.message(&mut player.2, content, false, 102);
         assert_eq!(player.2.exp, KILL_EXP);
         while player.2.hp > 0 {
@@ -594,7 +609,12 @@ mod tests {
     #[test]
     fn a_hit_monster_walks_to_its_attacker_and_attacks_it() {
         let mut game = Visualizer;
-        let player = (7, 504.0, 400.0, game.spawn(504.0, 400.0, Bytes::new()));
+        let player = (
+            7,
+            504.0,
+            400.0,
+            game.spawn(504.0, 400.0, Bytes::new(), true),
+        );
         let mut monster = (500.0, 400.0, monster(&mut game));
         game.message(&mut monster.2, damage(7), false, 100);
 
@@ -630,7 +650,7 @@ mod tests {
             7,
             monster.0 + 1.0,
             monster.1,
-            game.spawn(0.0, 0.0, Bytes::new()),
+            game.spawn(0.0, 0.0, Bytes::new(), true),
         );
         step_among(&mut game, 3, &mut monster, &[player], 100);
         let chased = monster.2.facing();
@@ -658,7 +678,7 @@ mod tests {
         let in_ground =
             |(x, y, _): &(f32, f32, Player)| (x0..=x1).contains(x) && (y0..=y1).contains(y);
 
-        let player = game.spawn(0.0, 0.0, Bytes::new());
+        let player = game.spawn(0.0, 0.0, Bytes::new(), true);
         let at_edge = (7, x1, 400.0, player);
         for tick in 100..200 {
             step_among(&mut game, 3, &mut monster, &[at_edge], tick);
@@ -686,7 +706,7 @@ mod tests {
         let mut game = Visualizer;
         let mut alone = spawned(|p| p.monster.is_some()).remove(0);
         let mut beside = alone;
-        let player = game.spawn(0.0, 0.0, Bytes::new());
+        let player = game.spawn(0.0, 0.0, Bytes::new(), true);
         for tick in 0..2000 {
             step(&mut game, &mut alone, tick);
             let next_to = (7, beside.0 + 1.0, beside.1, player);
@@ -703,7 +723,7 @@ mod tests {
     #[test]
     fn a_dead_player_stays_still_then_respawns_full_at_the_start() {
         let mut game = Visualizer;
-        let mut player = (520.0, 400.0, game.spawn(520.0, 400.0, Bytes::new()));
+        let mut player = (520.0, 400.0, game.spawn(520.0, 400.0, Bytes::new(), true));
         game.message(&mut player.2, damage(3), false, 100);
         assert_eq!(player.2.hp, MAX_HP - DAMAGE);
         while player.2.hp > 0 {
@@ -732,7 +752,7 @@ mod tests {
     #[test]
     fn a_monster_gives_up_on_a_dead_or_unseen_target() {
         let mut game = Visualizer;
-        let mut dead = game.spawn(0.0, 0.0, Bytes::new());
+        let mut dead = game.spawn(0.0, 0.0, Bytes::new(), true);
         dead.hp = 0;
         for others in [vec![(7, 501.0, 400.0, dead)], vec![]] {
             let mut monster = (500.0, 400.0, monster(&mut game));
