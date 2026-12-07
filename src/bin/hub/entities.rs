@@ -31,7 +31,6 @@ pub struct SpawnRequest {
     pub content: Bytes,
 }
 
-/// 보낼 곳
 #[derive(Debug, PartialEq)]
 pub enum To {
     Node(PeerId),
@@ -90,7 +89,6 @@ pub struct Entities {
 }
 
 impl Entities {
-    /// held를 쥐고 시작한다.
     pub fn new(held: Vec<SpawnRequest>) -> Self {
         Self {
             entities: HashMap::new(),
@@ -109,7 +107,7 @@ impl Entities {
         }
     }
 
-    /// 클라이언트 client(gw, gw가 매긴 클라이언트 번호)의 spawn 요청을 구역 zone의 소유 node owner(peer, node 번호)에 넘긴다.
+    /// 클라이언트 client(gw, gw가 매긴 클라이언트 번호)의 spawn 요청을 구역 zone의 소유 node owner(peer, node id)에 넘긴다.
     /// 소유 node가 없으면 쥐고 있는다. hub는 게임 상태를 만들 수 없어 id도 넘길 때 매긴다(docs/adr/0012).
     pub fn spawn(
         &mut self,
@@ -137,7 +135,7 @@ impl Entities {
         self.out.drain(..)
     }
 
-    /// 구역 zone의 소유 node가 owner(peer, node 번호)로 정해졌다. 그 구역으로 온 spawn 요청을 쥐고 있었으면 온 순서대로 넘긴다.
+    /// 구역 zone의 소유 node가 owner(peer, node id)로 정해졌다. 그 구역으로 온 spawn 요청을 쥐고 있었으면 온 순서대로 넘긴다.
     pub fn owner_changed(
         &mut self,
         zones: &Zones,
@@ -327,12 +325,11 @@ impl Entities {
         });
     }
 
-    /// entity table의 entity 수
     pub fn len(&self) -> usize {
         self.entities.len()
     }
 
-    /// 요청에 id를 매겨 entity table에 적고, 요청한 클라이언트가 있으면 Spawned를, 구역 zone의 소유 node(peer, node 번호)에 Spawn을 보낼 것에 더한다.
+    /// 요청에 id를 매겨 entity table에 적고, 요청한 클라이언트가 있으면 Spawned를, 구역 zone의 소유 node(peer, node id)에 Spawn을 보낼 것에 더한다.
     /// Spawn에는 요청한 클라이언트가 있는지를 from_client로 적는다. 클라이언트가 적은 값은 쓰지 않는다(docs/adr/0021).
     fn place(
         &mut self,
@@ -473,7 +470,7 @@ mod tests {
     use crate::zones::tests::{owned_grid, peer};
     use x2::SIM_TICK;
 
-    /// run처럼 (x, y)를 담은 구역의 소유 node에 client의 spawn을 넘긴다. node 번호는 0으로 둔다.
+    /// run처럼 (x, y)를 담은 구역의 소유 node에 client의 spawn을 넘긴다. node id는 0으로 둔다.
     fn spawn(
         entities: &mut Entities,
         zones: &Zones,

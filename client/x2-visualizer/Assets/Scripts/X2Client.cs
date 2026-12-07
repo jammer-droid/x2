@@ -321,7 +321,9 @@ public class X2Client : MonoBehaviour
                     loading.gameObject.SetActive(false);
                     break;
                 case Packet.BodyOneofCase.EntityState:
-                    Receive(packet.EntityState);
+                    // 맵을 받기 전에는 게임 화면이 없다(docs/adr/0017). node가 tick마다 모든 entity의 상태를 보내니 버려도 다음 것이 채운다.
+                    if (view != null)
+                        Receive(packet.EntityState);
                     break;
                 case Packet.BodyOneofCase.Spawned:
                     mine = packet.Spawned.Id;
@@ -389,9 +391,9 @@ public class X2Client : MonoBehaviour
                 renderer.sprite = monsterSprite;
             entities.Add(u.Id, e);
         }
-        e.received.Receive(u.Tick, u.X, u.Y, state.Zone, player, Time.time);
+        e.received.Receive(state, player, Time.time);
         if (u.Id == mine)
-            prediction.Receive(u.Tick, u.X, u.Y, player);
+            prediction.Receive(u, player);
     }
 
     /// Space를 누르면 내 플레이어에게 공격 메시지를 Unordered로 보내고, 그 로직 tick부터 공격하는 그림을 그린다(docs/adr/0023).

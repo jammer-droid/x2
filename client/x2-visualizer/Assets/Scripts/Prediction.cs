@@ -59,17 +59,18 @@ public class Prediction
     /// 공격이 시작된 뒤 지난 tick 수. 로직 tick으로 센다.
     public float Attacked => view.SinceAttack(logicTick.Value, attackUntil, progress);
 
-    /// 내 플레이어의 게임 상태 하나. 순서가 바뀌어 와도 tick이 가장 큰 것을 남기고, 같은 tick의 예측과 비교한다(Reconcile).
+    /// 내 플레이어의 Update 하나. player는 그 게임 상태를 푼 것이다. 순서가 바뀌어 와도 tick이 가장 큰 것을 남기고, 같은 tick의 예측과 비교한다(Reconcile).
     /// 되살아나면 예측을 되살아난 자리에서 다시 시작한다(Run).
-    public void Receive(ulong tick, float x, float y, Player player)
+    public void Receive(X2.Update update, Player player)
     {
-        if (received is not { } r || tick >= r.tick)
+        var at = (update.X, update.Y);
+        if (received is not { } r || update.Tick >= r.tick)
         {
             if (received is { hp: 0 } && player.Hp > 0)
                 logicTick = null;
-            received = (tick, player.Direction, (x, y), player.Hp);
+            received = (update.Tick, player.Direction, at, player.Hp);
         }
-        Reconcile(tick, (x, y), player.Direction);
+        Reconcile(update.Tick, at, player.Direction);
     }
 
     /// 공격을 누르면 그 로직 tick부터 공격한다. 공격이 끝나기 전이나 죽어 있을 때 누른 것은 서버도 무시하므로 false다(docs/adr/0023).
