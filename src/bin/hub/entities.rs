@@ -1,0 +1,756 @@
+use std::collections::HashMap;
+use std::vec::Drain;
+
+use bytes::{Bytes, BytesMut};
+use metrics::{Counter, counter};
+use prost::Message;
+use tracing::{debug, info, warn};
+use x2::net::{Channel, PeerId};
+use x2::proto::packet::Body;
+use x2::proto::{Despawn, EntityMessage, EntityState, Packet, Spawn, Spawned, ToClient, Update};
+
+use crate::zones::{Zone, Zones};
+
+// hub의 현재 tick보다 이만큼까지 앞선 Update는 받는다. 조금 앞선 node의 tick N은 hub tick N−1에 도착하므로 1은 있어야 하고,
+// 동기화가 내는 앞섬(최악 20ms 안팎)은 1 tick 안이다. 1을 여유로 더했다.
+const MAX_LEAD_TICKS: u64 = 2;
+// EntityState의 머리를 쓰는 버퍼 덩어리. node가 Update를 쓰는 버퍼와 같은 크기다.
+const HEAD_BUF: usize = 64 * 1024;
+
+/// entity table의 한 칸: 최신 상태, spawn한 클라이언트(gw, gw가 매긴 클라이언트 번호). spawn 목록의 entity는 클라이언트가 없다.
+struct Entity {
+    update: Update,
+    client: Option<(PeerId, u32)>,
+}
+
+/// 쥐고 있는 spawn 요청: 요청한 클라이언트(gw, gw가 매긴 클라이언트 번호)와 위치와 게임이 정한 내용. spawn 목록의 요청은 클라이언트가 없다.
+pub struct SpawnRequest {
+    pub client: Option<(PeerId, u32)>,
+    pub x: f32,
+    pub y: f32,
+    pub content: Bytes,
+}
+
+/// 보낼 곳
+#[derive(Debug, PartialEq)]
+pub enum To {
+    Node(PeerId),
+    Gw(PeerId),
+    Gws,
+    /// 모든 node와 gw. Despawn을 보낸다.
+    All,
+}
+
+/// 보낼 것 하나: head 뒤에 body를 이어 to에 channel로 보낸다.
+pub struct Out {
+    pub to: To,
+    pub channel: Channel,
+    pub head: Bytes,
+    pub body: Bytes,
+}
+
+/// 이유 하나로 버린 Update의 counter와 그 `reason` 라벨 값. 라벨 값은 로그에도 쓴다.
+struct Dropped {
+    reason: &'static str,
+    counter: Counter,
+}
+
+impl Dropped {
+    fn new(reason: &'static str) -> Self {
+        Self {
+            reason,
+            counter: counter!("updates_dropped_total", "reason" => reason),
+        }
+    }
+}
+
+/// 필드 하나만 든 `Packet` 바이트에서 `Packet` 머리(그 필드의 key와 길이)를 뗀 나머지, 곧 body 메시지의 바이트.
+/// 길이가 나머지 전부와 맞지 않으면(다른 필드가 더 있으면) None이다.
+fn body_of(mut packet: Bytes) -> Option<Bytes> {
+    prost::encoding::decode_key(&mut packet).ok()?;
+    let len = prost::encoding::decode_varint(&mut packet).ok()?;
+    (len == packet.len() as u64).then_some(packet)
+}
+
+/// entity table과 쥐고 있는 spawn 요청. 소켓과 시계 없이 요청을 받아 보낼 것을 돌려준다.
+pub struct Entities {
+    entities: HashMap<u32, Entity>, // entity id → Entity
+    next_id: u32,                   // 다음 spawn에 매길 entity id
+    held: Vec<SpawnRequest>,        // 소유 node가 없는 구역으로 온 spawn 요청. 온 순서대로다.
+    out: Vec<Out>,                  // 돌려줄 보낼 것. 요청마다 비우고 다시 쓴다.
+    // EntityState의 머리를 앞에서부터 잘라 쓴다. 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
+    heads: BytesMut,
+    receivers: Vec<PeerId>, // Update 하나의 새 위치를 받을 node. Update마다 비우고 다시 쓴다.
+    updates_received: Counter,
+    unknown_id: Dropped,
+    not_authority: Dropped,
+    late_or_duplicate: Dropped,
+    too_far_ahead: Dropped,
+    not_single_field: Dropped,
+}
+
+impl Entities {
+    /// held를 쥐고 시작한다.
+    pub fn new(held: Vec<SpawnRequest>) -> Self {
+        Self {
+            entities: HashMap::new(),
+            next_id: 0,
+            held,
+            out: Vec::new(),
+            heads: BytesMut::with_capacity(HEAD_BUF),
+            receivers: Vec::new(),
+            updates_received: counter!("updates_received_total"),
+            // 이유마다 미리 등록해 0부터 낸다. 처음 나타난 시계열의 첫 증가는 rate에 잡히지 않는다.
+            unknown_id: Dropped::new("unknown_id"),
+            not_authority: Dropped::new("not_authority"),
+            late_or_duplicate: Dropped::new("late_or_duplicate"),
+            too_far_ahead: Dropped::new("too_far_ahead"),
+            not_single_field: Dropped::new("not_single_field"),
+        }
+    }
+
+    /// 클라이언트 client(gw, gw가 매긴 클라이언트 번호)의 spawn 요청을 구역 zone의 소유 node owner(peer, node 번호)에 넘긴다.
+    /// 소유 node가 없으면 쥐고 있는다. hub는 게임 상태를 만들 수 없어 id도 넘길 때 매긴다(docs/adr/0012).
+    pub fn spawn(
+        &mut self,
+        (peer, client): (PeerId, u32),
+        Spawn { x, y, content, .. }: Spawn,
+        zone: u32,
+        owner: Option<(PeerId, u32)>,
+    ) -> Drain<'_, Out> {
+        let request = SpawnRequest {
+            client: Some((peer, client)),
+            x,
+            y,
+            content,
+        };
+        match owner {
+            Some(owner) => self.place(request, zone, owner),
+            None => {
+                info!(
+                    ?peer,
+                    client, x, y, zone, "spawn held: no node owns the zone"
+                );
+                self.held.push(request);
+            }
+        }
+        self.out.drain(..)
+    }
+
+    /// 구역 zone의 소유 node가 owner(peer, node 번호)로 정해졌다. 그 구역으로 온 spawn 요청을 쥐고 있었으면 온 순서대로 넘긴다.
+    pub fn owner_changed(
+        &mut self,
+        zones: &Zones,
+        zone: u32,
+        owner: (PeerId, u32),
+    ) -> Drain<'_, Out> {
+        let mut held = std::mem::take(&mut self.held);
+        for request in held.extract_if(.., |r| zones.zone_of(r.x, r.y) == zone) {
+            self.place(request, zone, owner);
+        }
+        self.held = held;
+        self.out.drain(..)
+    }
+
+    /// gw의 클라이언트 client가 떠났다. 그 클라이언트가 spawn한 entity를 despawn하고, 쥔 그 클라이언트의 spawn 요청은 버린다.
+    pub fn client_left(&mut self, gw: PeerId, client: u32) -> Drain<'_, Out> {
+        self.despawn(|c| c == (gw, client));
+        self.held.retain(|r| r.client != Some((gw, client)));
+        self.out.drain(..)
+    }
+
+    /// gw가 끊겼다. 그 gw의 클라이언트가 spawn한 entity를 despawn하고, 쥔 그 클라이언트들의 spawn 요청은 버린다.
+    pub fn gw_disconnected(&mut self, gw: PeerId) -> Drain<'_, Out> {
+        self.despawn(|c| c.0 == gw);
+        self.held.retain(|r| r.client.is_none_or(|c| c.0 != gw));
+        self.out.drain(..)
+    }
+
+    /// node peer가 보낸 Update u를 받는다. payload는 u를 담아 받은 Packet 바이트다. 버리면 그 이유(`updates_dropped_total`의 `reason` 라벨 값)를 돌려준다.
+    pub fn update(
+        &mut self,
+        zones: &Zones,
+        peer: PeerId,
+        payload: Bytes,
+        u: Update,
+        now_tick: u64,
+    ) -> Result<Drain<'_, Out>, &'static str> {
+        self.updates_received.increment(1);
+        // table에 없는 id(despawn된 entity의 늦은 Update 포함), 권한 node가 아닌 node가 보낸 것, 늦게 온 것, 중복, 너무 앞선 것은 버린다.
+        // 권한 node는 hub가 아는 최신 위치를 담은 구역을 그 tick에 맡은 node다. 구역 배치도 그 tick의 것이다.
+        // 여러 이유에 걸려도 아래 순서로 처음 걸린 하나로만 세어, 받은 수가 받아들인 수와 버린 수의 합이 된다.
+        let Some(e) = self.entities.get_mut(&u.id) else {
+            debug!(
+                ?peer,
+                id = u.id,
+                tick = u.tick,
+                "update dropped: unknown id"
+            );
+            self.unknown_id.counter.increment(1);
+            return Err(self.unknown_id.reason);
+        };
+        let from = zones.zone_at(e.update.x, e.update.y, u.tick);
+        let dropped = if zones.authority(from, u.tick) != Some(peer) {
+            Some(&self.not_authority)
+        } else if u.tick <= e.update.tick {
+            Some(&self.late_or_duplicate)
+        } else if u.tick > now_tick + MAX_LEAD_TICKS {
+            Some(&self.too_far_ahead)
+        } else {
+            None
+        };
+        if let Some(Dropped { reason, counter }) = dropped {
+            debug!(
+                ?peer,
+                zone = from,
+                id = u.id,
+                tick = u.tick,
+                now_tick,
+                reason,
+                "update dropped"
+            );
+            counter.increment(1);
+            return Err(reason);
+        }
+        // Update는 EntityState의 payload로 다시 인코딩하지 않고 넘긴다. node가 보낸 Packet에는 Update 필드 하나만 있다.
+        let Some(update) = body_of(payload.clone()) else {
+            warn!(
+                ?peer,
+                id = u.id,
+                "update dropped: not a single-field packet"
+            );
+            self.not_single_field.counter.increment(1);
+            return Err(self.not_single_field.reason);
+        };
+        let to = zones.zone_at(u.x, u.y, u.tick);
+        debug!(
+            ?peer,
+            zone = to,
+            id = u.id,
+            tick = u.tick,
+            now_tick,
+            x = u.x,
+            y = u.y,
+            "update"
+        );
+        // 받은 바이트를 다시 인코딩하지 않고, 구역+halo가 새 위치를 담는 node에 넘긴다(docs/adr/0022). 권한 node는 빼고 넘긴다.
+        // 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 넘긴다.
+        // 직전 위치만 담던 node에는 벗어나는 이 Update를 Ordered로 넘긴다. 잃으면 그 node에 ghost가 마지막 위치에 남는다.
+        let staying = if to == from {
+            Channel::Unreliable
+        } else {
+            Channel::Ordered
+        };
+        let receivers = &mut self.receivers;
+        receivers.clear();
+        receivers.extend(zones.receivers(u.x, u.y, u.tick));
+        let exited = zones
+            .receivers(e.update.x, e.update.y, u.tick)
+            .filter(|p| !receivers.contains(p));
+        let nodes = receivers
+            .iter()
+            .map(|&p| (p, staying))
+            .chain(exited.map(|p| (p, Channel::Ordered)));
+        for (other, channel) in nodes {
+            if other != peer {
+                self.out.push(Out {
+                    to: To::Node(other),
+                    channel,
+                    head: Bytes::new(),
+                    body: payload.clone(),
+                });
+            }
+        }
+        EntityState {
+            update: None,
+            zone: to,
+        }
+        .encode_head(update.len(), &mut self.heads);
+        self.out.push(Out {
+            to: To::Gws,
+            channel: Channel::Unreliable,
+            head: self.heads.split().freeze(),
+            body: update,
+        });
+        if to != from {
+            info!(id = u.id, from, to, tick = u.tick, "zone crossed");
+        }
+        e.update = u;
+        Ok(self.out.drain(..))
+    }
+
+    /// node의 step이 보낸 entity 메시지와, 권한 node가 아니라서 node가 되돌린 것. payload는 entity id에게 가는 그 메시지를 담아 받은 Packet 바이트다.
+    /// hub가 아는 최신 위치를 tick에 맡은 권한 node에 받은 바이트 그대로 넘긴다. despawn된 entity에게 가는 것은 버린다(docs/adr/0023).
+    pub fn node_message(&self, zones: &Zones, id: u32, tick: u64, payload: Bytes) -> Option<Out> {
+        let node = Self::authority(zones, self.entities.get(&id)?, tick)?;
+        Some(Out {
+            to: To::Node(node),
+            channel: Channel::Unordered,
+            head: Bytes::new(),
+            body: payload,
+        })
+    }
+
+    /// 구역 range와 그 halo가 담는 entity의 최신 상태. join한 node의 Welcome에 담는다.
+    pub fn reaching(&self, range: &Zone, halo: f32) -> Vec<Update> {
+        self.entities
+            .values()
+            .filter(|e| range.reaches(e.update.x, e.update.y, halo))
+            .map(|e| e.update.clone())
+            .collect()
+    }
+
+    /// entity마다 hub가 아는 최신 위치. 분할 선을 정할 때 쓴다.
+    pub fn positions(&self) -> impl Iterator<Item = (f32, f32)> + '_ {
+        self.entities.values().map(|e| (e.update.x, e.update.y))
+    }
+
+    /// gone이 고른 클라이언트가 spawn한 entity를 table에서 지우고, Despawn을 모든 node와 gw에 보낼 것에 더한다.
+    fn despawn(&mut self, gone: impl Fn((PeerId, u32)) -> bool) {
+        let out = &mut self.out;
+        self.entities.retain(|&id, e| {
+            if !e.client.is_some_and(&gone) {
+                return true;
+            }
+            info!(id, "despawn");
+            out.push(Out {
+                to: To::All,
+                channel: Channel::Ordered,
+                head: Bytes::new(),
+                body: Packet {
+                    body: Some(Body::Despawn(Despawn { id })),
+                }
+                .encode_to_vec()
+                .into(),
+            });
+            false
+        });
+    }
+
+    /// entity table의 entity 수
+    pub fn len(&self) -> usize {
+        self.entities.len()
+    }
+
+    /// 요청에 id를 매겨 entity table에 적고, 요청한 클라이언트가 있으면 Spawned를, 구역 zone의 소유 node(peer, node 번호)에 Spawn을 보낼 것에 더한다.
+    /// Spawn에는 요청한 클라이언트가 있는지를 from_client로 적는다. 클라이언트가 적은 값은 쓰지 않는다(docs/adr/0021).
+    fn place(
+        &mut self,
+        SpawnRequest {
+            client,
+            x,
+            y,
+            content,
+        }: SpawnRequest,
+        zone: u32,
+        (owner, node): (PeerId, u32),
+    ) {
+        let id = self.next_id;
+        self.next_id += 1;
+        info!(?client, id, x, y, zone, node, "spawn");
+        self.entities.insert(
+            id,
+            Entity {
+                update: Update {
+                    id,
+                    tick: 0,
+                    x,
+                    y,
+                    state: Bytes::new(),
+                },
+                client,
+            },
+        );
+        if let Some((gw, client)) = client {
+            let spawned = Bytes::from(
+                Packet {
+                    body: Some(Body::Spawned(Spawned { id })),
+                }
+                .encode_to_vec(),
+            );
+            let mut head = BytesMut::new();
+            ToClient {
+                client,
+                payload: Bytes::new(),
+            }
+            .encode_head(spawned.len(), &mut head);
+            self.out.push(Out {
+                to: To::Gw(gw),
+                channel: Channel::Ordered,
+                head: head.freeze(),
+                body: spawned,
+            });
+        }
+        self.out.push(Out {
+            to: To::Node(owner),
+            channel: Channel::Ordered,
+            head: Bytes::new(),
+            body: Bytes::from(
+                Packet {
+                    body: Some(Body::Spawn(Spawn {
+                        id,
+                        x,
+                        y,
+                        content,
+                        from_client: client.is_some(),
+                    })),
+                }
+                .encode_to_vec(),
+            ),
+        });
+    }
+
+    /// entity e를 tick에 움직이는 node. hub가 아는 최신 위치를 담은 구역을 그 tick에 맡은 node다.
+    fn authority(zones: &Zones, e: &Entity, tick: u64) -> Option<PeerId> {
+        zones.authority(zones.zone_at(e.update.x, e.update.y, tick), tick)
+    }
+
+    /// 클라이언트 client가 entity id에게 보낸 것(입력, entity 메시지)을 tick에 넘길 node.
+    /// 그 클라이언트가 spawn한 entity가 아니거나(없는 entity, 남의 entity) 권한 node가 없는 구역이면 None이다.
+    fn client_route(
+        &self,
+        zones: &Zones,
+        client: (PeerId, u32),
+        id: u32,
+        tick: u64,
+    ) -> Option<PeerId> {
+        self.entities
+            .get(&id)
+            .filter(|e| e.client == Some(client))
+            .and_then(|e| Self::authority(zones, e, tick))
+    }
+
+    /// 클라이언트 client가 entity id에게 보낸 입력 payload를, hub가 아는 위치를 담은 구역을 입력의 tick에 맡은 node에 받은 바이트 그대로 넘긴다(docs/adr/0018).
+    /// 이양은 미래 tick으로 미리 정해져 있어, 이양 tick 뒤의 입력은 새 소유 node로 간다.
+    /// 없는 entity나 남의 entity를 가리킨 입력, 권한 node가 없는 구역의 입력은 버린다.
+    pub fn input(
+        &self,
+        zones: &Zones,
+        client: (PeerId, u32),
+        id: u32,
+        tick: u64,
+        payload: Bytes,
+    ) -> Option<Out> {
+        let node = self.client_route(zones, client, id, tick)?;
+        Some(Out {
+            to: To::Node(node),
+            channel: Channel::Unreliable,
+            head: Bytes::new(),
+            body: payload,
+        })
+    }
+
+    /// 클라이언트 client가 보낸 entity 메시지 m도 입력처럼 그 entity를 spawn한 클라이언트의 것만, tick의 권한 node에 넘긴다.
+    /// 클라이언트가 from_client에 무엇을 적었든 켜서, 게임이 클라이언트가 보낼 수 있는 내용만 받게 한다(docs/adr/0023).
+    pub fn client_message(
+        &self,
+        zones: &Zones,
+        client: (PeerId, u32),
+        m: EntityMessage,
+        tick: u64,
+    ) -> Option<Out> {
+        let node = self.client_route(zones, client, m.id, tick)?;
+        let m = EntityMessage {
+            from_client: true,
+            ..m
+        };
+        Some(Out {
+            to: To::Node(node),
+            channel: Channel::Unordered,
+            head: Bytes::new(),
+            body: Packet {
+                body: Some(Body::EntityMessage(m)),
+            }
+            .encode_to_vec()
+            .into(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zones::tests::{owned_grid, peer};
+    use x2::SIM_TICK;
+
+    /// run처럼 (x, y)를 담은 구역의 소유 node에 client의 spawn을 넘긴다. node 번호는 0으로 둔다.
+    fn spawn(
+        entities: &mut Entities,
+        zones: &Zones,
+        client: (PeerId, u32),
+        x: f32,
+        y: f32,
+    ) -> Vec<Out> {
+        let zone = zones.zone_of(x, y);
+        let at = Spawn {
+            x,
+            y,
+            ..Default::default()
+        };
+        let owner = zones.owner(zone).map(|p| (p, 0));
+        entities.spawn(client, at, zone, owner).collect()
+    }
+
+    /// 클라이언트가 보낸 입력은 그 클라이언트가 spawn한 entity의 권한 node로만 간다. 남의 entity나 없는 entity에게 가는 것은 버린다.
+    #[test]
+    fn a_client_input_reaches_only_the_entity_it_spawned() {
+        let (zones, now) = owned_grid();
+        let tick = now / SIM_TICK.as_micros() as u64;
+        let (mine, other) = ((peer(100), 1), (peer(100), 2));
+        let mut entities = Entities::new(Vec::new());
+        spawn(&mut entities, &zones, mine, 100.0, 100.0); // id 0
+        spawn(&mut entities, &zones, mine, 600.0, 100.0); // id 1
+        spawn(&mut entities, &zones, other, 100.0, 100.0); // id 2
+        let input = Bytes::from_static(b"input");
+        let to = |id| {
+            entities
+                .input(&zones, mine, id, tick, input.clone())
+                .map(|out| out.to)
+        };
+
+        assert_eq!(to(0), Some(To::Node(peer(1))));
+        assert_eq!(to(1), Some(To::Node(peer(2))));
+        assert_eq!(to(2), None);
+        assert_eq!(to(3), None);
+    }
+
+    /// 클라이언트가 보낸 entity 메시지는 클라이언트가 무엇을 적었든 클라이언트의 것으로 표시해 권한 node에 넘긴다. id와 내용은 그대로다.
+    #[test]
+    fn a_client_entity_message_is_marked_as_from_a_client() {
+        let (zones, now) = owned_grid();
+        let tick = now / SIM_TICK.as_micros() as u64;
+        let mine = (peer(100), 1);
+        let mut entities = Entities::new(Vec::new());
+        spawn(&mut entities, &zones, mine, 100.0, 100.0); // id 0
+        for from_client in [false, true] {
+            let sent = EntityMessage {
+                id: 0,
+                content: Bytes::from_static(b"hit"),
+                from_client,
+            };
+            let out = entities.client_message(&zones, mine, sent, tick).unwrap();
+            assert_eq!(out.to, To::Node(peer(1)));
+            let Packet {
+                body: Some(Body::EntityMessage(forwarded)),
+            } = Packet::decode(out.body).unwrap()
+            else {
+                panic!("not an entity message")
+            };
+            assert_eq!(
+                forwarded,
+                EntityMessage {
+                    id: 0,
+                    content: Bytes::from_static(b"hit"),
+                    from_client: true,
+                }
+            );
+        }
+    }
+
+    /// 보낼 것 하나의 곳과 head와 body를 이은 Packet의 body
+    fn sent(out: Out) -> (To, Body) {
+        let packet = Packet::decode([out.head, out.body].concat().as_slice()).unwrap();
+        (out.to, packet.body.unwrap())
+    }
+
+    fn spawned(client: u32, id: u32) -> Body {
+        Body::ToClient(ToClient {
+            client,
+            payload: Packet {
+                body: Some(Body::Spawned(Spawned { id })),
+            }
+            .encode_to_vec()
+            .into(),
+        })
+    }
+
+    /// 소유 node가 없는 구역으로 온 spawn 요청은 쥐고 있다가, 그 구역의 소유 node가 정해지면 그때 id를 매겨 넘긴다. 다른 구역의 요청은 계속 쥔다.
+    #[test]
+    fn a_held_spawn_goes_to_the_new_owner_of_its_zone() {
+        let (zones, _) = owned_grid();
+        let npc = SpawnRequest {
+            client: None,
+            x: 100.0,
+            y: 100.0,
+            content: Bytes::from_static(b"npc"),
+        };
+        let mut entities = Entities::new(vec![npc]);
+        let at = Spawn {
+            x: 600.0,
+            y: 100.0,
+            ..Default::default()
+        };
+        assert_eq!(entities.spawn((peer(100), 1), at, 1, None).count(), 0);
+
+        let zone0: Vec<_> = entities
+            .owner_changed(&zones, 0, (peer(1), 0))
+            .map(sent)
+            .collect();
+        let zone1: Vec<_> = entities
+            .owner_changed(&zones, 1, (peer(2), 1))
+            .map(sent)
+            .collect();
+
+        let npc = Spawn {
+            id: 0,
+            x: 100.0,
+            y: 100.0,
+            content: Bytes::from_static(b"npc"),
+            from_client: false,
+        };
+        assert_eq!(zone0, [(To::Node(peer(1)), Body::Spawn(npc))]);
+        let player = Spawn {
+            id: 1,
+            x: 600.0,
+            y: 100.0,
+            content: Bytes::new(),
+            from_client: true,
+        };
+        assert_eq!(
+            zone1,
+            [
+                (To::Gw(peer(100)), spawned(1, 1)),
+                (To::Node(peer(2)), Body::Spawn(player)),
+            ]
+        );
+    }
+
+    /// 떠난 클라이언트가 spawn한 entity만 despawn되고, 그 클라이언트의 쥔 spawn 요청은 소유 node가 정해져도 넘기지 않는다.
+    #[test]
+    fn a_leaving_client_despawns_its_entities_and_cancels_its_held_spawns() {
+        let (zones, now) = owned_grid();
+        let tick = now / SIM_TICK.as_micros() as u64;
+        let (mine, other) = ((peer(100), 1), (peer(100), 2));
+        let mut entities = Entities::new(Vec::new());
+        spawn(&mut entities, &zones, mine, 100.0, 100.0); // id 0
+        spawn(&mut entities, &zones, other, 100.0, 100.0); // id 1
+        let at = Spawn {
+            x: 600.0,
+            y: 100.0,
+            ..Default::default()
+        };
+        assert_eq!(entities.spawn(mine, at, 1, None).count(), 0);
+
+        let left: Vec<_> = entities.client_left(mine.0, mine.1).map(sent).collect();
+
+        assert_eq!(left, [(To::All, Body::Despawn(Despawn { id: 0 }))]);
+        assert_eq!(entities.len(), 1);
+        assert!(
+            entities
+                .input(&zones, other, 1, tick, Bytes::new())
+                .is_some()
+        );
+        assert_eq!(entities.owner_changed(&zones, 1, (peer(2), 1)).count(), 0);
+    }
+
+    /// 끊긴 gw의 클라이언트가 spawn한 entity만 despawn되고, 그 클라이언트들의 쥔 spawn 요청만 버린다. spawn 목록의 요청은 계속 쥔다.
+    #[test]
+    fn a_disconnected_gw_despawns_its_clients_entities_and_cancels_their_held_spawns() {
+        let (zones, _) = owned_grid();
+        let (gone, stays) = (peer(100), peer(101));
+        let npc = SpawnRequest {
+            client: None,
+            x: 600.0,
+            y: 100.0,
+            content: Bytes::new(),
+        };
+        let mut entities = Entities::new(vec![npc]);
+        spawn(&mut entities, &zones, (gone, 1), 100.0, 100.0); // id 0
+        spawn(&mut entities, &zones, (gone, 2), 100.0, 100.0); // id 1
+        spawn(&mut entities, &zones, (stays, 1), 100.0, 100.0); // id 2
+        let at = Spawn {
+            x: 600.0,
+            y: 100.0,
+            ..Default::default()
+        };
+        assert_eq!(entities.spawn((gone, 1), at, 1, None).count(), 0);
+
+        let mut despawned: Vec<_> = entities
+            .gw_disconnected(gone)
+            .map(|out| match sent(out) {
+                (To::All, Body::Despawn(Despawn { id })) => id,
+                other => panic!("not a despawn: {other:?}"),
+            })
+            .collect();
+        despawned.sort();
+
+        assert_eq!(despawned, [0, 1]);
+        assert_eq!(entities.len(), 1);
+        let released: Vec<_> = entities
+            .owner_changed(&zones, 1, (peer(2), 1))
+            .map(sent)
+            .collect();
+        assert!(matches!(
+            released[..],
+            [(
+                To::Node(_),
+                Body::Spawn(Spawn {
+                    from_client: false,
+                    ..
+                })
+            )]
+        ));
+    }
+
+    fn payload(u: &Update) -> Bytes {
+        Packet {
+            body: Some(Body::Update(u.clone())),
+        }
+        .encode_to_vec()
+        .into()
+    }
+
+    /// 권한 node가 보낸 제때의 Update만 받아 gw에 넘기고 table을 고친다. 버리는 이유가 여럿이면 없는 id, 권한 node 아님, 늦음·중복, 너무 앞섬, 필드 하나가 아님의 순서로 처음 걸린 것이다.
+    #[test]
+    fn an_update_is_accepted_only_from_the_authority_in_time() {
+        let (zones, now) = owned_grid();
+        let tick = now / SIM_TICK.as_micros() as u64;
+        let mut entities = Entities::new(Vec::new());
+        spawn(&mut entities, &zones, (peer(100), 1), 100.0, 100.0); // id 0
+        let (authority, other) = (peer(1), peer(2));
+        let u = Update {
+            id: 0,
+            tick: tick + 1,
+            x: 110.0,
+            y: 100.0,
+            state: Bytes::from_static(b"state"),
+        };
+        let mut update = |peer, u: Update, payload: Bytes| {
+            entities
+                .update(&zones, peer, payload, u, tick)
+                .map(|outs| outs.map(sent).collect::<Vec<_>>())
+        };
+
+        let unknown = Update { id: 9, ..u.clone() };
+        assert_eq!(
+            update(authority, unknown.clone(), payload(&unknown)),
+            Err("unknown_id")
+        );
+        assert_eq!(update(other, u.clone(), payload(&u)), Err("not_authority"));
+        let ahead = Update {
+            tick: tick + 3,
+            ..u.clone()
+        };
+        assert_eq!(
+            update(authority, ahead.clone(), payload(&ahead)),
+            Err("too_far_ahead")
+        );
+        let two_fields = [payload(&u), payload(&u)].concat().into();
+        assert_eq!(
+            update(authority, u.clone(), two_fields),
+            Err("not_single_field")
+        );
+        let state = EntityState {
+            update: Some(u.clone()),
+            zone: 0,
+        };
+        assert_eq!(
+            update(authority, u.clone(), payload(&u)),
+            Ok(vec![(To::Gws, Body::EntityState(state))])
+        );
+        assert_eq!(
+            update(authority, u.clone(), payload(&u)),
+            Err("late_or_duplicate")
+        );
+    }
+}
