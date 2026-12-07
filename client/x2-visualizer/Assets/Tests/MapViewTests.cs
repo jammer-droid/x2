@@ -225,4 +225,23 @@ public class MapViewTests
         Assert.AreEqual((10f, 5f), map.Walk(9.5f, 5, Direction.Right, 0, 10));
         Assert.AreEqual((5f, 0f), map.Walk(5, 0.25f, Direction.Down, 0, 10));
     }
+
+    [Test]
+    public void ScatterPutsDistinctPositionsAroundThePointInsideTheWorld()
+    {
+        var map = Field(100, 100);
+        // 월드 한가운데와 구석에서 흩는다. 구석에서는 둘레의 4분의 3이 월드 밖이다.
+        foreach (var (x, y) in new[] { (50f, 50f), (0f, 0f), (100f, 3f) })
+        {
+            var at = map.Scatter(x, y, 50, 20);
+            Assert.AreEqual(50, at.Length);
+            Assert.AreEqual(50, at.Distinct().Count(), $"({x}, {y})");
+            foreach (var (px, py) in at)
+            {
+                Assert.That(px, Is.InRange(0f, 100f));
+                Assert.That(py, Is.InRange(0f, 100f));
+                Assert.That(Math.Sqrt((px - x) * (px - x) + (py - y) * (py - y)), Is.LessThanOrEqualTo(20), $"({px}, {py}) from ({x}, {y})");
+            }
+        }
+    }
 }

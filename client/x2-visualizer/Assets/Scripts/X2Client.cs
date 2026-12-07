@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Google.Protobuf;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.Tilemaps;
 using UnityEngine.UI;
 using X2;
@@ -16,10 +18,12 @@ using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.Player
 /// 다른 entity는 받은 EntityState로 그린다. 플레이어는 닌자 캐릭터로 그린다.
 /// 다친 entity 위에는 HP 막대를 그리고, 죽은 entity는 되살아날 때까지 숨긴다. 내 플레이어가 되살아나면 그 자리에서 예측을 다시 시작한다.
 /// 서버 좌표 (x, y)를 Unity (x, y)에 그대로 놓는다. 서버 좌표 1이 타일 한 칸이다.
-/// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다.
+/// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다. 전체 맵 옆에는 컨트롤 패널이 함께 켜진다.
+/// 전체 맵을 누르면 그 자리를 찍고, 패널의 [spawn]으로 찍은 지점 둘레에 정한 수만큼 NPC를 spawn한다.
 public class X2Client : MonoBehaviour
 {
     [SerializeField] string gwAddress = "127.0.0.1:9003";
+    [SerializeField] Theme theme; // UI의 그림, 글꼴, 색, 여백
     // 몬스터 말고는 그림이 모두 Ninja Adventure pack(CC0)의 것이다. 칸은 16px이고 칸 사이에 틈이 없다.
     [SerializeField] Texture2D floor, water, nature, house; // 타일 시트: 풀과 길, 물, 나무와 풀꽃, 건물
     [SerializeField] Texture2D plant, ripples, flag; // 움직이는 그림: 꽃, 물결, 깃발. 프레임 4장이 옆으로 놓여 있다.
@@ -57,6 +61,10 @@ public class X2Client : MonoBehaviour
     const float BarHeight = 0.15f;
     // 움직이는 타일의 프레임이 1초에 넘어가는 장 수
     const float TileRate = 4;
+    // 컨트롤 패널이 NPC를 흩는 반경(칸). 전체 맵에서 NPC 50의 표시가 덩어리로 뭉치지 않고 찍은 지점 둘레로 보이는 넓이다.
+    const float SpawnRadius = 40;
+    // 화면 가장자리와 컨트롤 패널, 전체 맵 사이의 여백(화면 픽셀)
+    const float Margin = 16;
     // 얹는 그림이 놓인 시트. Plant와 Flag는 프레임 4장이 옆으로 놓인 움직이는 그림이다.
     public enum Sheet { Nature, House, Plant, Flag }
     static readonly (Key key, Direction direction)[] keys =
@@ -149,13 +157,19 @@ public class X2Client : MonoBehaviour
     IntPtr client;
     MapView view; // 서버가 준 맵. 받기 전에는 null이다.
     bool spawnSent;
-    uint? mine; // Spawned로 받은 내 entity id
-    Prediction prediction; // 내 플레이어의 예측. Spawned를 받으면 만든다.
+    uint? mine; // 첫 Spawned로 받은 내 entity id
+    Prediction prediction; // 내 플레이어의 예측. 첫 Spawned를 받으면 만든다.
     Facing myFacing = Facing.Down; // 내 플레이어를 그린 보는 쪽. 예측하는 동안 로컬 입력의 방향으로 바꾼다.
     Camera cam;
     Image loading; // 로딩 화면. 맵을 받으면 끈다.
     Image mapScreen; // 전체 맵 화면. 화면을 어둡게 덮는 바탕이고 M으로 켜고 끈다.
     RawImage fullMap; // 전체 맵 화면 안의 맵 그림. 처음 켤 때 그린다.
+    Text status; // 내 플레이어의 구역과 경험치
+    Image picked; // 전체 맵 위의 찍은 지점. 찍기 전에는 끈다.
+    Vector2 pickedAt; // 찍은 지점의 서버 좌표
+    Text pickedLabel; // 패널에 적는 찍은 지점
+    InputField count; // spawn할 NPC 수
+    Button spawnButton; // 찍은 지점이 생기면 누를 수 있다.
     Sprite[][] walks, ninjaWalks; // 캐릭터마다 걷는 그림 16장. 열 × 4 + 프레임 순서다.
     Sprite monsterSprite; // 몬스터 그림 한 장을 다 덮는 그림
     Sprite[] slashes; // 공격하는 그림의 프레임들. 가운데에 놓는다.
@@ -185,30 +199,95 @@ public class X2Client : MonoBehaviour
         road = Edged(floor, 0, 7);
         lake = Edged(water, 0, 6);
         ripple = Moves(ripples);
-        // UI 레이어. 카메라 앞에 그려 월드를 덮는다.
+        // UI 레이어. 카메라 앞에 그려 월드를 덮는다. 픽셀 그림이 뭉개지지 않게 화면 픽셀에 맞춰 그린다.
         var canvas = new GameObject("UI").AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceCamera;
         canvas.worldCamera = cam;
         canvas.sortingOrder = 3;
-        // 전체 맵 화면은 화면을 덮는 어두운 바탕과 그 안에 화면에 맞춘 맵 그림이고, 꺼 둔다. 그림의 가로세로 비는 맵을 받으면 맞춘다.
+        canvas.pixelPerfect = true;
+        canvas.gameObject.AddComponent<GraphicRaycaster>();
+        new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
+        // 왼쪽 위에 내 플레이어의 구역과 경험치를 적는다.
+        status = theme.Label(canvas.transform, "");
+        status.rectTransform.anchorMin = status.rectTransform.anchorMax = status.rectTransform.pivot = Vector2.up;
+        status.rectTransform.anchoredPosition = new Vector2(Margin, -Margin);
+        // 전체 맵 화면은 화면을 덮는 어두운 바탕과, 왼쪽 위의 컨트롤 패널과, 그 오른쪽에 맞춘 맵 그림이고, 꺼 둔다. 그림의 가로세로 비는 맵을 받으면 맞춘다.
         mapScreen = Cover<Image>("Full Map", canvas.transform);
         mapScreen.color = new Color(0, 0, 0, 0.6f);
+        var panel = ControlPanel(mapScreen.transform);
+        var area = (RectTransform)new GameObject("Area", typeof(RectTransform)).transform;
+        area.SetParent(mapScreen.transform, false);
+        area.anchorMin = Vector2.zero;
+        area.anchorMax = Vector2.one;
+        area.offsetMin = new Vector2(panel.rect.width + 2 * Margin, Margin);
+        area.offsetMax = new Vector2(-Margin, -Margin);
         fullMap = new GameObject("Picture").AddComponent<RawImage>();
-        fullMap.transform.SetParent(mapScreen.transform, false);
+        fullMap.transform.SetParent(area, false);
         fullMap.gameObject.AddComponent<AspectRatioFitter>().aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+        var press = fullMap.gameObject.AddComponent<Button>();
+        press.transition = Selectable.Transition.None;
+        press.onClick.AddListener(Pick);
+        picked = new GameObject("Picked").AddComponent<Image>();
+        picked.transform.SetParent(fullMap.transform, false);
+        picked.rectTransform.sizeDelta = new Vector2(12, 12);
+        picked.color = Color.yellow;
+        picked.raycastTarget = false;
+        picked.enabled = false;
         mapScreen.gameObject.SetActive(false);
         // 로딩 화면은 화면을 덮는 검은 바탕과 글자다. 전체 맵 화면보다 뒤에 만들어 그 위에 그린다.
         loading = Cover<Image>("Loading", canvas.transform);
         loading.color = Color.black;
-        var label = Cover<Text>("Label", loading.transform);
-        label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        label.fontSize = 24;
-        label.alignment = TextAnchor.MiddleCenter;
-        label.text = "맵을 받는 중";
+        theme.Label(loading.transform, "맵을 받는 중").alignment = TextAnchor.MiddleCenter;
 
         client = x2_connect(gwAddress);
         if (client == IntPtr.Zero)
             Debug.LogError($"x2_connect failed: {gwAddress}");
+    }
+
+    /// parent의 왼쪽 위에 놓는 컨트롤 패널. spawn 줄은 개수 입력칸(숫자만 받는다), 찍은 지점, [spawn] 버튼이다.
+    /// 옆에 맵 그림을 놓도록 크기를 바로 정해 돌려준다.
+    RectTransform ControlPanel(Transform parent)
+    {
+        var panel = theme.Panel(parent);
+        panel.anchorMin = panel.anchorMax = panel.pivot = Vector2.up;
+        panel.anchoredPosition = new Vector2(Margin, -Margin);
+        var spawn = theme.Row(panel);
+        theme.Label(spawn, "NPC");
+        count = theme.Field(spawn, 36);
+        count.characterLimit = 4;
+        count.onValidateInput = (_, _, c) => c is >= '0' and <= '9' ? c : '\0';
+        count.text = "10";
+        pickedLabel = theme.Label(spawn, "(-, -)", 80);
+        spawnButton = theme.Button(spawn, "spawn", SpawnNpcs);
+        spawnButton.interactable = false;
+        LayoutRebuilder.ForceRebuildLayoutImmediate(panel);
+        return panel;
+    }
+
+    /// 전체 맵에서 누른 자리의 서버 좌표를 찍은 지점으로 삼아 전체 맵과 패널에 표시하고, [spawn]을 누를 수 있게 한다.
+    void Pick()
+    {
+        var rect = fullMap.rectTransform;
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(rect, Mouse.current.position.ReadValue(), cam, out var local);
+        var at = Rect.PointToNormalized(rect.rect, local);
+        pickedAt = new Vector2(at.x * view.Width, at.y * view.Height);
+        picked.rectTransform.anchorMin = picked.rectTransform.anchorMax = at;
+        picked.enabled = true;
+        pickedLabel.text = $"({pickedAt.x:0}, {pickedAt.y:0})";
+        spawnButton.interactable = true;
+    }
+
+    /// 입력한 수만큼 NPC를 찍은 지점 둘레에 흩어 spawn 요청한다. 내용에는 종류만 적고 게임 상태는 게임이 만든다(docs/adr/0021).
+    void SpawnNpcs()
+    {
+        if (!int.TryParse(count.text, out var n))
+            return;
+        var npc = new Player { Npc = new Npc() }.ToByteString();
+        foreach (var (x, y) in view.Scatter(pickedAt.x, pickedAt.y, n, SpawnRadius))
+        {
+            var packet = new Packet { Spawn = new Spawn { X = x, Y = y, Content = npc } }.ToByteArray();
+            x2_send(client, Ordered, packet, (UIntPtr)packet.Length);
+        }
     }
 
     /// 캐릭터 시트의 걷는 그림 16장. 열 × 4 + 프레임 순서다.
@@ -326,8 +405,12 @@ public class X2Client : MonoBehaviour
                         Receive(packet.EntityState);
                     break;
                 case Packet.BodyOneofCase.Spawned:
-                    mine = packet.Spawned.Id;
-                    prediction = new Prediction(view, packet.Spawned.Id, Debug.Log);
+                    // 내 플레이어의 요청을 맨 먼저 Ordered로 보내므로 첫 Spawned가 내 플레이어다. 뒤의 것은 패널이 spawn한 NPC다.
+                    if (mine == null)
+                    {
+                        mine = packet.Spawned.Id;
+                        prediction = new Prediction(view, packet.Spawned.Id, Debug.Log);
+                    }
                     break;
                 case Packet.BodyOneofCase.Despawn:
                     if (entities.Remove(packet.Despawn.Id, out var gone))
@@ -382,6 +465,8 @@ public class X2Client : MonoBehaviour
             var marker = new GameObject($"marker {u.Id}").AddComponent<Image>();
             marker.transform.SetParent(fullMap.transform, false);
             marker.rectTransform.sizeDelta = new Vector2(8, 8);
+            marker.raycastTarget = false; // 점을 눌러도 맵 그림을 누른 것이다.
+            picked.transform.SetAsLastSibling(); // 찍은 지점은 점들 위에 그린다.
             // 몬스터는 몬스터 그림이고, 플레이어는 닌자 가운데, NPC는 캐릭터 가운데 id로 하나를 고른다.
             var sheets = player.Npc == null && player.Monster == null ? ninjaWalks : walks;
             e = new Entity { renderer = renderer, slash = slash, marker = marker, received = new EntityView(view), walk = sheets[u.Id % sheets.Length], monster = player.Monster != null };
@@ -482,6 +567,7 @@ public class X2Client : MonoBehaviour
                 myFacing = facing;
                 cam.transform.position = new Vector3(p.x, p.y, -10);
                 FillAround(p);
+                status.text = $"구역 {r.Zone}  경험치 {r.Exp}";
             }
         }
     }
@@ -550,12 +636,6 @@ public class X2Client : MonoBehaviour
         texture.SetPixels32(pixels);
         texture.Apply();
         return texture;
-    }
-
-    void OnGUI()
-    {
-        if (mine is uint id && entities.TryGetValue(id, out var e))
-            GUI.Label(new Rect(10, 10, 200, 30), $"구역 {e.received.Zone}  경험치 {e.received.Exp}");
     }
 
     void OnDestroy()
