@@ -182,7 +182,7 @@ public class X2Client : MonoBehaviour
     Vector2 pickedAt; // 찍은 지점의 서버 좌표
     Text pickedLabel; // 패널에 적는 찍은 지점
     InputField count; // spawn할 NPC 수
-    Button spawnButton; // 찍은 지점이 생기면 누를 수 있다.
+    Button spawnButton; // 찍은 지점이 있고 내 플레이어의 Spawned를 받았으면 누를 수 있다.
     readonly ZoneView zones = new(); // 받은 구역 배치
     // 그리고 있는 구역과 이번 frame에 그릴 구역. 구역 번호 순이다.
     List<(ZoneInfo info, bool pending)> drawnZones = new(), shownZones = new();
@@ -299,7 +299,7 @@ public class X2Client : MonoBehaviour
         return panel;
     }
 
-    /// 전체 맵에서 누른 자리의 서버 좌표를 찍은 지점으로 삼아 전체 맵과 패널에 표시하고, [spawn]을 누를 수 있게 한다.
+    /// 전체 맵에서 누른 자리의 서버 좌표를 찍은 지점으로 삼아 전체 맵과 패널에 표시하고, 내 플레이어의 Spawned를 받았으면 [spawn]을 누를 수 있게 한다.
     void Pick()
     {
         var rect = fullMap.rectTransform;
@@ -309,7 +309,7 @@ public class X2Client : MonoBehaviour
         picked.rectTransform.anchorMin = picked.rectTransform.anchorMax = at;
         picked.enabled = true;
         pickedLabel.text = $"({pickedAt.x:0}, {pickedAt.y:0})";
-        spawnButton.interactable = true;
+        spawnButton.interactable = mine != null;
     }
 
     /// 입력한 수만큼 NPC를 찍은 지점 둘레에 흩어 spawn 요청한다. 내용에는 종류만 적고 게임 상태는 게임이 만든다(docs/adr/0021).
@@ -440,11 +440,13 @@ public class X2Client : MonoBehaviour
                         Receive(packet.EntityState);
                     break;
                 case Packet.BodyOneofCase.Spawned:
-                    // 내 플레이어의 요청을 맨 먼저 Ordered로 보내므로 첫 Spawned가 내 플레이어다. 뒤의 것은 패널이 spawn한 NPC다.
+                    // hub는 소유 node가 없는 구역의 spawn을 쥐었다가 소유 node가 생기면 Spawned를 보내므로(docs/adr/0012) Spawned는 요청 순서로 오지 않는다.
+                    // 그래서 내 플레이어의 Spawned를 받기 전에는 [spawn]을 누르지 못하게 해 NPC의 Spawn을 보내지 않는다. 첫 Spawned가 내 플레이어다.
                     if (mine == null)
                     {
                         mine = packet.Spawned.Id;
                         prediction = new Prediction(view, packet.Spawned.Id, Debug.Log);
+                        spawnButton.interactable = picked.enabled;
                     }
                     break;
                 case Packet.BodyOneofCase.Despawn:
@@ -540,13 +542,13 @@ public class X2Client : MonoBehaviour
         var zone = info.Zone;
         if (pending)
         {
-            Button scale = null;
-            scale = theme.Button(row, "증설", () =>
+            Button scaleOutButton = null;
+            scaleOutButton = theme.Button(row, "증설", () =>
             {
-                scale.interactable = false;
+                scaleOutButton.interactable = false;
                 ScaleOut(zone);
             });
-            scale.interactable = !scaledOut.Contains(zone);
+            scaleOutButton.interactable = !scaledOut.Contains(zone);
         }
         else
             theme.Button(row, "분할", () => Split(zone));
