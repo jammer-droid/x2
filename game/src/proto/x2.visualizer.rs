@@ -106,6 +106,7 @@ pub struct Kill {
 /// 타일 종류 하나가 맵에 놓이는 모양.
 /// 그림은 적힌 칸에서 오른쪽으로 width칸, 위로 height칸을 덮는다. 맵에는 그 한 칸에만 적고, 덮인 나머지 칸에는 바닥을 적는다.
 /// ground는 그 밑에 깔린 바닥이다. 바닥인 종류는 자기 자신이다.
+/// blocks면 그림이 덮는 칸이 모두 걸음을 막는다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TileSpec {
     #[prost(enumeration = "TileKind", tag = "1")]
@@ -116,6 +117,8 @@ pub struct TileSpec {
     pub height: u32,
     #[prost(enumeration = "TileKind", tag = "4")]
     pub ground: i32,
+    #[prost(bool, tag = "5")]
+    pub blocks: bool,
 }
 /// 맵. Map.content에 싣는 맵 파일의 내용이다(0017).
 /// kinds에는 타일 종류마다 항목이 하나씩 있다. 맵 생성(game/src/map.rs)의 표가 원본이다.

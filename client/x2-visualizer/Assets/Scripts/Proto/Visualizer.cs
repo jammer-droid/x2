@@ -39,24 +39,25 @@ namespace X2.Visualizer {
             "QXR0YWNrSAASJwoGZGFtYWdlGAIgASgLMhUueDIudmlzdWFsaXplci5EYW1h",
             "Z2VIABIjCgRraWxsGAMgASgLMhMueDIudmlzdWFsaXplci5LaWxsSABCBgoE",
             "a2luZCIICgZBdHRhY2siFgoGRGFtYWdlEgwKBGZyb20YASABKA0iEwoES2ls",
-            "bBILCgNleHAYASABKA0ieQoIVGlsZVNwZWMSJQoEa2luZBgBIAEoDjIXLngy",
-            "LnZpc3VhbGl6ZXIuVGlsZUtpbmQSDQoFd2lkdGgYAiABKA0SDgoGaGVpZ2h0",
-            "GAMgASgNEicKBmdyb3VuZBgEIAEoDjIXLngyLnZpc3VhbGl6ZXIuVGlsZUtp",
-            "bmQiywEKCk1hcENvbnRlbnQSJgoFa2luZHMYASADKAsyFy54Mi52aXN1YWxp",
-            "emVyLlRpbGVTcGVjEg0KBXRpbGVzGAIgASgMEg0KBXdpZHRoGAMgASgNEg4K",
-            "BmhlaWdodBgEIAEoDRIPCgdzdGFydF94GAUgASgNEg8KB3N0YXJ0X3kYBiAB",
-            "KA0SDQoFc3BlZWQYByABKAISEAoIc2ltX3RpY2sYCCABKAISFAoMYXR0YWNr",
-            "X3RpY2tzGAkgASgNEg4KBm1heF9ocBgKIAEoDSpuCglEaXJlY3Rpb24SEgoO",
-            "RElSRUNUSU9OX05PTkUQABIQCgxESVJFQ1RJT05fVVAQARISCg5ESVJFQ1RJ",
-            "T05fRE9XThACEhIKDkRJUkVDVElPTl9MRUZUEAMSEwoPRElSRUNUSU9OX1JJ",
-            "R0hUEAQq2AIKCFRpbGVLaW5kEhMKD1RJTEVfS0lORF9HUkFTUxAAEhIKDlRJ",
-            "TEVfS0lORF9ST0FEEAESEwoPVElMRV9LSU5EX1dBVEVSEAISFAoQVElMRV9L",
-            "SU5EX0ZMT1dFUhADEhIKDlRJTEVfS0lORF9UVUZUEAQSEgoOVElMRV9LSU5E",
-            "X0JVU0gQBRISCg5USUxFX0tJTkRfUk9DSxAGEhIKDlRJTEVfS0lORF9UUkVF",
-            "EAcSFgoSVElMRV9LSU5EX0JJR19UUkVFEAgSEwoPVElMRV9LSU5EX0hPVVNF",
-            "EAkSEgoOVElMRV9LSU5EX1NIT1AQChITCg9USUxFX0tJTkRfU1RBTEwQCxIU",
-            "ChBUSUxFX0tJTkRfQkFSUkVMEAwSEgoOVElMRV9LSU5EX0ZMQUcQDRIUChBU",
-            "SUxFX0tJTkRfU1RBVFVFEA4SEgoOVElMRV9LSU5EX0dBVEUQD2IGcHJvdG8z"));
+            "bBILCgNleHAYASABKA0iiQEKCFRpbGVTcGVjEiUKBGtpbmQYASABKA4yFy54",
+            "Mi52aXN1YWxpemVyLlRpbGVLaW5kEg0KBXdpZHRoGAIgASgNEg4KBmhlaWdo",
+            "dBgDIAEoDRInCgZncm91bmQYBCABKA4yFy54Mi52aXN1YWxpemVyLlRpbGVL",
+            "aW5kEg4KBmJsb2NrcxgFIAEoCCLLAQoKTWFwQ29udGVudBImCgVraW5kcxgB",
+            "IAMoCzIXLngyLnZpc3VhbGl6ZXIuVGlsZVNwZWMSDQoFdGlsZXMYAiABKAwS",
+            "DQoFd2lkdGgYAyABKA0SDgoGaGVpZ2h0GAQgASgNEg8KB3N0YXJ0X3gYBSAB",
+            "KA0SDwoHc3RhcnRfeRgGIAEoDRINCgVzcGVlZBgHIAEoAhIQCghzaW1fdGlj",
+            "axgIIAEoAhIUCgxhdHRhY2tfdGlja3MYCSABKA0SDgoGbWF4X2hwGAogASgN",
+            "Km4KCURpcmVjdGlvbhISCg5ESVJFQ1RJT05fTk9ORRAAEhAKDERJUkVDVElP",
+            "Tl9VUBABEhIKDkRJUkVDVElPTl9ET1dOEAISEgoORElSRUNUSU9OX0xFRlQQ",
+            "AxITCg9ESVJFQ1RJT05fUklHSFQQBCrYAgoIVGlsZUtpbmQSEwoPVElMRV9L",
+            "SU5EX0dSQVNTEAASEgoOVElMRV9LSU5EX1JPQUQQARITCg9USUxFX0tJTkRf",
+            "V0FURVIQAhIUChBUSUxFX0tJTkRfRkxPV0VSEAMSEgoOVElMRV9LSU5EX1RV",
+            "RlQQBBISCg5USUxFX0tJTkRfQlVTSBAFEhIKDlRJTEVfS0lORF9ST0NLEAYS",
+            "EgoOVElMRV9LSU5EX1RSRUUQBxIWChJUSUxFX0tJTkRfQklHX1RSRUUQCBIT",
+            "Cg9USUxFX0tJTkRfSE9VU0UQCRISCg5USUxFX0tJTkRfU0hPUBAKEhMKD1RJ",
+            "TEVfS0lORF9TVEFMTBALEhQKEFRJTEVfS0lORF9CQVJSRUwQDBISCg5USUxF",
+            "X0tJTkRfRkxBRxANEhQKEFRJTEVfS0lORF9TVEFUVUUQDhISCg5USUxFX0tJ",
+            "TkRfR0FURRAPYgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::X2.Visualizer.Direction), typeof(global::X2.Visualizer.TileKind), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -68,7 +69,7 @@ namespace X2.Visualizer {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Attack), global::X2.Visualizer.Attack.Parser, null, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Damage), global::X2.Visualizer.Damage.Parser, new[]{ "From" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Kill), global::X2.Visualizer.Kill.Parser, new[]{ "Exp" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.TileSpec), global::X2.Visualizer.TileSpec.Parser, new[]{ "Kind", "Width", "Height", "Ground" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.TileSpec), global::X2.Visualizer.TileSpec.Parser, new[]{ "Kind", "Width", "Height", "Ground", "Blocks" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.MapContent), global::X2.Visualizer.MapContent.Parser, new[]{ "Kinds", "Tiles", "Width", "Height", "StartX", "StartY", "Speed", "SimTick", "AttackTicks", "MaxHp" }, null, null, null, null)
           }));
     }
@@ -2418,6 +2419,7 @@ namespace X2.Visualizer {
   /// 타일 종류 하나가 맵에 놓이는 모양.
   /// 그림은 적힌 칸에서 오른쪽으로 width칸, 위로 height칸을 덮는다. 맵에는 그 한 칸에만 적고, 덮인 나머지 칸에는 바닥을 적는다.
   /// ground는 그 밑에 깔린 바닥이다. 바닥인 종류는 자기 자신이다.
+  /// blocks면 그림이 덮는 칸이 모두 걸음을 막는다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TileSpec : pb::IMessage<TileSpec>
@@ -2458,6 +2460,7 @@ namespace X2.Visualizer {
       width_ = other.width_;
       height_ = other.height_;
       ground_ = other.ground_;
+      blocks_ = other.blocks_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -2515,6 +2518,18 @@ namespace X2.Visualizer {
       }
     }
 
+    /// <summary>Field number for the "blocks" field.</summary>
+    public const int BlocksFieldNumber = 5;
+    private bool blocks_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Blocks {
+      get { return blocks_; }
+      set {
+        blocks_ = value;
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -2534,6 +2549,7 @@ namespace X2.Visualizer {
       if (Width != other.Width) return false;
       if (Height != other.Height) return false;
       if (Ground != other.Ground) return false;
+      if (Blocks != other.Blocks) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -2545,6 +2561,7 @@ namespace X2.Visualizer {
       if (Width != 0) hash ^= Width.GetHashCode();
       if (Height != 0) hash ^= Height.GetHashCode();
       if (Ground != global::X2.Visualizer.TileKind.Grass) hash ^= Ground.GetHashCode();
+      if (Blocks != false) hash ^= Blocks.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -2579,6 +2596,10 @@ namespace X2.Visualizer {
         output.WriteRawTag(32);
         output.WriteEnum((int) Ground);
       }
+      if (Blocks != false) {
+        output.WriteRawTag(40);
+        output.WriteBool(Blocks);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -2605,6 +2626,10 @@ namespace X2.Visualizer {
         output.WriteRawTag(32);
         output.WriteEnum((int) Ground);
       }
+      if (Blocks != false) {
+        output.WriteRawTag(40);
+        output.WriteBool(Blocks);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -2626,6 +2651,9 @@ namespace X2.Visualizer {
       }
       if (Ground != global::X2.Visualizer.TileKind.Grass) {
         size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Ground);
+      }
+      if (Blocks != false) {
+        size += 1 + 1;
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -2650,6 +2678,9 @@ namespace X2.Visualizer {
       }
       if (other.Ground != global::X2.Visualizer.TileKind.Grass) {
         Ground = other.Ground;
+      }
+      if (other.Blocks != false) {
+        Blocks = other.Blocks;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -2686,6 +2717,10 @@ namespace X2.Visualizer {
             Ground = (global::X2.Visualizer.TileKind) input.ReadEnum();
             break;
           }
+          case 40: {
+            Blocks = input.ReadBool();
+            break;
+          }
         }
       }
     #endif
@@ -2719,6 +2754,10 @@ namespace X2.Visualizer {
           }
           case 32: {
             Ground = (global::X2.Visualizer.TileKind) input.ReadEnum();
+            break;
+          }
+          case 40: {
+            Blocks = input.ReadBool();
             break;
           }
         }
