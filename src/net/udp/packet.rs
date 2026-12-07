@@ -28,6 +28,8 @@ pub const CRC_LEN: usize = 4;
 /// request와 response는 datagram 전체를 이 길이로 0을 채워 보낸다. 서버는 길이가 다르면 버린다.
 /// 주소를 위조한 request가 그보다 큰 challenge를 끌어내지 못하게 한다. MAX_PACKET_SIZE 안이다.
 const PADDED_LEN: usize = 1024;
+/// 패딩한 control에서 crc32와 type 뒤의 길이.
+const PADDED_BODY_LEN: usize = PADDED_LEN - CRC_LEN - 1;
 
 const DATA: u8 = 0;
 const REQUEST: u8 = 1;
@@ -208,7 +210,7 @@ impl Packet {
             }
             // 필드는 적힌 순서대로 읽힌다.
             REQUEST => {
-                control_len(&buf, PADDED_LEN - CRC_LEN - 1)?; // 패딩 내용은 보지 않는다
+                control_len(&buf, PADDED_BODY_LEN)?; // 패딩 내용은 보지 않는다
                 Control::Request {
                     client_salt: buf.get_u64(),
                 }
@@ -221,7 +223,7 @@ impl Packet {
                 }
             }
             RESPONSE => {
-                control_len(&buf, PADDED_LEN - CRC_LEN - 1)?;
+                control_len(&buf, PADDED_BODY_LEN)?;
                 Control::Response {
                     client_salt: buf.get_u64(),
                     server_salt: buf.get_u64(),

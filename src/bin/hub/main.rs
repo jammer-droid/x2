@@ -436,6 +436,7 @@ async fn main() -> Result<()> {
         gw = config.gw_addr,
         "hub listening"
     );
+    // hub는 사설망에만 있어 두 serve 모두 peer 수에 상한을 두지 않는다 (ADR 0007).
     let node_serve = tokio::spawn(udp::serve(
         node_socket,
         "node",
@@ -443,7 +444,7 @@ async fn main() -> Result<()> {
         tokio::signal::ctrl_c(),
         NODE_TIMEOUT,
         NODE_NET_TICK,
-        None, // hub는 사설망에만 있다 (ADR 0007).
+        None,
     ));
     let gw_serve = tokio::spawn(udp::serve(
         gw_socket,
