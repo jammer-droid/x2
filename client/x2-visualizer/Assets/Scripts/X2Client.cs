@@ -33,13 +33,12 @@ public class X2Client : MonoBehaviour
     // [증설]이 실행하는 docker. Unity 에디터는 셸의 PATH를 받지 않아 경로로 적는다.
     [SerializeField] string docker = "/opt/homebrew/bin/docker";
     [SerializeField] Theme theme; // UI의 그림, 글꼴, 색, 여백
-    // 몬스터 말고는 그림이 모두 Ninja Adventure pack(CC0)의 것이다. 칸은 16px이고 칸 사이에 틈이 없다.
+    // 그림은 Ninja Adventure pack(CC0)의 것이다. 칸은 16px이고 칸 사이에 틈이 없다.
     [SerializeField] Texture2D floor, water, nature, house; // 타일 시트: 풀과 길, 물, 나무와 풀꽃, 건물
     [SerializeField] Texture2D plant, ripples, flag; // 움직이는 그림: 꽃, 물결, 깃발. 프레임 4장이 옆으로 놓여 있다.
     // 캐릭터들의 걷는 그림. 칸이 4×4이고, 열은 아래·위·왼쪽·오른쪽을 보는 그림, 행은 걷는 프레임이다.
     // 플레이어는 닌자들 가운데, NPC는 캐릭터들 가운데 id로 하나를 고른다.
     [SerializeField] Texture2D[] characters, ninjas;
-    // 몬스터 그림. Tiny Creatures(CC0)의 16×16 한 장이고 오른쪽을 본다. 걷는 프레임과 방향별 그림이 없다.
     [SerializeField] Texture2D monsterPicture;
     // 공격하는 그림. 32×32 프레임 4장이 옆으로 놓여 있고 오른쪽을 친다.
     [SerializeField] Texture2D slash;
@@ -64,8 +63,6 @@ public class X2Client : MonoBehaviour
     const uint Ordered = 0;
     const uint Unordered = 1;
     const uint Unreliable = 2;
-    // 걷는 프레임이 1초에 넘어가는 장 수
-    const float WalkRate = 8;
     // HP 막대의 높이(칸). 너비는 entity 그림과 같은 한 칸이다.
     const float BarHeight = 0.15f;
     // 움직이는 타일의 프레임이 1초에 넘어가는 장 수
@@ -84,8 +81,6 @@ public class X2Client : MonoBehaviour
     {
         (Key.W, Direction.Up), (Key.S, Direction.Down), (Key.A, Direction.Left), (Key.D, Direction.Right),
     };
-    // 방향마다 캐릭터 그림에서 그쪽을 보는 열. Direction 순서다.
-    static readonly int[] columns = { 0, 1, 0, 2, 3 };
     // 타일 종류마다 전체 맵에 칠하는 색. TileKind 순서다.
     public static readonly Color32[] colors =
     {
@@ -136,7 +131,6 @@ public class X2Client : MonoBehaviour
         public Image marker; // 전체 맵 위의 점
         public EntityView received;
         public Sprite[] walk; // 캐릭터의 걷는 그림. 열 × 4 + 프레임 순서다.
-        public bool monster; // 게임 상태에 몬스터가 있다. 몬스터 그림 한 장을 보는 쪽의 Left대로 좌우로 뒤집어 그린다.
         public SpriteRenderer slash; // 공격하는 그림. 공격하는 동안만 켠다.
         public SpriteRenderer hpBack, hpFill; // HP 막대의 바탕과 남은 HP. 다쳤을 때만 켠다.
     }
@@ -194,7 +188,7 @@ public class X2Client : MonoBehaviour
     Sprite frame; // 구역 테두리. 한 픽셀 테두리를 9-slice로 늘린다.
     RectTransform zoneLayer; // 맵 그림을 덮고 구역 테두리를 담는다. entity의 점과 찍은 지점은 그 위에 그린다.
     Sprite[][] walks, ninjaWalks; // 캐릭터마다 걷는 그림 16장. 열 × 4 + 프레임 순서다.
-    Sprite monsterSprite; // 몬스터 그림 한 장을 다 덮는 그림
+    Sprite[] monsterWalk; // 모든 몬스터가 공유하는 걷는 그림
     Sprite[] slashes; // 공격하는 그림의 프레임들. 가운데에 놓는다.
     Sprite bar; // HP 막대를 그리는 흰 한 칸. 왼쪽 가운데에 놓아, 가로로 줄이면 오른쪽 끝이 줄어든다.
     Tilemap ground, decor;
@@ -208,7 +202,7 @@ public class X2Client : MonoBehaviour
         cam = Camera.main;
         walks = Array.ConvertAll(characters, Walk);
         ninjaWalks = Array.ConvertAll(ninjas, Walk);
-        monsterSprite = Cell(monsterPicture, 0, 0);
+        monsterWalk = Walk(monsterPicture);
         slashes = new Sprite[slash.width / slash.height];
         for (int k = 0; k < slashes.Length; k++)
             slashes[k] = Sprite.Create(slash, new Rect(k * slash.height, 0, slash.height, slash.height), new Vector2(0.5f, 0.5f), 16, 0, SpriteMeshType.FullRect);
@@ -615,12 +609,11 @@ public class X2Client : MonoBehaviour
             marker.raycastTarget = false; // 점을 눌러도 맵 그림을 누른 것이다.
             picked.transform.SetAsLastSibling(); // 찍은 지점은 점들 위에 그린다.
             // 몬스터는 몬스터 그림이고, 플레이어는 닌자 가운데, NPC는 캐릭터 가운데 id로 하나를 고른다.
-            var sheets = player.Npc == null && player.Monster == null ? ninjaWalks : walks;
-            e = new Entity { renderer = renderer, slash = slash, marker = marker, received = new EntityView(view), walk = sheets[u.Id % sheets.Length], monster = player.Monster != null };
+            var sheets = player.Npc == null ? ninjaWalks : walks;
+            e = new Entity { renderer = renderer, slash = slash, marker = marker, received = new EntityView(view),
+                walk = player.Monster != null ? monsterWalk : sheets[u.Id % sheets.Length] };
             e.hpBack = Bar(renderer.transform, -0.1f, new Color(0, 0, 0, 0.6f));
             e.hpFill = Bar(renderer.transform, -0.2f, Color.red);
-            if (e.monster)
-                renderer.sprite = monsterSprite;
             entities.Add(u.Id, e);
         }
         e.received.Receive(state, player, Time.time);
@@ -693,10 +686,7 @@ public class X2Client : MonoBehaviour
                 attacked = r.Attacked(Time.time);
             }
             e.renderer.transform.position = p;
-            if (e.monster)
-                e.renderer.flipX = facing.Left;
-            else
-                e.renderer.sprite = e.walk[columns[(int)facing.Look] * 4 + (facing.Walking ? (int)(Time.time * WalkRate) % 4 : 0)];
+            e.renderer.sprite = e.walk[facing.WalkFrame(Time.time)];
             DrawSlash(e, facing.Look, attacked);
             var alive = r.Hp > 0;
             e.renderer.enabled = e.marker.enabled = alive;
