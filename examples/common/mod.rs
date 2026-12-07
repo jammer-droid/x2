@@ -53,6 +53,7 @@ pub async fn start() -> Result<(PeerSender, mpsc::UnboundedReceiver<Event>)> {
         std::future::pending::<()>(),
         IDLE,
         TICK,
+        None,
     ));
     let proxy_addr = spawn_proxy("127.0.0.1:0", server_addr).await?;
     let (tx, _) = connect("127.0.0.1:0", proxy_addr).await?;

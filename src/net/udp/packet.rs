@@ -12,8 +12,9 @@ use crate::net::{MAX_FRAGMENT_LEN, MAX_LARGE_LEN};
  *           [channel: u8][len: u16][채널 바이트]                             // 3 bytes + len, 반복. len은 채널 바이트 전체를 센다
  *             Ordered, Unordered: [msg_id: u16][payload]
  *             Unreliable:         [payload]
- * control   [type=1 request][client_salt: u64]                                   // 9 bytes
- *           [type=2 challenge | 3 response][client_salt: u64][server_salt: u64]  // 17 bytes
+ * control   [type=1 request][client_salt: u64][0 패딩]                              // crc32 포함 PADDED_LEN
+ *           [type=2 challenge][client_salt: u64][server_salt: u64]                // 17 bytes
+ *           [type=3 response][client_salt: u64][server_salt: u64][0 패딩]         // crc32 포함 PADDED_LEN
  *           [type=4 accept | 5 disconnect][token: u64]                           // 9 bytes
  * slice     [type=6][token: u64][chunk_id: u16][slice_id: u16][num_slices: u16][slice]  // 15 bytes + SLICE_LEN 이하
  * slice_ack [type=7][token: u64][chunk_id: u16][received: num_slices 비트]               // 11 bytes + 비트필드
@@ -24,6 +25,11 @@ use crate::net::{MAX_FRAGMENT_LEN, MAX_LARGE_LEN};
 /// 값이 다른 쪽이 보낸 패킷은 crc32가 맞지 않아 type을 읽기 전에 버려진다.
 const PROTOCOL_ID: u64 = 0x7832_0000_0000_0001;
 pub const CRC_LEN: usize = 4;
+/// request와 response는 datagram 전체를 이 길이로 0을 채워 보낸다. 서버는 길이가 다르면 버린다.
+/// 주소를 위조한 request가 그보다 큰 challenge를 끌어내지 못하게 한다. MAX_PACKET_SIZE 안이다.
+const PADDED_LEN: usize = 1024;
+/// 패딩한 control에서 crc32와 type 뒤의 길이.
+const PADDED_BODY_LEN: usize = PADDED_LEN - CRC_LEN - 1;
 
 const DATA: u8 = 0;
 const REQUEST: u8 = 1;
@@ -89,12 +95,13 @@ pub enum Control {
 
 impl Control {
     pub fn encode(self) -> Bytes {
-        let mut buf = BytesMut::with_capacity(CRC_LEN + 1 + 16); // crc32 + type + 가장 긴 본문(salt 둘)
+        let mut buf = BytesMut::with_capacity(PADDED_LEN); // 가장 긴 control은 패딩한 request, response
         buf.put_u32(0); // crc32 자리
         match self {
             Control::Request { client_salt } => {
                 buf.put_u8(REQUEST);
                 buf.put_u64(client_salt);
+                buf.resize(PADDED_LEN, 0);
             }
             Control::Challenge {
                 client_salt,
@@ -111,6 +118,7 @@ impl Control {
                 buf.put_u8(RESPONSE);
                 buf.put_u64(client_salt);
                 buf.put_u64(server_salt);
+                buf.resize(PADDED_LEN, 0);
             }
             Control::Accept { token } => {
                 buf.put_u8(ACCEPT);
@@ -202,7 +210,7 @@ impl Packet {
             }
             // 필드는 적힌 순서대로 읽힌다.
             REQUEST => {
-                control_len(&buf, 8)?;
+                control_len(&buf, PADDED_BODY_LEN)?; // 패딩 내용은 보지 않는다
                 Control::Request {
                     client_salt: buf.get_u64(),
                 }
@@ -215,7 +223,7 @@ impl Packet {
                 }
             }
             RESPONSE => {
-                control_len(&buf, 16)?;
+                control_len(&buf, PADDED_BODY_LEN)?;
                 Control::Response {
                     client_salt: buf.get_u64(),
                     server_salt: buf.get_u64(),
@@ -398,7 +406,7 @@ fn crc(body: &[u8]) -> u32 {
 }
 
 /// 맨 앞 CRC_LEN 바이트를 비워 두고 쓴 패킷에 crc32를 채운다.
-fn write_crc(packet: &mut [u8]) {
+pub(super) fn write_crc(packet: &mut [u8]) {
     let crc = crc(&packet[CRC_LEN..]);
     packet[..CRC_LEN].copy_from_slice(&crc.to_be_bytes());
 }
@@ -608,7 +616,7 @@ mod tests {
                 Control::Request {
                     client_salt: 0x0101,
                 },
-                9,
+                PADDED_LEN - CRC_LEN,
             ),
             (
                 Control::Challenge {
@@ -622,7 +630,7 @@ mod tests {
                     client_salt: 0x0101,
                     server_salt: 0x0202,
                 },
-                17,
+                PADDED_LEN - CRC_LEN,
             ),
             (Control::Accept { token: 0x0303 }, 9),
             (Control::Disconnect { token: 0x0303 }, 9),
@@ -637,6 +645,26 @@ mod tests {
             for bad in [short, long] {
                 assert!(matches!(decode(&bad), Err(Error::Malformed(_))));
             }
+        }
+    }
+
+    #[test]
+    fn request_and_response_are_padded_beyond_challenge() {
+        let challenge = Control::Challenge {
+            client_salt: 1,
+            server_salt: 2,
+        };
+        let challenge_len = challenge.encode().len();
+        for control in [
+            Control::Request { client_salt: 1 },
+            Control::Response {
+                client_salt: 1,
+                server_salt: 2,
+            },
+        ] {
+            let len = control.encode().len();
+            assert_eq!(len, PADDED_LEN);
+            assert!(len > challenge_len);
         }
     }
 

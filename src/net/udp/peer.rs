@@ -259,14 +259,18 @@ impl PeerTable {
         Some(peer)
     }
 
-    pub fn remove_expired(&mut self, now: Instant) -> Vec<SocketAddr> {
-        let expired = self
+    /// 만료된 peer를 지우고 그 주소와 token을 돌려준다.
+    pub fn remove_expired(&mut self, now: Instant) -> Vec<(SocketAddr, u64)> {
+        let expired: Vec<(SocketAddr, u64)> = self
             .peers
             .iter()
-            .filter_map(|(addr, peer)| peer.is_expired(now, self.timeout).then_some(*addr))
+            .filter_map(|(addr, peer)| {
+                peer.is_expired(now, self.timeout)
+                    .then_some((*addr, peer.token))
+            })
             .collect();
 
-        for addr in &expired {
+        for (addr, _) in &expired {
             self.peers.remove(addr);
         }
 
@@ -298,7 +302,7 @@ mod tests {
         assert!(table.touch(addr1, 2, t100).is_none());
         assert_eq!(
             table.remove_expired(t0 + Duration::from_millis(200)),
-            vec![addr1]
+            vec![(addr1, 1)]
         );
     }
 
@@ -314,7 +318,7 @@ mod tests {
 
         let t200 = t0 + Duration::from_millis(200); // t = 200
         let res = table.remove_expired(t200);
-        assert_eq!(res, vec![addr1]);
+        assert_eq!(res, vec![(addr1, 1)]);
         assert!(table.peers.is_empty());
         assert!(table.remove_expired(t200).is_empty());
     }
@@ -336,12 +340,12 @@ mod tests {
 
         let t201 = t0 + Duration::from_millis(201); // t = 201
         let expired = table.remove_expired(t201);
-        assert_eq!(expired, vec![addr2]);
+        assert_eq!(expired, vec![(addr2, 2)]);
         assert!(table.peers.len() == 1 && table.peers.contains_key(&addr1));
 
         let t301 = t0 + Duration::from_millis(301); // t = 301
         let expired = table.remove_expired(t301);
-        assert_eq!(expired, vec![addr1]);
+        assert_eq!(expired, vec![(addr1, 1)]);
         assert!(table.peers.is_empty());
     }
 
@@ -357,8 +361,8 @@ mod tests {
 
         let expired = table.remove_expired(t0 + Duration::from_millis(200));
         assert_eq!(expired.len(), 2);
-        assert!(expired.contains(&addr1));
-        assert!(expired.contains(&addr2));
+        assert!(expired.contains(&(addr1, 1)));
+        assert!(expired.contains(&(addr2, 2)));
         assert!(table.peers.is_empty());
     }
 
@@ -371,7 +375,7 @@ mod tests {
         table.insert(addr1, 1, t0);
 
         let expired = table.remove_expired(t0 + Duration::from_millis(200)); // t = 200
-        assert_eq!(expired, vec![addr1]);
+        assert_eq!(expired, vec![(addr1, 1)]);
         assert!(
             table
                 .touch(addr1, 1, t0 + Duration::from_millis(400))
