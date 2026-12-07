@@ -1,0 +1,81 @@
+using System;
+using X2.Visualizer;
+
+/// entity 하나를 받은 EntityState로 그리는 값. 그리던 자리에서 받은 위치까지 sim tick 하나 동안 이어 그린다.
+/// EntityState는 Unreliable이라 순서가 바뀌어 온다. tick이 가장 큰 것만 받아들여, 그리는 값을 모두 같은 tick에서 낸다.
+/// Unity를 모르게 두어 서버와 화면 없이 테스트한다. 그림을 놓는 것은 X2Client가 한다.
+public class EntityView
+{
+    readonly MapView view;
+    (float x, float y) from, to;
+    float at; // to를 받은 시각(초)
+    ulong tick; // 받아들인 EntityState의 tick
+    ulong attackUntil; // 그 게임 상태에서 공격이 끝나는 tick
+
+    public EntityView(MapView view) => this.view = view;
+
+    /// to를 담은 구역 번호
+    public uint Zone { get; private set; }
+    public Facing Facing { get; private set; } = Facing.Down;
+    /// HP. 0이면 죽어 있다.
+    public uint Hp { get; private set; }
+    public uint Exp { get; private set; }
+
+    /// now(초)에 받은 tick의 EntityState. 받아들인 것보다 tick이 작으면 버린다.
+    /// 되살아나면 죽은 자리에서 이어 그리지 않고 되살아난 자리에 바로 놓는다.
+    public void Receive(ulong tick, float x, float y, uint zone, Player player, float now)
+    {
+        if (tick < this.tick)
+            return;
+        from = Hp == 0 && player.Hp > 0 ? (x, y) : At(now);
+        to = (x, y);
+        at = now;
+        this.tick = tick;
+        Zone = zone;
+        // 게임 상태의 방향으로 걷는지와 보는 쪽을 정한다. 서 있으면 게임 상태의 보는 쪽을 본다.
+        Facing = Facing.Face(player.Direction);
+        if (player.Facing != Direction.None)
+            Facing = Facing.Toward(player.Facing);
+        attackUntil = player.AttackUntil;
+        Hp = player.Hp;
+        Exp = player.Exp;
+    }
+
+    /// now에 그릴 자리. 다음 위치가 늦게 오면 to에 멈춰 있다.
+    public (float x, float y) At(float now)
+    {
+        var t = Math.Clamp(Since(now), 0, 1);
+        return (from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+    }
+
+    /// now에 공격이 시작된 뒤 지난 tick 수. 받은 tick에서 지난 시간으로 센다.
+    public float Attacked(float now) => view.SinceAttack(tick, attackUntil, Since(now));
+
+    float Since(float now) => (now - at) / view.SimTick;
+}
+
+/// 걷는지와 보는 쪽. 걷는 그림은 보는 쪽 열이고, 공격하는 그림을 보는 쪽 앞에 그린다. 몬스터 그림은 Left대로 좌우로 뒤집는다.
+public readonly struct Facing
+{
+    public static readonly Facing Down = new(Direction.Down, false, false);
+
+    public readonly Direction Look;
+    public readonly bool Walking;
+    /// 마지막으로 왼쪽이나 오른쪽을 본 쪽이 왼쪽이다.
+    public readonly bool Left;
+
+    Facing(Direction look, bool walking, bool left)
+    {
+        Look = look;
+        Walking = walking;
+        Left = left;
+    }
+
+    /// direction으로 걷는지와 보는 쪽을 정한다. 서 있으면 보던 쪽을 그대로 본다.
+    public Facing Face(Direction direction) =>
+        direction == Direction.None ? new(Look, false, Left) : new Facing(Look, true, Left).Toward(direction);
+
+    /// direction 쪽을 본다. 좌우를 보는 쪽은 왼쪽이나 오른쪽을 볼 때만 바뀌어, 위아래를 봐도 그대로다.
+    public Facing Toward(Direction direction) =>
+        new(direction, Walking, direction is Direction.Left or Direction.Right ? direction == Direction.Left : Left);
+}

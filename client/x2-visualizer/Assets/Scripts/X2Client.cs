@@ -108,41 +108,16 @@ public class X2Client : MonoBehaviour
         new[] { (Sheet.House, 0, 5) }, // 문
     };
 
-    /// 화면의 entity 하나. 받은 위치로 바로 옮기지 않고, 그리던 자리 from에서 받은 위치 to까지 sim tick 하나 동안 이어 그린다.
+    /// 화면의 entity 하나. 받은 EntityState에서 그릴 값은 received가 낸다.
     class Entity
     {
         public SpriteRenderer renderer;
         public Image marker; // 전체 맵 위의 점
-        public Vector2 from, to;
-        public float at; // to를 받은 시각
-        public uint zone; // to를 담은 구역 번호
+        public EntityView received;
         public Sprite[] walk; // 캐릭터의 걷는 그림. 열 × 4 + 프레임 순서다.
-        public Direction look = Direction.Down; // 보는 쪽. 걷는 그림은 이쪽 열이고, 공격하는 그림을 이쪽 앞에 그린다.
-        public bool walking;
-        public bool monster; // 게임 상태에 몬스터가 있다. 몬스터 그림 한 장을 left대로 좌우로 뒤집어 그린다.
-        public bool left; // 마지막으로 왼쪽이나 오른쪽으로 걸은 쪽이 왼쪽이다.
+        public bool monster; // 게임 상태에 몬스터가 있다. 몬스터 그림 한 장을 보는 쪽의 Left대로 좌우로 뒤집어 그린다.
         public SpriteRenderer slash; // 공격하는 그림. 공격하는 동안만 켠다.
         public SpriteRenderer hpBack, hpFill; // HP 막대의 바탕과 남은 HP. 다쳤을 때만 켠다.
-        public ulong tick; // 받은 EntityState 가운데 가장 큰 tick
-        public ulong attackUntil; // 그 EntityState의 게임 상태에서 공격이 끝나는 tick
-        public uint hp; // 그 EntityState의 게임 상태의 HP. 0이면 죽어 있어 숨긴다.
-        public uint exp; // 그 EntityState의 게임 상태의 경험치. 내 플레이어의 것을 화면에 적는다.
-
-        /// 걷는지와 보는 쪽을 direction으로 정한다. 서 있으면 보던 쪽을 그대로 본다.
-        public void Face(Direction direction)
-        {
-            walking = direction != Direction.None;
-            if (walking)
-                Look(direction);
-        }
-
-        /// direction 쪽을 본다. 좌우를 보는 쪽은 왼쪽이나 오른쪽을 볼 때만 바뀌어, 위아래를 봐도 그대로다.
-        public void Look(Direction direction)
-        {
-            look = direction;
-            if (direction is Direction.Left or Direction.Right)
-                left = direction == Direction.Left;
-        }
     }
 
     /// 프레임이 도는 타일. 칸마다 다른 때에 시작해 함께 움직이지 않는다.
@@ -176,6 +151,7 @@ public class X2Client : MonoBehaviour
     bool spawnSent;
     uint? mine; // Spawned로 받은 내 entity id
     Prediction prediction; // 내 플레이어의 예측. Spawned를 받으면 만든다.
+    Facing myFacing = Facing.Down; // 내 플레이어를 그린 보는 쪽. 예측하는 동안 로컬 입력의 방향으로 바꾼다.
     Camera cam;
     Image loading; // 로딩 화면. 맵을 받으면 끈다.
     Image mapScreen; // 전체 맵 화면. 화면을 어둡게 덮는 바탕이고 M으로 켜고 끈다.
@@ -387,16 +363,15 @@ public class X2Client : MonoBehaviour
         Draw();
     }
 
+    /// 그리는 값은 entity마다 EntityView가 tick이 가장 큰 EntityState에서 낸다. 내 플레이어의 예측과 조정은 Prediction이 한다.
     void Receive(EntityState state)
     {
         var u = state.Update;
-        var to = new Vector2(u.X, u.Y);
         var player = Player.Parser.ParseFrom(u.State);
         if (!entities.TryGetValue(u.Id, out var e))
         {
             var renderer = new GameObject($"entity {u.Id}").AddComponent<SpriteRenderer>();
             renderer.sortingOrder = 2;
-            renderer.transform.position = to;
             // 공격하는 그림은 entity를 따라다니고, 같은 순서에서 카메라 쪽으로 조금 앞에 놓아 entity들 위에 그린다.
             var slash = new GameObject("slash").AddComponent<SpriteRenderer>();
             slash.transform.SetParent(renderer.transform, false);
@@ -407,36 +382,14 @@ public class X2Client : MonoBehaviour
             marker.rectTransform.sizeDelta = new Vector2(8, 8);
             // 몬스터는 몬스터 그림이고, 플레이어는 닌자 가운데, NPC는 캐릭터 가운데 id로 하나를 고른다.
             var sheets = player.Npc == null && player.Monster == null ? ninjaWalks : walks;
-            e = new Entity { renderer = renderer, slash = slash, marker = marker, walk = sheets[u.Id % sheets.Length], monster = player.Monster != null };
+            e = new Entity { renderer = renderer, slash = slash, marker = marker, received = new EntityView(view), walk = sheets[u.Id % sheets.Length], monster = player.Monster != null };
             e.hpBack = Bar(renderer.transform, -0.1f, new Color(0, 0, 0, 0.6f));
             e.hpFill = Bar(renderer.transform, -0.2f, Color.red);
             if (e.monster)
                 renderer.sprite = monsterSprite;
             entities.Add(u.Id, e);
         }
-        e.from = e.renderer.transform.position;
-        e.to = to;
-        e.at = Time.time;
-        e.zone = state.Zone;
-        // 게임 상태의 방향으로 걷는지와 보는 쪽을 정한다. 서 있으면 게임 상태의 보는 쪽을 본다. 예측하는 내 플레이어는 로컬 입력의 방향을 따른다(Draw).
-        var direction = player.Direction;
-        if (u.Id != mine || !prediction.Running)
-        {
-            e.Face(direction);
-            if (player.Facing != Direction.None)
-                e.Look(player.Facing);
-        }
-        // 공격과 HP와 경험치는 tick이 가장 큰 EntityState의 것을 그린다. 내 플레이어의 공격은 누른 즉시 따로 그린다(Draw).
-        // 되살아나면 죽은 자리에서 이어 그리지 않고 되살아난 자리에 바로 놓는다. 내 플레이어는 예측을 되살아난 자리에서 다시 시작한다(Prediction).
-        if (u.Tick >= e.tick)
-        {
-            if (e.hp == 0 && player.Hp > 0)
-                e.from = to;
-            e.tick = u.Tick;
-            e.attackUntil = player.AttackUntil;
-            e.hp = player.Hp;
-            e.exp = player.Exp;
-        }
+        e.received.Receive(u.Tick, u.X, u.Y, state.Zone, player, Time.time);
         if (u.Id == mine)
             prediction.Receive(u.Tick, u.X, u.Y, player);
     }
@@ -477,7 +430,7 @@ public class X2Client : MonoBehaviour
         }
     }
 
-    /// entity마다 from에서 to로 이어 그리고, 카메라를 내 플레이어에 맞춘다. 다음 위치가 늦게 오면 to에 멈춰 있다.
+    /// entity마다 받은 위치로 이어 그리고(EntityView.At), 카메라를 내 플레이어에 맞춘다.
     /// 로직 tick을 시작한 뒤의 내 플레이어는 예측이 낸 위치에 그리고, 보는 쪽과 걷는 그림을 로컬 입력의 방향으로 정한다.
     /// 걷는 동안 보는 쪽의 걷는 프레임을 돌리고, 서 있으면 첫 프레임이다. 몬스터는 한 장을 보는 쪽으로 뒤집기만 한다.
     /// 공격하는 동안 보는 쪽 앞에 공격하는 그림을 그린다. 내 플레이어는 로직 tick으로, 다른 entity는 받은 tick에서 지난 시간으로 센다.
@@ -487,32 +440,35 @@ public class X2Client : MonoBehaviour
     {
         foreach (var (id, e) in entities)
         {
+            var r = e.received;
             Vector2 p;
+            Facing facing;
             float attacked; // 공격이 시작된 뒤 지난 tick 수
             if (id == mine && prediction.Running)
             {
                 var (x, y) = prediction.At;
                 p = new Vector2(x, y);
-                e.Face(prediction.Direction);
+                facing = myFacing.Face(prediction.Direction);
                 attacked = prediction.Attacked;
             }
             else
             {
-                var since = (Time.time - e.at) / view.SimTick;
-                p = Vector2.Lerp(e.from, e.to, since);
-                attacked = view.SinceAttack(e.tick, e.attackUntil, since);
+                var (x, y) = r.At(Time.time);
+                p = new Vector2(x, y);
+                facing = r.Facing;
+                attacked = r.Attacked(Time.time);
             }
             e.renderer.transform.position = p;
             if (e.monster)
-                e.renderer.flipX = e.left;
+                e.renderer.flipX = facing.Left;
             else
-                e.renderer.sprite = e.walk[columns[(int)e.look] * 4 + (e.walking ? (int)(Time.time * WalkRate) % 4 : 0)];
-            DrawSlash(e, attacked);
-            var alive = e.hp > 0;
+                e.renderer.sprite = e.walk[columns[(int)facing.Look] * 4 + (facing.Walking ? (int)(Time.time * WalkRate) % 4 : 0)];
+            DrawSlash(e, facing.Look, attacked);
+            var alive = r.Hp > 0;
             e.renderer.enabled = e.marker.enabled = alive;
             e.slash.enabled &= alive;
-            e.hpBack.enabled = e.hpFill.enabled = alive && e.hp < view.MaxHp;
-            e.hpFill.transform.localScale = new Vector3((float)e.hp / view.MaxHp, BarHeight, 1);
+            e.hpBack.enabled = e.hpFill.enabled = alive && r.Hp < view.MaxHp;
+            e.hpFill.transform.localScale = new Vector3((float)r.Hp / view.MaxHp, BarHeight, 1);
             if (mapScreen.gameObject.activeSelf)
             {
                 // 점의 anchor를 맵 그림 안의 비율로 둔다. 화면 크기가 바뀌어도 제자리다.
@@ -521,6 +477,7 @@ public class X2Client : MonoBehaviour
             }
             if (id == mine)
             {
+                myFacing = facing;
                 cam.transform.position = new Vector3(p.x, p.y, -10);
                 FillAround(p);
             }
@@ -529,14 +486,14 @@ public class X2Client : MonoBehaviour
 
     /// 공격이 시작된 뒤 attacked tick이 지났으면 공격하는 그림의 프레임들을 공격하는 동안 차례로 보는 쪽 한 칸 앞에 그리고, 공격하지 않으면 끈다.
     /// 그림은 오른쪽을 쳐서, 보는 쪽으로 돌려 놓는다.
-    void DrawSlash(Entity e, float attacked)
+    void DrawSlash(Entity e, Direction look, float attacked)
     {
         var frame = (int)(attacked / view.AttackTicks * slashes.Length);
         e.slash.enabled = attacked >= 0 && frame < slashes.Length;
         if (!e.slash.enabled)
             return;
         e.slash.sprite = slashes[frame];
-        var (dx, dy) = MapView.Toward(e.look);
+        var (dx, dy) = MapView.Toward(look);
         e.slash.transform.localPosition = new Vector3(dx, dy, -0.1f);
         e.slash.transform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(dy, dx) * Mathf.Rad2Deg);
     }
@@ -596,7 +553,7 @@ public class X2Client : MonoBehaviour
     void OnGUI()
     {
         if (mine is uint id && entities.TryGetValue(id, out var e))
-            GUI.Label(new Rect(10, 10, 200, 30), $"구역 {e.zone}  경험치 {e.exp}");
+            GUI.Label(new Rect(10, 10, 200, 30), $"구역 {e.received.Zone}  경험치 {e.received.Exp}");
     }
 
     void OnDestroy()
