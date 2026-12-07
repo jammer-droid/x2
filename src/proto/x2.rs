@@ -127,6 +127,17 @@ pub struct Input {
     #[prost(bytes = "bytes", repeated, tag = "3")]
     pub contents: ::prost::alloc::vec::Vec<::prost::bytes::Bytes>,
 }
+/// 클라이언트→hub→권한 node, node→hub→권한 node. Unordered. entity id에게 한 번 닿아야 하는 사건이다(0023).
+/// 클라이언트는 Spawned로 받은 id에게만 보낸다. 받은 node가 그 entity의 권한 node가 아니면 받은 그대로 hub로 되돌리고,
+/// hub는 아는 최신 위치로 다시 넘긴다. despawn된 entity에게 가는 것은 hub가 버린다.
+/// content는 게임이 정하고 월드 계층은 풀지 않는다.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct EntityMessage {
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+    #[prost(bytes = "bytes", tag = "2")]
+    pub content: ::prost::bytes::Bytes,
+}
 /// gw→hub. 클라이언트가 보낸 채널 그대로. client는 gw가 매긴 클라이언트 번호다.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FromClient {
@@ -208,7 +219,7 @@ pub struct ZoneLayout {
 pub struct Packet {
     #[prost(
         oneof = "packet::Body",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21"
     )]
     pub body: ::core::option::Option<packet::Body>,
 }
@@ -256,5 +267,7 @@ pub mod packet {
         Merge(super::Merge),
         #[prost(message, tag = "20")]
         ZoneLayout(super::ZoneLayout),
+        #[prost(message, tag = "21")]
+        EntityMessage(super::EntityMessage),
     }
 }
