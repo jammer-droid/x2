@@ -96,6 +96,10 @@ pub struct Spawn {
     pub y: f32,
     #[prost(bytes = "bytes", tag = "4")]
     pub content: ::prost::bytes::Bytes,
+    /// 클라이언트가 요청한 것인가. hub가 클라이언트의 요청을 넘길 때 켜고, 클라이언트가 적은 값은 덮어쓴다.
+    /// spawn 목록의 요청은 끈다. 게임은 이것으로 출처마다 받을 내용을 정한다(0021).
+    #[prost(bool, tag = "5")]
+    pub from_client: bool,
 }
 /// spawn 목록 파일의 내용. 게임이 만들고 hub가 시작할 때 읽는다(0021). 요청한 클라이언트가 없는 spawn 요청들이다.
 #[derive(Clone, PartialEq, ::prost::Message)]

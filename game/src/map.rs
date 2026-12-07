@@ -123,6 +123,7 @@ fn spawn(x: i32, y: i32, content: Player) -> Spawn {
         x: x as f32,
         y: y as f32,
         content: content.encode_to_vec().into(),
+        from_client: false,
     }
 }
 

@@ -35,39 +35,39 @@ namespace X2 {
             "X21heBgGIAEoAhIMCgRoYWxvGAcgASgCIg4KDEpvaW5SZWplY3RlZCJICgla",
             "b25lT3duZXISDAoEem9uZRgBIAEoDRIRCgRub2RlGAIgASgNSACIAQESEQoJ",
             "ZnJvbV90aWNrGAMgASgEQgcKBV9ub2RlIhkKBVByb2JlEhAKCGh1Yl90aW1l",
-            "GAEgASgEIjoKBVNwYXduEgoKAmlkGAEgASgNEgkKAXgYAiABKAISCQoBeRgD",
-            "IAEoAhIPCgdjb250ZW50GAQgASgMIiMKBlNwYXducxIZCgZzcGF3bnMYASAD",
-            "KAsyCS54Mi5TcGF3biIVCgdTcGF3bmVkEgoKAmlkGAEgASgNIhUKB0Rlc3Bh",
-            "d24SCgoCaWQYASABKA0iMwoFSW5wdXQSCgoCaWQYASABKA0SDAoEdGljaxgC",
-            "IAEoBBIQCghjb250ZW50cxgDIAMoDCJBCg1FbnRpdHlNZXNzYWdlEgoKAmlk",
-            "GAEgASgNEg8KB2NvbnRlbnQYAiABKAwSEwoLZnJvbV9jbGllbnQYAyABKAgi",
-            "LQoKRnJvbUNsaWVudBIOCgZjbGllbnQYASABKA0SDwoHcGF5bG9hZBgCIAEo",
-            "DCIcCgpDbGllbnRMZWZ0Eg4KBmNsaWVudBgBIAEoDSIrCghUb0NsaWVudBIO",
-            "CgZjbGllbnQYASABKA0SDwoHcGF5bG9hZBgCIAEoDCIWCgNNYXASDwoHY29u",
-            "dGVudBgBIAEoDCIVCgVTcGxpdBIMCgR6b25lGAEgASgNIh0KBU1lcmdlEgkK",
-            "AWEYASABKA0SCQoBYhgCIAEoDSKrAQoIWm9uZUluZm8SDAoEem9uZRgBIAEo",
-            "DRINCgV4X21pbhgCIAEoAhINCgV4X21heBgDIAEoAhINCgV5X21pbhgEIAEo",
-            "AhINCgV5X21heBgFIAEoAhIRCgRub2RlGAYgASgNSACIAQESEQoJZnJvbV90",
-            "aWNrGAcgASgEEhcKCnVudGlsX3RpY2sYCCABKARIAYgBAUIHCgVfbm9kZUIN",
-            "CgtfdW50aWxfdGljayJICgpab25lTGF5b3V0EhsKBXpvbmVzGAEgAygLMgwu",
-            "eDIuWm9uZUluZm8SHQoHcGVuZGluZxgCIAMoCzIMLngyLlpvbmVJbmZvItsF",
-            "CgZQYWNrZXQSHAoGdXBkYXRlGAEgASgLMgoueDIuVXBkYXRlSAASJwoMZW50",
-            "aXR5X3N0YXRlGAIgASgLMg8ueDIuRW50aXR5U3RhdGVIABIhCgl0aW1lX3N5",
-            "bmMYAyABKAsyDC54Mi5UaW1lU3luY0gAEiwKD3RpbWVfc3luY19yZXBseRgE",
-            "IAEoCzIRLngyLlRpbWVTeW5jUmVwbHlIABIeCgd3ZWxjb21lGAUgASgLMgsu",
-            "eDIuV2VsY29tZUgAEiMKCnpvbmVfb3duZXIYBiABKAsyDS54Mi5ab25lT3du",
-            "ZXJIABIaCgVzcGF3bhgHIAEoCzIJLngyLlNwYXduSAASHgoHc3Bhd25lZBgI",
-            "IAEoCzILLngyLlNwYXduZWRIABIeCgdkZXNwYXduGAkgASgLMgsueDIuRGVz",
-            "cGF3bkgAEiUKC2Zyb21fY2xpZW50GAogASgLMg4ueDIuRnJvbUNsaWVudEgA",
-            "EiUKC2NsaWVudF9sZWZ0GAsgASgLMg4ueDIuQ2xpZW50TGVmdEgAEiEKCXRv",
-            "X2NsaWVudBgMIAEoCzIMLngyLlRvQ2xpZW50SAASGAoEam9pbhgNIAEoCzII",
-            "LngyLkpvaW5IABIaCgVwcm9iZRgOIAEoCzIJLngyLlByb2JlSAASKQoNam9p",
-            "bl9yZWplY3RlZBgPIAEoCzIQLngyLkpvaW5SZWplY3RlZEgAEhoKBWlucHV0",
-            "GBAgASgLMgkueDIuSW5wdXRIABIWCgNtYXAYESABKAsyBy54Mi5NYXBIABIa",
-            "CgVzcGxpdBgSIAEoCzIJLngyLlNwbGl0SAASGgoFbWVyZ2UYEyABKAsyCS54",
-            "Mi5NZXJnZUgAEiUKC3pvbmVfbGF5b3V0GBQgASgLMg4ueDIuWm9uZUxheW91",
-            "dEgAEisKDmVudGl0eV9tZXNzYWdlGBUgASgLMhEueDIuRW50aXR5TWVzc2Fn",
-            "ZUgAQgYKBGJvZHliBnByb3RvMw=="));
+            "GAEgASgEIk8KBVNwYXduEgoKAmlkGAEgASgNEgkKAXgYAiABKAISCQoBeRgD",
+            "IAEoAhIPCgdjb250ZW50GAQgASgMEhMKC2Zyb21fY2xpZW50GAUgASgIIiMK",
+            "BlNwYXducxIZCgZzcGF3bnMYASADKAsyCS54Mi5TcGF3biIVCgdTcGF3bmVk",
+            "EgoKAmlkGAEgASgNIhUKB0Rlc3Bhd24SCgoCaWQYASABKA0iMwoFSW5wdXQS",
+            "CgoCaWQYASABKA0SDAoEdGljaxgCIAEoBBIQCghjb250ZW50cxgDIAMoDCJB",
+            "Cg1FbnRpdHlNZXNzYWdlEgoKAmlkGAEgASgNEg8KB2NvbnRlbnQYAiABKAwS",
+            "EwoLZnJvbV9jbGllbnQYAyABKAgiLQoKRnJvbUNsaWVudBIOCgZjbGllbnQY",
+            "ASABKA0SDwoHcGF5bG9hZBgCIAEoDCIcCgpDbGllbnRMZWZ0Eg4KBmNsaWVu",
+            "dBgBIAEoDSIrCghUb0NsaWVudBIOCgZjbGllbnQYASABKA0SDwoHcGF5bG9h",
+            "ZBgCIAEoDCIWCgNNYXASDwoHY29udGVudBgBIAEoDCIVCgVTcGxpdBIMCgR6",
+            "b25lGAEgASgNIh0KBU1lcmdlEgkKAWEYASABKA0SCQoBYhgCIAEoDSKrAQoI",
+            "Wm9uZUluZm8SDAoEem9uZRgBIAEoDRINCgV4X21pbhgCIAEoAhINCgV4X21h",
+            "eBgDIAEoAhINCgV5X21pbhgEIAEoAhINCgV5X21heBgFIAEoAhIRCgRub2Rl",
+            "GAYgASgNSACIAQESEQoJZnJvbV90aWNrGAcgASgEEhcKCnVudGlsX3RpY2sY",
+            "CCABKARIAYgBAUIHCgVfbm9kZUINCgtfdW50aWxfdGljayJICgpab25lTGF5",
+            "b3V0EhsKBXpvbmVzGAEgAygLMgwueDIuWm9uZUluZm8SHQoHcGVuZGluZxgC",
+            "IAMoCzIMLngyLlpvbmVJbmZvItsFCgZQYWNrZXQSHAoGdXBkYXRlGAEgASgL",
+            "MgoueDIuVXBkYXRlSAASJwoMZW50aXR5X3N0YXRlGAIgASgLMg8ueDIuRW50",
+            "aXR5U3RhdGVIABIhCgl0aW1lX3N5bmMYAyABKAsyDC54Mi5UaW1lU3luY0gA",
+            "EiwKD3RpbWVfc3luY19yZXBseRgEIAEoCzIRLngyLlRpbWVTeW5jUmVwbHlI",
+            "ABIeCgd3ZWxjb21lGAUgASgLMgsueDIuV2VsY29tZUgAEiMKCnpvbmVfb3du",
+            "ZXIYBiABKAsyDS54Mi5ab25lT3duZXJIABIaCgVzcGF3bhgHIAEoCzIJLngy",
+            "LlNwYXduSAASHgoHc3Bhd25lZBgIIAEoCzILLngyLlNwYXduZWRIABIeCgdk",
+            "ZXNwYXduGAkgASgLMgsueDIuRGVzcGF3bkgAEiUKC2Zyb21fY2xpZW50GAog",
+            "ASgLMg4ueDIuRnJvbUNsaWVudEgAEiUKC2NsaWVudF9sZWZ0GAsgASgLMg4u",
+            "eDIuQ2xpZW50TGVmdEgAEiEKCXRvX2NsaWVudBgMIAEoCzIMLngyLlRvQ2xp",
+            "ZW50SAASGAoEam9pbhgNIAEoCzIILngyLkpvaW5IABIaCgVwcm9iZRgOIAEo",
+            "CzIJLngyLlByb2JlSAASKQoNam9pbl9yZWplY3RlZBgPIAEoCzIQLngyLkpv",
+            "aW5SZWplY3RlZEgAEhoKBWlucHV0GBAgASgLMgkueDIuSW5wdXRIABIWCgNt",
+            "YXAYESABKAsyBy54Mi5NYXBIABIaCgVzcGxpdBgSIAEoCzIJLngyLlNwbGl0",
+            "SAASGgoFbWVyZ2UYEyABKAsyCS54Mi5NZXJnZUgAEiUKC3pvbmVfbGF5b3V0",
+            "GBQgASgLMg4ueDIuWm9uZUxheW91dEgAEisKDmVudGl0eV9tZXNzYWdlGBUg",
+            "ASgLMhEueDIuRW50aXR5TWVzc2FnZUgAQgYKBGJvZHliBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -80,7 +80,7 @@ namespace X2 {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.JoinRejected), global::X2.JoinRejected.Parser, null, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.ZoneOwner), global::X2.ZoneOwner.Parser, new[]{ "Zone", "Node", "FromTick" }, new[]{ "Node" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Probe), global::X2.Probe.Parser, new[]{ "HubTime" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Spawn), global::X2.Spawn.Parser, new[]{ "Id", "X", "Y", "Content" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Spawn), global::X2.Spawn.Parser, new[]{ "Id", "X", "Y", "Content", "FromClient" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Spawns), global::X2.Spawns.Parser, new[]{ "Spawns_" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Spawned), global::X2.Spawned.Parser, new[]{ "Id" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Despawn), global::X2.Despawn.Parser, new[]{ "Id" }, null, null, null, null),
@@ -2457,6 +2457,7 @@ namespace X2 {
       x_ = other.x_;
       y_ = other.y_;
       content_ = other.content_;
+      fromClient_ = other.fromClient_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -2514,6 +2515,22 @@ namespace X2 {
       }
     }
 
+    /// <summary>Field number for the "from_client" field.</summary>
+    public const int FromClientFieldNumber = 5;
+    private bool fromClient_;
+    /// <summary>
+    /// 클라이언트가 요청한 것인가. hub가 클라이언트의 요청을 넘길 때 켜고, 클라이언트가 적은 값은 덮어쓴다.
+    /// spawn 목록의 요청은 끈다. 게임은 이것으로 출처마다 받을 내용을 정한다(0021).
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool FromClient {
+      get { return fromClient_; }
+      set {
+        fromClient_ = value;
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -2533,6 +2550,7 @@ namespace X2 {
       if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(X, other.X)) return false;
       if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(Y, other.Y)) return false;
       if (Content != other.Content) return false;
+      if (FromClient != other.FromClient) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -2544,6 +2562,7 @@ namespace X2 {
       if (X != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(X);
       if (Y != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(Y);
       if (Content.Length != 0) hash ^= Content.GetHashCode();
+      if (FromClient != false) hash ^= FromClient.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -2578,6 +2597,10 @@ namespace X2 {
         output.WriteRawTag(34);
         output.WriteBytes(Content);
       }
+      if (FromClient != false) {
+        output.WriteRawTag(40);
+        output.WriteBool(FromClient);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -2604,6 +2627,10 @@ namespace X2 {
         output.WriteRawTag(34);
         output.WriteBytes(Content);
       }
+      if (FromClient != false) {
+        output.WriteRawTag(40);
+        output.WriteBool(FromClient);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -2625,6 +2652,9 @@ namespace X2 {
       }
       if (Content.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeBytesSize(Content);
+      }
+      if (FromClient != false) {
+        size += 1 + 1;
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -2649,6 +2679,9 @@ namespace X2 {
       }
       if (other.Content.Length != 0) {
         Content = other.Content;
+      }
+      if (other.FromClient != false) {
+        FromClient = other.FromClient;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -2685,6 +2718,10 @@ namespace X2 {
             Content = input.ReadBytes();
             break;
           }
+          case 40: {
+            FromClient = input.ReadBool();
+            break;
+          }
         }
       }
     #endif
@@ -2718,6 +2755,10 @@ namespace X2 {
           }
           case 34: {
             Content = input.ReadBytes();
+            break;
+          }
+          case 40: {
+            FromClient = input.ReadBool();
             break;
           }
         }

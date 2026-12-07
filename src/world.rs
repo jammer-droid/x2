@@ -42,7 +42,8 @@ pub trait Game {
     /// `Update.state`에 싣는 게임 상태. step은 tick 시작의 상태를 월드 뷰로 두고 복사본을 움직인다.
     type State: Message + Default + Clone;
     /// (x, y)에 만들 entity 하나의 게임 상태를 spawn 요청의 내용으로 만든다. id와 위치는 월드 계층이 정한다.
-    fn spawn(&mut self, x: f32, y: f32, content: Bytes) -> Self::State;
+    /// from_client면 클라이언트가 요청한 것이다(hub가 표시한다). 게임은 출처마다 받을 내용을 정한다.
+    fn spawn(&mut self, x: f32, y: f32, content: Bytes, from_client: bool) -> Self::State;
     /// 클라이언트가 보낸 그 tick의 입력 내용을 entity의 게임 상태에 적는다. 권한 node가 step 앞에 부른다(docs/adr/0018).
     fn input(&mut self, state: &mut Self::State, content: Bytes);
     /// entity 메시지의 내용을 entity의 게임 상태에 적용한다. 권한 node가 tick 번호 tick의 시작에 step 앞에서 부른다(docs/adr/0023).
@@ -263,7 +264,7 @@ pub async fn run<G: Game>(
                         }
                         Body::Spawn(s) => {
                             info!(id = s.id, x = s.x, y = s.y, tick = n, "spawn");
-                            entities.insert(s.id, Entity::new(s.x, s.y, game.spawn(s.x, s.y, s.content)));
+                            entities.insert(s.id, Entity::new(s.x, s.y, game.spawn(s.x, s.y, s.content, s.from_client)));
                         }
                         Body::Despawn(d) => {
                             info!(id = d.id, tick = n, "despawn");
@@ -309,12 +310,6 @@ pub async fn run<G: Game>(
                     }
                 }
                 held.set(entities.len() as f64);
-                if let Phase::Leaving { until_tick } = phase
-                    && n >= until_tick
-                {
-                    info!(zone, tick = n, "zone handed off");
-                    return End::HandedOff;
-                }
                 // 이 tick에 이 node가 움직이는 entity: 위치가 맡은 구역 안이고 이 tick의 상태를 아직 받지 않았다. 구역을 넘는 tick에
                 // 옛 권한 node의 Update가 내 tick보다 먼저 닿으면, 움직였다간 그 tick에 두 번 걷는다. 입력과 entity 메시지도 움직이는 tick에만 적용한다.
                 // hub는 Welcome을 모두 받은 node에만 소유를 넘기므로, 움직이는 tick에는 range가 정해져 있다.
@@ -331,6 +326,14 @@ pub async fn run<G: Game>(
                             let _ = hub.send(Channel::Unordered, payload);
                         }
                     }
+                }
+                // 넘겨주는 tick에는 아무 entity도 움직이지 않으니, 받아 둔 entity 메시지는 위에서 모두 hub로 되돌렸다. 그것을 보내고 끝낸다.
+                if let Phase::Leaving { until_tick } = phase
+                    && n >= until_tick
+                {
+                    info!(zone, tick = n, "zone handed off");
+                    let _ = hub.flush();
+                    return End::HandedOff;
                 }
                 if steps {
                     for e in entities.values_mut() {
@@ -367,7 +370,9 @@ pub async fn run<G: Game>(
                         let head = Update { id, tick: n, x: e.x, y: e.y, state: Bytes::new() };
                         head.encode_head(e.state.encoded_len(), &mut buf);
                         e.state.encode(&mut buf).expect("BytesMut grows to fit");
-                        let _ = hub.send(channel, buf.split().freeze());
+                        if let Err(err) = hub.send(channel, buf.split().freeze()) {
+                            warn!(id, error = %err, "send update failed");
+                        }
                     }
                     // step이 내보낸 entity 메시지는 hub가 받는 entity의 권한 node로 넘긴다. 같은 node가 맡은 entity에게도 hub를 거쳐 다음 tick에 닿는다.
                     for (id, content) in sent.drain(..) {
@@ -416,7 +421,7 @@ mod tests {
 
     impl Game for Greeter {
         type State = Count;
-        fn spawn(&mut self, _x: f32, _y: f32, _content: Bytes) -> Count {
+        fn spawn(&mut self, _x: f32, _y: f32, _content: Bytes, _from_client: bool) -> Count {
             Count::default()
         }
         fn input(&mut self, _state: &mut Count, _content: Bytes) {}
@@ -456,7 +461,7 @@ mod tests {
 
     impl Game for Witness {
         type State = Seen;
-        fn spawn(&mut self, _x: f32, _y: f32, _content: Bytes) -> Seen {
+        fn spawn(&mut self, _x: f32, _y: f32, _content: Bytes, _from_client: bool) -> Seen {
             Seen::default()
         }
         fn input(&mut self, _state: &mut Seen, _content: Bytes) {}
@@ -541,6 +546,7 @@ mod tests {
                         x,
                         y,
                         content: Bytes::new(),
+                        from_client: false,
                     })
                 });
                 Ok([welcome, owner].into_iter().chain(spawns).collect())
@@ -617,6 +623,41 @@ mod tests {
                             Body::EntityMessage(message),
                         ]
                     }
+                }
+                Err(body) => panic!("unexpected {body:?}"),
+            };
+            for body in reply {
+                to_node.send(from_hub(body)).unwrap();
+            }
+        }
+    }
+
+    /// 구역을 넘겨주는 tick 직전에 받은 entity 메시지는 끝나는 node가 받은 그대로 hub로 되돌려, 새 권한 node가 적용한다(docs/adr/0023).
+    #[tokio::test(start_paused = true)]
+    async fn an_entity_message_received_before_the_handoff_tick_goes_back_to_hub() {
+        let (mut hub, to_node) = start(Witness);
+        let mut handed = false;
+        loop {
+            let reply = match handshake(next(&mut hub).await, &[(1, 10.0, 10.0)]) {
+                Ok(reply) => reply,
+                Err(Body::EntityMessage(m)) => {
+                    assert!(handed && m.id == 1, "{m:?}");
+                    break;
+                }
+                Err(Body::Update(_)) if handed => vec![],
+                Err(Body::Update(u)) => {
+                    handed = true;
+                    let owner = ZoneOwner {
+                        zone: 0,
+                        node: Some(2),
+                        from_tick: u.tick + 1,
+                    };
+                    let message = EntityMessage {
+                        id: 1,
+                        content: Bytes::new(),
+                        from_client: false,
+                    };
+                    vec![Body::ZoneOwner(owner), Body::EntityMessage(message)]
                 }
                 Err(body) => panic!("unexpected {body:?}"),
             };

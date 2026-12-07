@@ -133,7 +133,7 @@ async fn main() -> Result<()> {
             id: 0,
             x: WORLD_MAX * (i as f32 + 0.5) / entities as f32,
             y: WORLD_MAX * if i % 2 == 0 { 0.25 } else { 0.75 },
-            content: Default::default(),
+            ..Default::default()
         };
         let mut packet = Packet {
             body: Some(Body::Spawn(spawn)),
