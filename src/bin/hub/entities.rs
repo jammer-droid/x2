@@ -474,7 +474,7 @@ impl Entities {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::zones::tests::{all_replied, owned_grid, peer};
+    use crate::zones::tests::{handoff, owned_grid, peer};
     use x2::SIM_TICK;
 
     /// run처럼 (x, y)를 담은 구역의 소유 node에 client의 spawn을 넘긴다. node id는 0으로 둔다.
@@ -558,8 +558,7 @@ mod tests {
         let mut entities = Entities::new(Vec::new());
         spawn(&mut entities, &zones, (peer(100), 1), 100.0, 100.0); // id 0, 구역 0
         let new = peer(5);
-        zones.join(new, 0, now).unwrap();
-        let h = all_replied(&mut zones, new, now);
+        let h = handoff(&mut zones, new, now);
         let to = |now_tick| {
             entities
                 .node_message(&zones, 0, now_tick, Bytes::new())
