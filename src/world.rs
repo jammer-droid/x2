@@ -327,12 +327,11 @@ pub async fn run<G: Game>(
                         }
                     }
                 }
-                // 넘겨주는 tick에는 아무 entity도 움직이지 않으니, 받아 둔 entity 메시지는 위에서 모두 hub로 되돌렸다. 그것을 보내고 끝낸다.
+                // 넘겨주는 tick에는 아무 entity도 움직이지 않으니, 받아 둔 entity 메시지는 위에서 모두 hub로 되돌렸다. 끝나면 connect가 그것을 보낸다.
                 if let Phase::Leaving { until_tick } = phase
                     && n >= until_tick
                 {
                     info!(zone, tick = n, "zone handed off");
-                    let _ = hub.flush();
                     return End::HandedOff;
                 }
                 if steps {

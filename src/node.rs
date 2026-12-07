@@ -52,7 +52,7 @@ async fn serve<G: Game>(game: G) -> Result<()> {
     let hub_addr = crate::config::resolve(&config.hub_addr).await?;
     let socket = UdpSocket::bind("0.0.0.0:0").await?;
     let (events_tx, mut events_rx) = mpsc::unbounded_channel();
-    // world::run이 구역을 넘기고 돌아오면 done을 drop해 hub에 disconnect를 보내고 끝낸다.
+    // world::run이 구역을 넘기고 돌아오면 done을 drop해, 넣어 둔 메시지와 disconnect를 hub에 보내고 끝낸다.
     let (done, done_rx) = oneshot::channel::<()>();
     let shutdown = async move {
         tokio::select! {

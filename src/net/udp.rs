@@ -512,7 +512,16 @@ pub async fn connect<F: Future>(
                 }
             }
             _ = &mut shutdown => {
-                // disconnect를 한 번 보낸다. 유실되면 서버는 자기 timeout으로 끊는다.
+                // 앱이 끝나기 전에 넣어 둔 메시지(node가 넘겨주며 hub로 되돌린 entity 메시지 등)를 한 번 보내고 disconnect를 한 번 보낸다.
+                // ack을 기다리지 않으니 유실되면 그 메시지는 잃는다(docs/adr/0023). disconnect가 유실되면 서버는 자기 timeout으로 끊는다.
+                while let Ok((_, _, out)) = out_rx.try_recv() {
+                    if let Out::Send { channel, head, payload, .. } = out {
+                        peer.send(channel, head, payload);
+                    }
+                }
+                if peer.has_unflushed() && peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets).is_ok() {
+                    socket.send(server, packets.drain(..)).await;
+                }
                 socket.send(server, [Control::Disconnect { token }.encode()]).await;
                 break DisconnectReason::Shutdown;
             }
@@ -1507,6 +1516,48 @@ mod tests {
             .expect("connect did not end after disconnect")
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn connect_sends_what_the_app_queued_before_shutdown() {
+        let (server_addr, mut server_events, _server_shutdown, _server_handle) =
+            spawn_serve(Duration::from_secs(5), Duration::from_millis(20)).await;
+        let client_sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let (client_events_tx, mut client_events) = mpsc::unbounded_channel();
+        let (client_shutdown, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+        let client_handle = tokio::spawn(connect(
+            client_sock,
+            "test",
+            server_addr,
+            client_events_tx,
+            async move {
+                let _ = shutdown_rx.await;
+            },
+            Duration::from_secs(5),
+            Duration::from_millis(20),
+        ));
+        let Some(Event::Connected { tx, .. }) = recv_event(&mut client_events).await else {
+            panic!("expected Event::Connected");
+        };
+        expect_connected(&mut server_events).await;
+
+        // 다음 tick을 기다리지 않고 바로 끝낸다.
+        tx.send(Channel::Unordered, Bytes::from_static(b"bye"))
+            .unwrap();
+        let _ = client_shutdown.send(());
+        client_handle.await.unwrap().unwrap();
+
+        assert!(matches!(
+            recv_event(&mut server_events).await.unwrap(),
+            Event::Message { payload, .. } if payload == "bye"
+        ));
+        assert!(matches!(
+            recv_event(&mut server_events).await.unwrap(),
+            Event::Disconnected {
+                reason: DisconnectReason::Remote,
+                ..
+            }
+        ));
     }
 
     #[tokio::test]
