@@ -8,6 +8,9 @@ pub struct Player {
     /// 있으면 NPC다
     #[prost(message, optional, tag = "2")]
     pub npc: ::core::option::Option<Npc>,
+    /// 있으면 몬스터다
+    #[prost(message, optional, tag = "3")]
+    pub monster: ::core::option::Option<Monster>,
 }
 /// NPC가 돌아다니는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -22,6 +25,20 @@ pub struct Npc {
     pub ticks: u32,
     /// 다음 걸음을 고르는 난수의 상태
     #[prost(uint32, tag = "4")]
+    pub seed: u32,
+}
+/// 몬스터가 돌아다니는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
+/// 사냥터는 게임 crate의 상수이고(game/src/visualizer.rs의 GROUNDS), 몬스터는 어느 tick에도 그 범위 안에 있다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Monster {
+    /// 사냥터 번호. GROUNDS에서의 순서다
+    #[prost(uint32, tag = "1")]
+    pub ground: u32,
+    /// 지금 걸음이나 서 있기가 남은 tick 수
+    #[prost(uint32, tag = "2")]
+    pub ticks: u32,
+    /// 다음 걸음을 고르는 난수의 상태
+    #[prost(uint32, tag = "3")]
     pub seed: u32,
 }
 /// 플레이어 입력의 내용 하나. Input.contents에 싣는다. 클라이언트가 그 tick에 누르고 있던 방향이다.
