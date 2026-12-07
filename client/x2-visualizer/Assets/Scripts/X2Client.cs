@@ -542,13 +542,13 @@ public class X2Client : MonoBehaviour
         var zone = info.Zone;
         if (pending)
         {
-            Button scale = null;
-            scale = theme.Button(row, "증설", () =>
+            Button scaleOutButton = null;
+            scaleOutButton = theme.Button(row, "증설", () =>
             {
-                scale.interactable = false;
+                scaleOutButton.interactable = false;
                 ScaleOut(zone);
             });
-            scale.interactable = !scaledOut.Contains(zone);
+            scaleOutButton.interactable = !scaledOut.Contains(zone);
         }
         else
             theme.Button(row, "분할", () => Split(zone));
