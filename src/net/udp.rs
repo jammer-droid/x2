@@ -1560,11 +1560,13 @@ mod tests {
         handle.await.unwrap().unwrap();
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn serve_sends_ack_from_receive_path_after_16_seq() {
-        // tick이 테스트보다 길어, tick 전에 온 ack는 받는 경로에서 보낸 것이다.
+        // peer가 없을 때 interval의 즉시 첫 tick을 처리한 뒤 실제 UDP I/O를 시작한다.
         let (server_addr, mut events_rx, shutdown_tx, handle) =
             spawn_serve(Duration::from_secs(10), Duration::from_secs(10)).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        tokio::time::resume();
 
         let client = client_socket(server_addr).await;
         let token = handshake(&client, 7).await;
@@ -1573,11 +1575,9 @@ mod tests {
         for seq in 0..=16 {
             client.send(&data(token, seq, b"a")).await.unwrap();
         }
-        recv_packet(
-            &client,
-            Duration::from_millis(200),
-            |p, _| matches!(p, Packet::Data(h) if h.ack == 16 && h.ack_bits == 0xFFFF),
-        )
+        recv_packet(&client, Duration::from_secs(1), |p, msgs| {
+            matches!(p, Packet::Data(h) if h.ack == 16 && h.ack_bits == 0xFFFF) && msgs.is_empty()
+        })
         .await
         .expect("no ack before the next tick");
 
