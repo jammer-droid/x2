@@ -12,6 +12,7 @@ hub가 받은 `Update`를 보낸 node를 뺀 모든 node에 넘기면, node마�
 
 - 진입 메시지는 두지 않는다. `Update`가 전체 상태여서 halo에 든 뒤 처음 닿는 `Update`가 ghost를 만들고, 잃으면 다음 tick의 것이 메운다.
 - 이탈은 벗어나는 `Update`를 직전 위치만 담던 node에 Ordered로 넘겨 알린다. 받은 node는 위치가 자기 구역+halo 밖이면 그 entity를 지운다. 알리지 않으면 ghost가 마지막 위치에 남는다.
+- hub와 node 사이의 UDP는 순서를 바꿀 수 있어, 벗어나는 `Update`(tick k+1) 뒤에 halo 안의 옛 `Update`(tick k)가 닿을 수 있다. 그것이 ghost를 다시 만들면 hub는 그 node에 그 entity의 `Update`를 더 보내지 않아 `Despawn`까지 남는다. 그래서 node는 지운 ghost의 id와 벗어나는 `Update`의 tick을 적어 두고 그 tick 이하의 `Update`를 버린다. 더 큰 tick의 `Update`(다시 들어옴)나 `Despawn`이 오면 적어 둔 것을 지운다. 든 entity도 든 상태의 tick 이하인 `Update`를 버린다. hub는 entity마다 tick이 커지는 `Update`만 넘기므로, 버리는 것은 순서가 바뀌어 늦게 닿은 것뿐이다.
 - join 중인 node는 from_tick 전에도 생길 구역+halo의 `Update`를 받는다. 교체, 분할, 병합의 새 node가 옛 node의 마지막 상태에서 이어 움직인다(0010, 0020).
 - halo의 폭은 hub 설정 `halo`이고, 빠지면 16이다. node는 `Welcome`으로 받아 값이 hub 한 곳에만 있다. `Welcome`의 스냅샷도 구역+halo의 entity를 싣는다.
 
