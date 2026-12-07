@@ -25,6 +25,23 @@ public class EntityViewTests
     }
 
     [Test]
+    public void AHitPlayerBlinksUntilTheServerEndTickEvenWithoutMoreSnapshots()
+    {
+        var entity = new EntityView(TestMap.Create());
+        const ulong hit = 40_000_000_000;
+        var hurt = new Player { Hp = 20, InvulnerableUntil = hit + 20 };
+        entity.Receive(State(hit, 5, 5), hurt, 0);
+        Assert.IsFalse(entity.BodyVisible(0));
+        Assert.IsTrue(entity.BodyVisible(0.4f));
+
+        entity.Receive(State(hit + 6, 5, 5), hurt, 0.6f);
+        Assert.IsTrue(entity.BodyVisible(0.6f));
+        Assert.IsFalse(entity.BodyVisible(0.85f));
+        Assert.IsFalse(entity.BodyVisible(1.95f));
+        Assert.IsTrue(entity.BodyVisible(2f));
+    }
+
+    [Test]
     public void AnOlderWalkArrivingAfterAnAttackKeepsThePositionAndFacing()
     {
         var entity = new EntityView(TestMap.Create());

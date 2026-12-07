@@ -689,7 +689,8 @@ public class X2Client : MonoBehaviour
             e.renderer.sprite = e.walk[facing.WalkFrame(Time.time)];
             DrawSlash(e, facing.Look, attacked);
             var alive = r.Hp > 0;
-            e.renderer.enabled = e.marker.enabled = alive;
+            e.renderer.enabled = r.BodyVisible(Time.time);
+            e.marker.enabled = alive;
             e.slash.enabled &= alive;
             e.hpBack.enabled = e.hpFill.enabled = alive && r.Hp < view.MaxHp;
             e.hpFill.transform.localScale = new Vector3((float)r.Hp / view.MaxHp, BarHeight, 1);
