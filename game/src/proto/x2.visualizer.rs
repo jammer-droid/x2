@@ -17,6 +17,12 @@ pub struct Player {
     /// 공격이 끝나는 tick 번호. 이 tick 전까지 공격하고, 그 전에 닿은 공격 메시지는 무시한다
     #[prost(uint64, tag = "5")]
     pub attack_until: u64,
+    /// 0이면 죽어 있다. 죽은 entity는 움직이지 않고 맞지 않는다
+    #[prost(uint32, tag = "6")]
+    pub hp: u32,
+    /// 죽었으면 되살아나는 tick 번호
+    #[prost(uint64, tag = "7")]
+    pub respawn_at: u64,
 }
 /// NPC가 돌아다니는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -56,7 +62,7 @@ pub struct PlayerInput {
 /// entity 메시지의 내용. EntityMessage.content에 싣는다(0023).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct MessageContent {
-    #[prost(oneof = "message_content::Kind", tags = "1")]
+    #[prost(oneof = "message_content::Kind", tags = "1, 2")]
     pub kind: ::core::option::Option<message_content::Kind>,
 }
 /// Nested message and enum types in `MessageContent`.
@@ -66,11 +72,21 @@ pub mod message_content {
         /// 클라이언트가 자기 플레이어에게 보낸다. Space 한 번이 하나다
         #[prost(message, tag = "1")]
         Attack(super::Attack),
+        /// 공격한 entity의 step이 맞은 entity마다 보낸다
+        #[prost(message, tag = "2")]
+        Damage(super::Damage),
     }
 }
 /// 공격 키
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Attack {}
+/// 피해 하나. 받는 entity가 자기 HP를 깎는다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Damage {
+    /// 때린 entity의 id
+    #[prost(uint32, tag = "1")]
+    pub from: u32,
+}
 /// 타일 종류 하나가 맵에 놓이는 모양.
 /// 그림은 적힌 칸에서 오른쪽으로 width칸, 위로 height칸을 덮는다. 맵에는 그 한 칸에만 적고, 덮인 나머지 칸에는 바닥을 적는다.
 /// ground는 그 밑에 깔린 바닥이다. 바닥인 종류는 자기 자신이다.
@@ -89,7 +105,7 @@ pub struct TileSpec {
 /// kinds에는 타일 종류마다 항목이 하나씩 있다. 맵 생성(game/src/map.rs)의 표가 원본이다.
 /// tiles는 width × height 바이트이고, (x, y) 칸의 타일 종류가 y × width + x번째 바이트다.
 /// 크기와 시작 지점도 맵 생성의 값이 원본이다. 크기는 월드 크기라 클라이언트가 월드 끝으로 쓴다.
-/// 걸음 속도와 sim tick과 공격 사이의 tick 수는 맵 생성이 서버 코드에서 읽어 싣는다. 클라이언트가 예측과 그림에 서버와 같은 값을 쓴다.
+/// 걸음 속도와 sim tick과 공격 사이의 tick 수와 가득 찬 HP는 맵 생성이 서버 코드에서 읽어 싣는다. 클라이언트가 예측과 그림에 서버와 같은 값을 쓴다.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct MapContent {
     #[prost(message, repeated, tag = "1")]
@@ -116,6 +132,9 @@ pub struct MapContent {
     /// 공격이 이어지는 tick 수. 공격 사이의 시간이기도 하다
     #[prost(uint32, tag = "9")]
     pub attack_ticks: u32,
+    /// 가득 찬 HP. HP 막대가 이것에 대한 비율이다
+    #[prost(uint32, tag = "10")]
+    pub max_hp: u32,
 }
 /// 플레이어가 걷는 방향. 상하좌우 네 방향뿐이고 NONE이면 서 있다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
