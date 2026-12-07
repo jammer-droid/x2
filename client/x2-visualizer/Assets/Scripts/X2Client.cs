@@ -393,16 +393,23 @@ public class X2Client : MonoBehaviour
     /// hub tick 경계에 맞춰 로직 tick을 돈다. 로직 tick의 번호는 hub tick보다 앞서고 되돌아가지 않는다.
     /// 밀렸으면 연달아 돌고, 뒤로 가야 하면 hub tick이 따라올 때까지 쉰다.
     /// 내 플레이어의 Spawned와 첫 EntityState를 받고 시계를 맞춘 뒤에 시작하고, 예측은 그 위치에서 시작한다.
+    /// 기록 칸 수보다 많이 밀렸으면(frame이 오래 멈췄다 돌아오면) 밀린 tick을 돌지 않고 같은 방법으로 다시 시작한다.
+    /// 따라잡아도 조정에 쓸 기록이 남지 않는다. 건너뛴 tick의 입력은 node가 버릴 것이라 보내지 않는다.
     void RunLogicTicks()
     {
         if (mine is not uint id || x2_clock(client, out var now, out progress, out var rtt) != X2_OK)
             return;
         // 입력이 그 tick 전에 권한 node에 닿도록 편도(RTT/2)에 sim tick 하나를 여유로 더한 만큼 앞선다.
         var target = now + (ulong)Mathf.CeilToInt((rtt / 2 + SimTick) / SimTick);
-        if (logicTick == null)
+        // 앞서는 tick 수가 줄면 target이 T보다 작을 수 있어 뺄셈 대신 덧셈으로 비교한다.
+        if (logicTick == null || target > logicTick + History)
         {
             if (!entities.TryGetValue(id, out var e))
                 return;
+            if (logicTick is ulong last)
+                Debug.Log($"restarted prediction tick={target} skipped={target - 1 - last}");
+            // 다시 시작하기 전의 기록은 조정에 쓰지 않는다. 남겨 두면 늦게 온 EntityState의 tick이 옛 칸과 맞아 조정에 쓰인다.
+            Array.Clear(history, 0, History);
             logicTick = target - 1;
             history[(target - 1) % History] = (target - 1, Direction.None, e.to);
         }
