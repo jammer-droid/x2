@@ -155,8 +155,8 @@ public class X2Client : MonoBehaviour
     MapView view; // 서버가 준 맵. 받기 전에는 null이다.
     bool spawnSent;
     uint? mine; // Spawned로 받은 내 entity id
-    // 내 플레이어의 EntityState 가운데 tick이 가장 큰 것의 tick, 위치, 게임 상태의 방향. Unreliable이라 순서가 바뀌어 온다.
-    (ulong tick, Vector2 at, Direction direction)? received;
+    // 내 플레이어의 EntityState 가운데 tick이 가장 큰 것의 tick, 게임 상태의 방향, 위치. Unreliable이라 순서가 바뀌어 온다.
+    (ulong tick, Direction direction, Vector2 at)? received;
     ulong? logicTick; // 마지막으로 돈 로직 tick의 번호(T). 로직 tick을 시작하기 전에는 null이다.
     ulong ranAt; // T를 돈 hub tick
     ulong confirmed; // 조정에 쓴 가장 늦은 서버 tick. 그 이하의 EntityState는 쓰지 않는다.
@@ -373,7 +373,7 @@ public class X2Client : MonoBehaviour
         if (u.Id == mine)
         {
             if (received is not { } r || u.Tick > r.tick)
-                received = (u.Tick, to, direction);
+                received = (u.Tick, direction, to);
             Reconcile(u.Tick, to, direction);
         }
     }
@@ -394,7 +394,7 @@ public class X2Client : MonoBehaviour
     /// hub tick 경계에 맞춰 로직 tick을 돈다. 로직 tick의 번호는 hub tick보다 앞서고 되돌아가지 않는다.
     /// 밀렸으면 연달아 돌고, 뒤로 가야 하면 hub tick이 따라올 때까지 쉰다.
     /// 내 플레이어의 Spawned와 첫 EntityState를 받고 시계를 맞춘 뒤에 시작한다. 예측은 받은 tick부터 T까지 받은 방향으로 걸은 자리에서 시작한다.
-    /// 서버는 새 입력이 없는 tick에도 직전 방향으로 걷기 때문이다(docs/adr/0018). 처음에는 서 있어서 받은 위치 그대로다.
+    /// 서버는 새 입력이 없는 tick에도 직전 방향으로 걷기 때문이다(docs/adr/0018).
     /// 기록 칸 수보다 많이 밀렸으면(frame이 오래 멈췄다 돌아오면) 밀린 tick을 돌지 않고 같은 방법으로 다시 시작한다.
     /// 따라잡아도 조정에 쓸 기록이 남지 않는다. 건너뛴 tick의 입력은 node가 버릴 것이라 보내지 않는다.
     void RunLogicTicks()

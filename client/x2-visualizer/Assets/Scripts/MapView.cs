@@ -26,6 +26,7 @@ public class MapView
     readonly ByteString tiles; // (x, y) 칸의 타일 종류가 y × Width + x번째 바이트다.
     readonly TileSpec[] specs; // 타일 종류마다 그림이 덮는 칸 수와 그 밑에 깔린 바닥. TileKind 순서다.
     readonly int reach; // 그림이 가장 큰 타일 종류의 한 변(타일)
+    readonly float speed; // 맵에 실려 온 서버의 걸음 속도(1초에 가는 칸 수)
 
     static MapView()
     {
@@ -47,7 +48,7 @@ public class MapView
         Width = (int)content.Width;
         Height = (int)content.Height;
         Start = ((int)content.StartX, (int)content.StartY);
-        Speed = content.Speed;
+        speed = content.Speed;
         SimTick = content.SimTick;
     }
 
@@ -56,8 +57,7 @@ public class MapView
     public int Height { get; }
     /// 맵에 적힌 시작 지점
     public (int x, int y) Start { get; }
-    /// 맵에 실려 온 서버의 걸음 속도(1초에 가는 칸 수)와 sim tick 길이(초)
-    public float Speed { get; }
+    /// 맵에 실려 온 서버의 sim tick 길이(초)
     public float SimTick { get; }
 
     /// 서버의 걸음(game/src/visualizer.rs의 step)을 옮긴 것: 한 sim tick에 네 방향 가운데 하나로 맵에 실려 온 속도 × sim tick칸 가고,
@@ -72,7 +72,7 @@ public class MapView
             Direction.Right => (1f, 0f),
             _ => (0f, 0f),
         };
-        return (Math.Clamp(x + dx * Speed * SimTick, 0, Width), Math.Clamp(y + dy * Speed * SimTick, 0, Height));
+        return (Math.Clamp(x + dx * speed * SimTick, 0, Width), Math.Clamp(y + dy * speed * SimTick, 0, Height));
     }
 
     /// tick from에 (x, y)에 있던 것이 from 다음 tick부터 until까지 tick마다 direction으로 한 걸음씩 간 자리.
