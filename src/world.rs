@@ -367,7 +367,9 @@ pub async fn run<G: Game>(
                         let head = Update { id, tick: n, x: e.x, y: e.y, state: Bytes::new() };
                         head.encode_head(e.state.encoded_len(), &mut buf);
                         e.state.encode(&mut buf).expect("BytesMut grows to fit");
-                        let _ = hub.send(channel, buf.split().freeze());
+                        if let Err(err) = hub.send(channel, buf.split().freeze()) {
+                            warn!(id, error = %err, "send update failed");
+                        }
                     }
                     // step이 내보낸 entity 메시지는 hub가 받는 entity의 권한 node로 넘긴다. 같은 node가 맡은 entity에게도 hub를 거쳐 다음 tick에 닿는다.
                     for (id, content) in sent.drain(..) {
