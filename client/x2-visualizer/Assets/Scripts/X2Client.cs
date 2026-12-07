@@ -42,6 +42,7 @@ public class X2Client : MonoBehaviour
     [SerializeField] Texture2D monsterPicture;
     // 공격하는 그림. 32×32 프레임 4장이 옆으로 놓여 있고 오른쪽을 친다.
     [SerializeField] Texture2D slash;
+    [SerializeField] AudioClip slashSound, hitSound;
 
     [DllImport("x2")] static extern IntPtr x2_connect(string addr);
     [DllImport("x2")] static extern int x2_poll(IntPtr c, byte[] buf, UIntPtr cap);
@@ -166,6 +167,7 @@ public class X2Client : MonoBehaviour
     bool spawnSent;
     uint? mine; // 첫 Spawned로 받은 내 entity id
     Prediction prediction; // 내 플레이어의 예측. 첫 Spawned를 받으면 만든다.
+    PlayerCombatSounds sounds;
     Facing myFacing = Facing.Down; // 내 플레이어를 그린 보는 쪽. 예측하는 동안 로컬 입력의 방향으로 바꾼다.
     Camera cam;
     Image loading; // 로딩 화면. 맵을 받으면 끈다.
@@ -201,6 +203,8 @@ public class X2Client : MonoBehaviour
     void Start()
     {
         cam = Camera.main;
+        var audio = gameObject.AddComponent<AudioSource>();
+        sounds = new PlayerCombatSounds(() => audio.PlayOneShot(slashSound), () => audio.PlayOneShot(hitSound));
         walks = Array.ConvertAll(characters, Walk);
         ninjaWalks = Array.ConvertAll(ninjas, Walk);
         monsterWalk = Walk(monsterPicture);
@@ -622,7 +626,8 @@ public class X2Client : MonoBehaviour
             e.hpFill = Bar(renderer.transform, -0.2f, Color.red);
             entities.Add(u.Id, e);
         }
-        e.received.Receive(state, player, Time.time);
+        bool damaged = e.received.Receive(state, player, Time.time);
+        sounds.Hit(mine, u.Id, damaged);
         if (u.Id == mine)
         {
             hpHud.Show(e.received.Hp, view.MaxHp);
@@ -634,7 +639,7 @@ public class X2Client : MonoBehaviour
     /// 공격이 끝나기 전이나 죽어 있을 때 누른 것은 서버도 무시하므로 보내지 않는다(Prediction.Attack). 피해는 예측하지 않는다.
     void AttackKey()
     {
-        if (!Keyboard.current.spaceKey.wasPressedThisFrame || mine is not uint id || !prediction.Attack())
+        if (!Keyboard.current.spaceKey.wasPressedThisFrame || mine is not uint id || !sounds.Attack(prediction))
             return;
         var content = new MessageContent { Attack = new Attack() }.ToByteString();
         var packet = new Packet { EntityMessage = new EntityMessage { Id = id, Content = content } }.ToByteArray();

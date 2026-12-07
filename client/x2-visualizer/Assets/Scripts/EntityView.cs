@@ -24,12 +24,13 @@ public class EntityView
     public uint Exp { get; private set; }
 
     /// now(초)에 받은 EntityState. player는 그 게임 상태를 푼 것이다. 받아들인 것보다 tick이 작으면 버린다.
-    /// 되살아나면 죽은 자리에서 이어 그리지 않고 되살아난 자리에 바로 놓는다.
-    public void Receive(X2.EntityState state, Player player, float now)
+    /// 더 최신인 상태에서 HP가 줄었으면 true다. 되살아나면 되살아난 자리에 바로 놓는다.
+    public bool Receive(X2.EntityState state, Player player, float now)
     {
         var u = state.Update;
         if (u.Tick < tick)
-            return;
+            return false;
+        bool damaged = player.Hp < Hp && u.Tick > tick;
         from = Hp == 0 && player.Hp > 0 ? (u.X, u.Y) : At(now);
         to = (u.X, u.Y);
         at = now;
@@ -43,6 +44,7 @@ public class EntityView
         invulnerableUntil = player.InvulnerableUntil;
         Hp = player.Hp;
         Exp = player.Exp;
+        return damaged;
     }
 
     /// now에 그릴 자리. 다음 위치가 늦게 오면 to에 멈춰 있다.
