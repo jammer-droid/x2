@@ -43,6 +43,7 @@ struct Config {
     zones: Vec<Zone>,                 // 처음 구역 배치. 목록 순서가 구역 번호다.
     metrics_addr: Option<SocketAddr>, // `/metrics`를 여는 주소. 없으면 열지 않는다.
     spawns: Option<String>,           // 시작할 때 읽을 spawn 목록 파일. 없으면 읽지 않는다(0021).
+    halo: f32, // halo의 폭. node는 Welcome으로 받는다(0022). 게임이 이웃을 읽는 반경은 이보다 좁게 잡는다.
 }
 
 impl Default for Config {
@@ -56,6 +57,7 @@ impl Default for Config {
             }],
             metrics_addr: None,
             spawns: None,
+            halo: 16.0,
         }
     }
 }
@@ -307,6 +309,7 @@ async fn run(
     let mut gws: HashMap<PeerId, PeerSender> = HashMap::new(); // peer → sender
     // EntityState의 머리를 앞에서부터 잘라 쓴다. 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
     let mut heads = BytesMut::with_capacity(HEAD_BUF);
+    let mut receivers = Vec::new(); // Update 하나의 새 위치를 받을 node. Update마다 비우고 다시 쓴다.
     let entity_count = gauge!("entities");
     let updates_received = counter!("updates_received_total");
     // 이유마다 미리 등록해 0부터 낸다. 처음 나타난 시계열의 첫 증가는 rate에 잡히지 않는다.
@@ -359,10 +362,11 @@ async fn run(
                                     continue;
                                 }
                             };
-                            let snapshot: Vec<Update> = entities.values().filter(|e| range.contains(e.update.x, e.update.y)).map(|e| e.update.clone()).collect();
+                            let halo = zones.halo();
+                            let snapshot: Vec<Update> = entities.values().filter(|e| range.reaches(e.update.x, e.update.y, halo)).map(|e| e.update.clone()).collect();
                             info!(?peer, node, zone, entities = snapshot.len(), "join");
                             let Zone { x: [x_min, x_max], y: [y_min, y_max] } = range;
-                            let welcome = Packet { body: Some(Body::Welcome(Welcome { node: *node, x_min, x_max, y_min, y_max, entities: snapshot })) };
+                            let welcome = Packet { body: Some(Body::Welcome(Welcome { node: *node, x_min, x_max, y_min, y_max, entities: snapshot, halo })) };
                             if let Err(e) = tx.send(Channel::Large, Bytes::from(welcome.encode_to_vec())) {
                                 warn!(?peer, error = %e, "send to node failed");
                             }
@@ -411,11 +415,16 @@ async fn run(
                             };
                             let to = zones.zone_at(u.x, u.y, u.tick);
                             debug!(?peer, zone = to, id = u.id, tick = u.tick, now_tick, x = u.x, y = u.y, "update");
-                            // 받은 바이트를 다시 인코딩하지 않고 그대로 넘긴다. 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 넘긴다.
+                            // 받은 바이트를 다시 인코딩하지 않고, 구역+halo가 새 위치를 담는 node에 넘긴다(docs/adr/0022). 권한 node는 빼고 넘긴다.
+                            // 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 넘긴다.
+                            // 직전 위치만 담던 node에는 벗어나는 이 Update를 Ordered로 넘긴다. 잃으면 그 node에 ghost가 마지막 위치에 남는다.
                             let channel = if to == from { Channel::Unreliable } else { Channel::Ordered };
-                            for (other, (_, tx)) in &nodes {
-                                if *other != peer
-                                    && let Err(e) = tx.send(channel, payload.clone())
+                            receivers.clear();
+                            receivers.extend(zones.receivers(u.x, u.y, u.tick));
+                            let left = zones.receivers(e.update.x, e.update.y, u.tick).filter(|p| !receivers.contains(p));
+                            for (other, channel) in receivers.iter().map(|&p| (p, channel)).chain(left.map(|p| (p, Channel::Ordered))) {
+                                if other != peer
+                                    && let Err(e) = nodes[&other].1.send(channel, payload.clone())
                                 {
                                     warn!(peer = ?other, error = %e, "send to node failed");
                                 }
@@ -558,7 +567,7 @@ async fn main() -> Result<()> {
     if let Some(addr) = config.metrics_addr {
         x2::metrics::init(addr)?;
     }
-    let zones = Zones::new(config.zones)?;
+    let zones = Zones::new(config.zones, config.halo)?;
     // 게임이 정한 spawn 요청은 요청한 클라이언트 없이 쥐고 시작해, 구역의 소유 node가 정해지면 넘긴다(docs/adr/0021).
     let held = match &config.spawns {
         Some(path) => Spawns::decode(Bytes::from(std::fs::read(path)?))

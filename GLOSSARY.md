@@ -62,6 +62,14 @@ _Avoid_: node 번호
 hub가 맡는 구역들과 각 구역의 범위. hub가 하나일 때는 빈틈과 겹침 없이 월드 전체를 덮는다. 설정이 처음 것을 정하고, 분할과 병합이 tick 번호 하나에서 바꾼다.
 _Avoid_: 구역 설정, 맵, 레이아웃
 
+**halo**:
+구역의 사각형을 상하좌우로 같은 폭만큼 넓힌 사각형에서 구역을 뺀 띠. 월드 밖으로는 넓히지 않는다. 폭은 hub 설정이 정한다. node는 구역과 halo 안의 entity만 든다.
+_Avoid_: 경계 영역, 버퍼, AOI
+
+**ghost**:
+다른 node가 권한 node인 entity를 node가 halo에 든 복제본. node는 ghost를 움직이지 않고 받은 상태로 통째로 덮어쓴다.
+_Avoid_: 복제 entity, 프록시, 그림자
+
 **소유 node**:
 어느 tick 번호부터 구역을 맡는 node. 구역마다 한 시점에 하나다.
 _Avoid_: 담당 node, 구역 주인

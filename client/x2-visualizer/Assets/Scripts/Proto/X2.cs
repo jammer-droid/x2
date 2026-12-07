@@ -29,42 +29,42 @@ namespace X2 {
             "C0VudGl0eVN0YXRlEhoKBnVwZGF0ZRgBIAEoCzIKLngyLlVwZGF0ZRIMCgR6",
             "b25lGAIgASgNIh8KCFRpbWVTeW5jEhMKC3NlbmRlcl90aW1lGAEgASgEIjYK",
             "DVRpbWVTeW5jUmVwbHkSEwoLc2VuZGVyX3RpbWUYASABKAQSEAoIaHViX3Rp",
-            "bWUYAiABKAQiFAoESm9pbhIMCgR6b25lGAEgASgNInEKB1dlbGNvbWUSDAoE",
+            "bWUYAiABKAQiFAoESm9pbhIMCgR6b25lGAEgASgNIn8KB1dlbGNvbWUSDAoE",
             "bm9kZRgBIAEoDRINCgV4X21pbhgCIAEoAhINCgV4X21heBgDIAEoAhIcCghl",
             "bnRpdGllcxgEIAMoCzIKLngyLlVwZGF0ZRINCgV5X21pbhgFIAEoAhINCgV5",
-            "X21heBgGIAEoAiIOCgxKb2luUmVqZWN0ZWQiSAoJWm9uZU93bmVyEgwKBHpv",
-            "bmUYASABKA0SEQoEbm9kZRgCIAEoDUgAiAEBEhEKCWZyb21fdGljaxgDIAEo",
-            "BEIHCgVfbm9kZSIZCgVQcm9iZRIQCghodWJfdGltZRgBIAEoBCI6CgVTcGF3",
-            "bhIKCgJpZBgBIAEoDRIJCgF4GAIgASgCEgkKAXkYAyABKAISDwoHY29udGVu",
-            "dBgEIAEoDCIjCgZTcGF3bnMSGQoGc3Bhd25zGAEgAygLMgkueDIuU3Bhd24i",
-            "FQoHU3Bhd25lZBIKCgJpZBgBIAEoDSIVCgdEZXNwYXduEgoKAmlkGAEgASgN",
-            "IjMKBUlucHV0EgoKAmlkGAEgASgNEgwKBHRpY2sYAiABKAQSEAoIY29udGVu",
-            "dHMYAyADKAwiLQoKRnJvbUNsaWVudBIOCgZjbGllbnQYASABKA0SDwoHcGF5",
-            "bG9hZBgCIAEoDCIcCgpDbGllbnRMZWZ0Eg4KBmNsaWVudBgBIAEoDSIrCghU",
-            "b0NsaWVudBIOCgZjbGllbnQYASABKA0SDwoHcGF5bG9hZBgCIAEoDCIWCgNN",
-            "YXASDwoHY29udGVudBgBIAEoDCIVCgVTcGxpdBIMCgR6b25lGAEgASgNIh0K",
-            "BU1lcmdlEgkKAWEYASABKA0SCQoBYhgCIAEoDSKrAQoIWm9uZUluZm8SDAoE",
-            "em9uZRgBIAEoDRINCgV4X21pbhgCIAEoAhINCgV4X21heBgDIAEoAhINCgV5",
-            "X21pbhgEIAEoAhINCgV5X21heBgFIAEoAhIRCgRub2RlGAYgASgNSACIAQES",
-            "EQoJZnJvbV90aWNrGAcgASgEEhcKCnVudGlsX3RpY2sYCCABKARIAYgBAUIH",
-            "CgVfbm9kZUINCgtfdW50aWxfdGljayJICgpab25lTGF5b3V0EhsKBXpvbmVz",
-            "GAEgAygLMgwueDIuWm9uZUluZm8SHQoHcGVuZGluZxgCIAMoCzIMLngyLlpv",
-            "bmVJbmZvIq4FCgZQYWNrZXQSHAoGdXBkYXRlGAEgASgLMgoueDIuVXBkYXRl",
-            "SAASJwoMZW50aXR5X3N0YXRlGAIgASgLMg8ueDIuRW50aXR5U3RhdGVIABIh",
-            "Cgl0aW1lX3N5bmMYAyABKAsyDC54Mi5UaW1lU3luY0gAEiwKD3RpbWVfc3lu",
-            "Y19yZXBseRgEIAEoCzIRLngyLlRpbWVTeW5jUmVwbHlIABIeCgd3ZWxjb21l",
-            "GAUgASgLMgsueDIuV2VsY29tZUgAEiMKCnpvbmVfb3duZXIYBiABKAsyDS54",
-            "Mi5ab25lT3duZXJIABIaCgVzcGF3bhgHIAEoCzIJLngyLlNwYXduSAASHgoH",
-            "c3Bhd25lZBgIIAEoCzILLngyLlNwYXduZWRIABIeCgdkZXNwYXduGAkgASgL",
-            "MgsueDIuRGVzcGF3bkgAEiUKC2Zyb21fY2xpZW50GAogASgLMg4ueDIuRnJv",
-            "bUNsaWVudEgAEiUKC2NsaWVudF9sZWZ0GAsgASgLMg4ueDIuQ2xpZW50TGVm",
-            "dEgAEiEKCXRvX2NsaWVudBgMIAEoCzIMLngyLlRvQ2xpZW50SAASGAoEam9p",
-            "bhgNIAEoCzIILngyLkpvaW5IABIaCgVwcm9iZRgOIAEoCzIJLngyLlByb2Jl",
-            "SAASKQoNam9pbl9yZWplY3RlZBgPIAEoCzIQLngyLkpvaW5SZWplY3RlZEgA",
-            "EhoKBWlucHV0GBAgASgLMgkueDIuSW5wdXRIABIWCgNtYXAYESABKAsyBy54",
-            "Mi5NYXBIABIaCgVzcGxpdBgSIAEoCzIJLngyLlNwbGl0SAASGgoFbWVyZ2UY",
-            "EyABKAsyCS54Mi5NZXJnZUgAEiUKC3pvbmVfbGF5b3V0GBQgASgLMg4ueDIu",
-            "Wm9uZUxheW91dEgAQgYKBGJvZHliBnByb3RvMw=="));
+            "X21heBgGIAEoAhIMCgRoYWxvGAcgASgCIg4KDEpvaW5SZWplY3RlZCJICgla",
+            "b25lT3duZXISDAoEem9uZRgBIAEoDRIRCgRub2RlGAIgASgNSACIAQESEQoJ",
+            "ZnJvbV90aWNrGAMgASgEQgcKBV9ub2RlIhkKBVByb2JlEhAKCGh1Yl90aW1l",
+            "GAEgASgEIjoKBVNwYXduEgoKAmlkGAEgASgNEgkKAXgYAiABKAISCQoBeRgD",
+            "IAEoAhIPCgdjb250ZW50GAQgASgMIiMKBlNwYXducxIZCgZzcGF3bnMYASAD",
+            "KAsyCS54Mi5TcGF3biIVCgdTcGF3bmVkEgoKAmlkGAEgASgNIhUKB0Rlc3Bh",
+            "d24SCgoCaWQYASABKA0iMwoFSW5wdXQSCgoCaWQYASABKA0SDAoEdGljaxgC",
+            "IAEoBBIQCghjb250ZW50cxgDIAMoDCItCgpGcm9tQ2xpZW50Eg4KBmNsaWVu",
+            "dBgBIAEoDRIPCgdwYXlsb2FkGAIgASgMIhwKCkNsaWVudExlZnQSDgoGY2xp",
+            "ZW50GAEgASgNIisKCFRvQ2xpZW50Eg4KBmNsaWVudBgBIAEoDRIPCgdwYXls",
+            "b2FkGAIgASgMIhYKA01hcBIPCgdjb250ZW50GAEgASgMIhUKBVNwbGl0EgwK",
+            "BHpvbmUYASABKA0iHQoFTWVyZ2USCQoBYRgBIAEoDRIJCgFiGAIgASgNIqsB",
+            "Cghab25lSW5mbxIMCgR6b25lGAEgASgNEg0KBXhfbWluGAIgASgCEg0KBXhf",
+            "bWF4GAMgASgCEg0KBXlfbWluGAQgASgCEg0KBXlfbWF4GAUgASgCEhEKBG5v",
+            "ZGUYBiABKA1IAIgBARIRCglmcm9tX3RpY2sYByABKAQSFwoKdW50aWxfdGlj",
+            "axgIIAEoBEgBiAEBQgcKBV9ub2RlQg0KC191bnRpbF90aWNrIkgKClpvbmVM",
+            "YXlvdXQSGwoFem9uZXMYASADKAsyDC54Mi5ab25lSW5mbxIdCgdwZW5kaW5n",
+            "GAIgAygLMgwueDIuWm9uZUluZm8irgUKBlBhY2tldBIcCgZ1cGRhdGUYASAB",
+            "KAsyCi54Mi5VcGRhdGVIABInCgxlbnRpdHlfc3RhdGUYAiABKAsyDy54Mi5F",
+            "bnRpdHlTdGF0ZUgAEiEKCXRpbWVfc3luYxgDIAEoCzIMLngyLlRpbWVTeW5j",
+            "SAASLAoPdGltZV9zeW5jX3JlcGx5GAQgASgLMhEueDIuVGltZVN5bmNSZXBs",
+            "eUgAEh4KB3dlbGNvbWUYBSABKAsyCy54Mi5XZWxjb21lSAASIwoKem9uZV9v",
+            "d25lchgGIAEoCzINLngyLlpvbmVPd25lckgAEhoKBXNwYXduGAcgASgLMgku",
+            "eDIuU3Bhd25IABIeCgdzcGF3bmVkGAggASgLMgsueDIuU3Bhd25lZEgAEh4K",
+            "B2Rlc3Bhd24YCSABKAsyCy54Mi5EZXNwYXduSAASJQoLZnJvbV9jbGllbnQY",
+            "CiABKAsyDi54Mi5Gcm9tQ2xpZW50SAASJQoLY2xpZW50X2xlZnQYCyABKAsy",
+            "Di54Mi5DbGllbnRMZWZ0SAASIQoJdG9fY2xpZW50GAwgASgLMgwueDIuVG9D",
+            "bGllbnRIABIYCgRqb2luGA0gASgLMggueDIuSm9pbkgAEhoKBXByb2JlGA4g",
+            "ASgLMgkueDIuUHJvYmVIABIpCg1qb2luX3JlamVjdGVkGA8gASgLMhAueDIu",
+            "Sm9pblJlamVjdGVkSAASGgoFaW5wdXQYECABKAsyCS54Mi5JbnB1dEgAEhYK",
+            "A21hcBgRIAEoCzIHLngyLk1hcEgAEhoKBXNwbGl0GBIgASgLMgkueDIuU3Bs",
+            "aXRIABIaCgVtZXJnZRgTIAEoCzIJLngyLk1lcmdlSAASJQoLem9uZV9sYXlv",
+            "dXQYFCABKAsyDi54Mi5ab25lTGF5b3V0SABCBgoEYm9keWIGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -73,7 +73,7 @@ namespace X2 {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.TimeSync), global::X2.TimeSync.Parser, new[]{ "SenderTime" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.TimeSyncReply), global::X2.TimeSyncReply.Parser, new[]{ "SenderTime", "HubTime" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Join), global::X2.Join.Parser, new[]{ "Zone" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Welcome), global::X2.Welcome.Parser, new[]{ "Node", "XMin", "XMax", "Entities", "YMin", "YMax" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Welcome), global::X2.Welcome.Parser, new[]{ "Node", "XMin", "XMax", "Entities", "YMin", "YMax", "Halo" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.JoinRejected), global::X2.JoinRejected.Parser, null, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.ZoneOwner), global::X2.ZoneOwner.Parser, new[]{ "Zone", "Node", "FromTick" }, new[]{ "Node" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Probe), global::X2.Probe.Parser, new[]{ "HubTime" }, null, null, null, null),
@@ -98,7 +98,8 @@ namespace X2 {
   }
   #region Messages
   /// <summary>
-  /// node→hub, hub→다른 node. Unreliable, 구역을 넘은 것은 Ordered. 월드 계층의 엔벨로프다. 게임 상태는 state에 싣고 월드 계층은 풀지 않는다.
+  /// node→hub, hub→구역+halo가 위치를 담는 node(0022). Unreliable, 구역을 넘거나 구역+halo를 벗어난 것은 Ordered.
+  /// 월드 계층의 엔벨로프다. 게임 상태는 state에 싣고 월드 계층은 풀지 않는다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class Update : pb::IMessage<Update>
@@ -1338,7 +1339,7 @@ namespace X2 {
 
   /// <summary>
   /// hub→node. Large. Join의 답. node id는 hub가 접속마다 매긴다. 맡은 구역은 x와 y 각각 min 이상 max 미만이고, max가 WORLD_MAX면 그것도 포함한다.
-  /// entities는 위치가 그 구역 안인 entity다. Spawn·Update와 채널이 달라 그것들보다 늦게 올 수 있다.
+  /// halo는 구역을 상하좌우로 넓힐 폭이다(0022). entities는 위치가 그 구역+halo 안인 entity다. Spawn·Update와 채널이 달라 그것들보다 늦게 올 수 있다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class Welcome : pb::IMessage<Welcome>
@@ -1381,6 +1382,7 @@ namespace X2 {
       entities_ = other.entities_.Clone();
       yMin_ = other.yMin_;
       yMax_ = other.yMax_;
+      halo_ = other.halo_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -1461,6 +1463,18 @@ namespace X2 {
       }
     }
 
+    /// <summary>Field number for the "halo" field.</summary>
+    public const int HaloFieldNumber = 7;
+    private float halo_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public float Halo {
+      get { return halo_; }
+      set {
+        halo_ = value;
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -1482,6 +1496,7 @@ namespace X2 {
       if(!entities_.Equals(other.entities_)) return false;
       if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(YMin, other.YMin)) return false;
       if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(YMax, other.YMax)) return false;
+      if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(Halo, other.Halo)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -1495,6 +1510,7 @@ namespace X2 {
       hash ^= entities_.GetHashCode();
       if (YMin != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(YMin);
       if (YMax != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(YMax);
+      if (Halo != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(Halo);
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -1534,6 +1550,10 @@ namespace X2 {
         output.WriteRawTag(53);
         output.WriteFloat(YMax);
       }
+      if (Halo != 0F) {
+        output.WriteRawTag(61);
+        output.WriteFloat(Halo);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1565,6 +1585,10 @@ namespace X2 {
         output.WriteRawTag(53);
         output.WriteFloat(YMax);
       }
+      if (Halo != 0F) {
+        output.WriteRawTag(61);
+        output.WriteFloat(Halo);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1589,6 +1613,9 @@ namespace X2 {
         size += 1 + 4;
       }
       if (YMax != 0F) {
+        size += 1 + 4;
+      }
+      if (Halo != 0F) {
         size += 1 + 4;
       }
       if (_unknownFields != null) {
@@ -1618,6 +1645,9 @@ namespace X2 {
       }
       if (other.YMax != 0F) {
         YMax = other.YMax;
+      }
+      if (other.Halo != 0F) {
+        Halo = other.Halo;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -1662,6 +1692,10 @@ namespace X2 {
             YMax = input.ReadFloat();
             break;
           }
+          case 61: {
+            Halo = input.ReadFloat();
+            break;
+          }
         }
       }
     #endif
@@ -1703,6 +1737,10 @@ namespace X2 {
           }
           case 53: {
             YMax = input.ReadFloat();
+            break;
+          }
+          case 61: {
+            Halo = input.ReadFloat();
             break;
           }
         }

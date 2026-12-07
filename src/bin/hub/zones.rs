@@ -7,7 +7,7 @@ use serde::Deserialize;
 use x2::SIM_TICK;
 use x2::error::{Error, Result};
 use x2::net::PeerId;
-use x2::world::{WORLD_MAX, within};
+use x2::world::{WORLD_MAX, near, within};
 
 // sim tick 하나의 길이(µs). 시각(µs)과 tick을 오갈 때 쓴다.
 const TICK_US: u64 = SIM_TICK.as_micros() as u64;
@@ -28,6 +28,11 @@ impl Zone {
     /// (x, y)가 이 구역 안인가
     pub fn contains(&self, x: f32, y: f32) -> bool {
         within(self.x, x) && within(self.y, y)
+    }
+
+    /// (x, y)가 이 구역+halo, 곧 구역을 상하좌우로 halo만큼 넓힌 사각형 안인가(docs/adr/0022)
+    pub fn reaches(&self, x: f32, y: f32, halo: f32) -> bool {
+        near(self.x, halo, x) && near(self.y, halo, y)
     }
 }
 
@@ -148,6 +153,7 @@ pub struct Cut {
 pub struct Zones {
     slots: Vec<Slot>, // 구역 번호 → 구역. 없어진 구역도 남겨 번호를 다시 쓰지 않는다.
     procedures: Vec<Procedure>,
+    halo: f32, // halo의 폭
 }
 
 /// join이나 요청을 받지 않은 이유
@@ -173,7 +179,7 @@ impl Zones {
     /// 구역 배치가 월드(x와 y 모두 0부터 WORLD_MAX)를 빈틈과 겹침 없이 덮어야 한다.
     /// 구역이 모두 월드 안에 있고 서로 겹치지 않으면, 넓이의 합이 월드의 넓이와 같을 때 빈틈이 없다.
     /// 분할과 병합은 덮음을 지키므로 바꿀 때마다 다시 검사하지 않는다.
-    pub fn new(zones: Vec<Zone>) -> Result<Self> {
+    pub fn new(zones: Vec<Zone>, halo: f32) -> Result<Self> {
         let overlaps = |p: [f32; 2], q: [f32; 2]| p[0] < q[1] && q[0] < p[1];
         let mut area = 0.0;
         for (i, zone) in zones.iter().enumerate() {
@@ -209,7 +215,13 @@ impl Zones {
                 })
                 .collect(),
             procedures: Vec::new(),
+            halo,
         })
+    }
+
+    /// halo의 폭
+    pub fn halo(&self) -> f32 {
+        self.halo
     }
 
     /// 가장 최근에 정해진 구역 배치에서 (x, y)를 담은 구역 번호. 소유 변경이 정해졌으면 from_tick 전이어도 새 구역 배치다.
@@ -242,6 +254,29 @@ impl Zones {
     /// 구역 zone에 가장 최근에 정해진 소유 node. from_tick 전이어도 돌려준다.
     pub fn owner(&self, zone: u32) -> Option<PeerId> {
         self.slots[zone as usize].owner.node
+    }
+
+    /// tick에 (x, y)의 Update를 받을 node. 구역+halo가 (x, y)를 담는 구역마다 그 소유 node와 그 구역으로 join 중인 node다(docs/adr/0022).
+    /// 소유 변경이 정해졌으면 from_tick 전까지 옛 소유 node와 새 소유 node가 함께 받는다. join 중인 node는 from_tick 전부터 받아 이어 움직인다(docs/adr/0010).
+    pub fn receivers(&self, x: f32, y: f32, tick: u64) -> impl Iterator<Item = PeerId> + '_ {
+        let owners = self
+            .slots
+            .iter()
+            .filter(move |s| s.in_layout(tick..=LATEST) && s.zone.reaches(x, y, self.halo))
+            .flat_map(move |s| {
+                [
+                    s.owner.node,
+                    s.owner.prev.filter(|_| tick < s.owner.from_tick),
+                ]
+            })
+            .flatten();
+        let joining = self
+            .procedures
+            .iter()
+            .flat_map(|p| &p.new)
+            .filter(move |n| self.slots[n.zone].zone.reaches(x, y, self.halo))
+            .filter_map(|n| n.node);
+        owners.chain(joining)
     }
 
     /// tick에 끝나지 않은 구역, 곧 tick이나 그 뒤의 구역 배치에 드는 구역마다 그 구역의 LayoutZone
@@ -540,17 +575,23 @@ impl Zones {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
     use std::net::SocketAddr;
+
+    const HALO: f32 = 16.0;
 
     fn peer(port: u16) -> PeerId {
         PeerId::Udp(SocketAddr::from(([127, 0, 0, 1], port)))
     }
 
     fn one_zone() -> Zones {
-        Zones::new(vec![Zone {
-            x: [0.0, WORLD_MAX],
-            y: [0.0, WORLD_MAX],
-        }])
+        Zones::new(
+            vec![Zone {
+                x: [0.0, WORLD_MAX],
+                y: [0.0, WORLD_MAX],
+            }],
+            HALO,
+        )
         .unwrap()
     }
 
@@ -567,7 +608,7 @@ mod tests {
 
     #[test]
     fn zone_of_reads_both_axes_and_includes_the_far_edges_of_the_world() {
-        let zones = Zones::new(grid()).unwrap();
+        let zones = Zones::new(grid(), HALO).unwrap();
 
         assert_eq!(zones.zone_of(499.9, 499.9), 0);
         assert_eq!(zones.zone_of(500.0, 499.9), 1);
@@ -582,11 +623,11 @@ mod tests {
     fn layout_with_a_gap_or_an_overlap_is_rejected() {
         let mut gap = grid();
         gap.pop();
-        assert!(Zones::new(gap).is_err());
+        assert!(Zones::new(gap, HALO).is_err());
 
         let mut overlap = grid();
         overlap[3].x = [400.0, WORLD_MAX];
-        assert!(Zones::new(overlap).is_err());
+        assert!(Zones::new(overlap, HALO).is_err());
     }
 
     /// node가 구역 0으로 join하고, `all_replied`로 정해진 소유 변경을 돌려준다.
@@ -704,7 +745,7 @@ mod tests {
 
     /// 2×2의 구역마다 node 하나(포트 1부터 4)가 맡은 뒤의 상태와, 모두 맡은 tick의 시각(µs)
     fn owned_grid() -> (Zones, u64) {
-        let mut zones = Zones::new(grid()).unwrap();
+        let mut zones = Zones::new(grid(), HALO).unwrap();
         let mut from_tick = 0;
         for zone in 0..4 {
             let node = peer(zone as u16 + 1);
@@ -1023,7 +1064,7 @@ mod tests {
 
     #[test]
     fn first_layout_has_no_owner_and_no_end() {
-        let zones = Zones::new(grid()).unwrap();
+        let zones = Zones::new(grid(), HALO).unwrap();
 
         assert_eq!(
             layout_at(&zones, 0),
@@ -1118,5 +1159,100 @@ mod tests {
             zones.left(peer(12), before_t),
             Left::LayoutChanged
         ));
+    }
+
+    /// tick에 (x, y)의 Update를 받을 node들
+    fn receivers_at(zones: &Zones, x: f32, y: f32, tick: u64) -> HashSet<PeerId> {
+        zones.receivers(x, y, tick).collect()
+    }
+
+    fn peers<const N: usize>(ports: [u16; N]) -> HashSet<PeerId> {
+        ports.map(peer).into()
+    }
+
+    #[test]
+    fn receivers_are_the_owners_whose_zone_and_halo_hold_the_position() {
+        let (zones, now) = owned_grid();
+        let tick = now / TICK_US;
+
+        assert_eq!(receivers_at(&zones, 100.0, 100.0, tick), peers([1]));
+        // 구역 0과 1의 경계(x = 500)에서 halo의 폭 안이면 양쪽이 받는다.
+        assert_eq!(receivers_at(&zones, 490.0, 100.0, tick), peers([1, 2]));
+        assert_eq!(receivers_at(&zones, 510.0, 100.0, tick), peers([1, 2]));
+        assert_eq!(receivers_at(&zones, 515.9, 100.0, tick), peers([1, 2]));
+        assert_eq!(receivers_at(&zones, 516.0, 100.0, tick), peers([2]));
+        assert_eq!(receivers_at(&zones, 484.0, 100.0, tick), peers([1, 2]));
+        assert_eq!(receivers_at(&zones, 483.9, 100.0, tick), peers([1]));
+        // 네 구역이 만나는 점 둘레는 넷 모두 받는다.
+        assert_eq!(
+            receivers_at(&zones, 495.0, 505.0, tick),
+            peers([1, 2, 3, 4])
+        );
+        assert_eq!(receivers_at(&zones, WORLD_MAX, WORLD_MAX, tick), peers([4]));
+    }
+
+    #[test]
+    fn halo_width_comes_from_the_zones() {
+        let mut zones = Zones::new(grid(), 0.0).unwrap();
+        for zone in 0..4 {
+            zones.join(peer(zone as u16 + 1), zone, 0).unwrap();
+            all_replied(&mut zones, peer(zone as u16 + 1), 0);
+        }
+
+        assert_eq!(receivers_at(&zones, 499.9, 100.0, LATEST), peers([1]));
+        assert_eq!(receivers_at(&zones, 500.0, 100.0, LATEST), peers([2]));
+    }
+
+    #[test]
+    fn a_replacing_node_receives_from_its_join_and_the_old_owner_until_t() {
+        let (mut zones, now) = owned_grid();
+        let tick = now / TICK_US;
+        zones.join(peer(9), 0, now).unwrap();
+
+        assert_eq!(receivers_at(&zones, 100.0, 100.0, tick), peers([1, 9]));
+        assert_eq!(receivers_at(&zones, 510.0, 100.0, tick), peers([1, 2, 9]));
+
+        let t = all_replied(&mut zones, peer(9), now).from_tick;
+        assert_eq!(receivers_at(&zones, 100.0, 100.0, t - 1), peers([1, 9]));
+        assert_eq!(receivers_at(&zones, 100.0, 100.0, t), peers([9]));
+    }
+
+    #[test]
+    fn split_pieces_receive_from_their_join_and_the_old_zone_until_t() {
+        let (mut zones, now) = owned_grid();
+        let tick = now / TICK_US;
+        // 구역 0을 x = 125에서 나눈다.
+        let cut = zones.split(0, cluster(), now).unwrap();
+        let [(left, _), (right, _)] = cut.zones;
+        zones.join(peer(11), left, now).unwrap();
+
+        // 오른쪽 조각은 아직 node가 없다. 왼쪽 조각의 halo는 x = 141까지다.
+        assert_eq!(receivers_at(&zones, 130.0, 100.0, tick), peers([1, 11]));
+        assert_eq!(receivers_at(&zones, 300.0, 100.0, tick), peers([1]));
+
+        zones.large_acked(peer(11));
+        zones.join(peer(12), right, now).unwrap();
+        let t = all_replied(&mut zones, peer(12), now).from_tick;
+        assert_eq!(
+            receivers_at(&zones, 130.0, 100.0, t - 1),
+            peers([1, 11, 12])
+        );
+        assert_eq!(receivers_at(&zones, 130.0, 100.0, t), peers([11, 12]));
+        assert_eq!(receivers_at(&zones, 300.0, 100.0, t), peers([12]));
+    }
+
+    #[test]
+    fn a_merged_zone_receives_from_its_join_and_both_old_zones_until_t() {
+        let (mut zones, now) = owned_grid();
+        let tick = now / TICK_US;
+        let (merged, _) = zones.merge(0, 1, now).unwrap();
+        zones.join(peer(21), merged, now).unwrap();
+
+        assert_eq!(receivers_at(&zones, 700.0, 100.0, tick), peers([2, 21]));
+
+        let t = all_replied(&mut zones, peer(21), now).from_tick;
+        assert_eq!(receivers_at(&zones, 700.0, 100.0, t - 1), peers([2, 21]));
+        assert_eq!(receivers_at(&zones, 700.0, 100.0, t), peers([21]));
+        assert_eq!(receivers_at(&zones, 490.0, 100.0, t), peers([21]));
     }
 }
