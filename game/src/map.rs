@@ -1,10 +1,12 @@
-//! visualizer 게임의 맵을 만든다. 바닥을 깔고, 마을을 놓고, 남은 풀밭에 자연을 놓는다.
+//! visualizer 게임의 맵을 만든다. 바닥을 깔고, 마을을 놓고, 남은 풀밭에 자연을 놓는다. 마을에 둘 NPC의 spawn 목록도 만든다.
 
+use prost::Message;
 use x2::SIM_TICK;
+use x2::proto::{Spawn, Spawns};
 use x2::world::WORLD_MAX;
 
 use crate::proto::TileKind::{self, *};
-use crate::proto::{MapContent, TileSpec};
+use crate::proto::{MapContent, Npc, Player, TileSpec};
 use crate::visualizer::SPEED;
 
 /// 맵 한 변의 타일 수
@@ -56,6 +58,34 @@ pub fn generate() -> MapContent {
         start_y: START.1 as u32,
         speed: SPEED,
         sim_tick: SIM_TICK.as_secs_f32(),
+    }
+}
+
+/// 마을마다 한가운데 둘레에 NPC 셋을 두는 spawn 목록. spawn되는 자리가 그 NPC의 집이다.
+pub fn npcs() -> Spawns {
+    let spawns = VILLAGES.iter().flat_map(|&(cx, cy)| {
+        [(-3, 0), (3, 0), (0, 3)].map(|(dx, dy)| {
+            let (x, y) = ((cx + dx) as f32, (cy + dy) as f32);
+            let npc = Npc {
+                home_x: x,
+                home_y: y,
+                ticks: 0,
+                seed: hash(cx + dx, cy + dy) | 1,
+            };
+            let content = Player {
+                direction: 0,
+                npc: Some(npc),
+            };
+            Spawn {
+                id: 0,
+                x,
+                y,
+                content: content.encode_to_vec().into(),
+            }
+        })
+    });
+    Spawns {
+        spawns: spawns.collect(),
     }
 }
 

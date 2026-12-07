@@ -124,6 +124,7 @@ fn commands(tx: PeerSender) {
                             id: 0,
                             x: x + (i % side) as f32,
                             y: y + (i / side) as f32,
+                            content: Default::default(),
                         })
                     })
                     .collect()

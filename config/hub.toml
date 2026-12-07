@@ -2,6 +2,7 @@
 node_addr = "127.0.0.1:9001"    # node가 붙는 bind 주소
 gw_addr = "127.0.0.1:9002"      # gw가 붙는 bind 주소
 metrics_addr = "127.0.0.1:9100" # /metrics를 여는 주소. 없으면 열지 않는다
+spawns = "config/spawns.bin"    # 시작할 때 읽을 spawn 목록 파일. `cargo run --bin map`이 쓴다. 없으면 읽지 않는다
 
 # 구역 배치. 항목 하나가 구역 하나이고 목록 순서가 구역 번호다. x = [a, b]와 y = [a, b]는 a 이상 b 미만이고, b가 WORLD_MAX(1000)면 그것도 포함한다.
 # 월드를 2×2로 나눈다. 구역 번호는 아래 왼쪽, 아래 오른쪽, 위 왼쪽, 위 오른쪽 순이다.

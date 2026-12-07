@@ -34,8 +34,8 @@ pub fn within([a, b]: [f32; 2], p: f32) -> bool {
 pub trait Game {
     /// `Update.state`에 싣는 게임 상태
     type State: Message + Default;
-    /// (x, y)에 만들 entity 하나의 게임 상태를 돌려준다. id와 위치는 월드 계층이 정한다.
-    fn spawn(&mut self, x: f32, y: f32) -> Self::State;
+    /// (x, y)에 만들 entity 하나의 게임 상태를 spawn 요청의 내용으로 만든다. id와 위치는 월드 계층이 정한다.
+    fn spawn(&mut self, x: f32, y: f32, content: Bytes) -> Self::State;
     /// 클라이언트가 보낸 그 tick의 입력 내용을 entity의 게임 상태에 적는다. 권한 node가 step 앞에 부른다(docs/adr/0018).
     fn input(&mut self, state: &mut Self::State, content: Bytes);
     /// entity 하나를 dt초만큼 움직인다.
@@ -198,7 +198,7 @@ pub async fn run<G: Game>(
                         }
                         Body::Spawn(s) => {
                             info!(id = s.id, x = s.x, y = s.y, tick = n, "spawn");
-                            entities.insert(s.id, Entity { x: s.x, y: s.y, state: game.spawn(s.x, s.y), tick: 0, inputs: BTreeMap::new() });
+                            entities.insert(s.id, Entity { x: s.x, y: s.y, state: game.spawn(s.x, s.y, s.content), tick: 0, inputs: BTreeMap::new() });
                         }
                         Body::Despawn(d) => {
                             info!(id = d.id, tick = n, "despawn");

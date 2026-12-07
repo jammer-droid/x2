@@ -12,12 +12,12 @@ use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 use x2::SIM_TICK;
-use x2::error::Result;
+use x2::error::{Error, Result};
 use x2::net::{Channel, Event, PeerId, PeerSender, batch, udp};
 use x2::proto::packet::Body;
 use x2::proto::{
     ClientLeft, Despawn, EntityState, FromClient, Input, Join, JoinRejected, Merge, Packet, Probe,
-    Spawn, Spawned, Split, TimeSyncReply, ToClient, Update, Welcome, ZoneInfo, ZoneLayout,
+    Spawn, Spawned, Spawns, Split, TimeSyncReply, ToClient, Update, Welcome, ZoneInfo, ZoneLayout,
     ZoneOwner,
 };
 use x2::world::WORLD_MAX;
@@ -54,21 +54,23 @@ impl Default for Config {
                 y: [0.0, WORLD_MAX],
             }],
             metrics_addr: None,
+            spawns: None,
         }
     }
 }
 
-/// entity table의 한 칸: 최신 상태, spawn한 클라이언트(gw, gw가 매긴 클라이언트 번호)
+/// entity table의 한 칸: 최신 상태, spawn한 클라이언트(gw, gw가 매긴 클라이언트 번호). spawn 목록의 entity는 클라이언트가 없다.
 struct Entity {
     update: Update,
-    client: (PeerId, u32),
+    client: Option<(PeerId, u32)>,
 }
 
-/// 쥐고 있는 spawn 요청: 요청한 클라이언트(gw, gw가 매긴 클라이언트 번호)와 위치
+/// 쥐고 있는 spawn 요청: 요청한 클라이언트(gw, gw가 매긴 클라이언트 번호)와 위치와 게임이 정한 내용. spawn 목록의 요청은 클라이언트가 없다.
 struct SpawnRequest {
-    client: (PeerId, u32),
+    client: Option<(PeerId, u32)>,
     x: f32,
     y: f32,
+    content: Bytes,
 }
 
 /// 이유 하나로 버린 Update의 counter와 그 `reason` 라벨 값. 라벨 값은 로그에도 쓴다.
@@ -121,14 +123,15 @@ fn despawn(
     });
 }
 
-/// 요청에 id를 매겨 entity table에 적고, 요청한 클라이언트에 Spawned를, 구역 zone의 소유 node에 Spawn을 보낸다.
+/// 요청에 id를 매겨 entity table에 적고, 요청한 클라이언트가 있으면 Spawned를, 구역 zone의 소유 node에 Spawn을 보낸다.
 fn spawn(
     entities: &mut HashMap<u32, Entity>,
     next_id: &mut u32,
     SpawnRequest {
-        client: (gw, client),
+        client,
         x,
         y,
+        content,
     }: SpawnRequest,
     zone: u32,
     gws: &HashMap<PeerId, PeerSender>,
@@ -136,7 +139,7 @@ fn spawn(
 ) {
     let id = *next_id;
     *next_id += 1;
-    info!(peer = ?gw, client, id, x, y, zone, node, "spawn");
+    info!(?client, id, x, y, zone, node, "spawn");
     entities.insert(
         id,
         Entity {
@@ -147,29 +150,31 @@ fn spawn(
                 y,
                 state: Bytes::new(),
             },
-            client: (gw, client),
+            client,
         },
     );
-    let spawned = Bytes::from(
-        Packet {
-            body: Some(Body::Spawned(Spawned { id })),
+    if let Some((gw, client)) = client {
+        let spawned = Bytes::from(
+            Packet {
+                body: Some(Body::Spawned(Spawned { id })),
+            }
+            .encode_to_vec(),
+        );
+        let mut head = BytesMut::new();
+        ToClient {
+            client,
+            payload: Bytes::new(),
         }
-        .encode_to_vec(),
-    );
-    let mut head = BytesMut::new();
-    ToClient {
-        client,
-        payload: Bytes::new(),
-    }
-    .encode_head(spawned.len(), &mut head);
-    if let Err(e) = gws[&gw].send_with_head(Channel::Ordered, head.freeze(), spawned) {
-        warn!(peer = ?gw, error = %e, "send to gw failed");
+        .encode_head(spawned.len(), &mut head);
+        if let Err(e) = gws[&gw].send_with_head(Channel::Ordered, head.freeze(), spawned) {
+            warn!(peer = ?gw, error = %e, "send to gw failed");
+        }
     }
     if let Err(e) = tx.send(
         Channel::Ordered,
         Bytes::from(
             Packet {
-                body: Some(Body::Spawn(Spawn { id, x, y })),
+                body: Some(Body::Spawn(Spawn { id, x, y, content })),
             }
             .encode_to_vec(),
         ),
@@ -289,13 +294,13 @@ async fn run(
     mut zones: Zones,
     mut node_events: mpsc::UnboundedReceiver<Event>,
     mut gw_events: mpsc::UnboundedReceiver<Event>,
+    mut held: Vec<SpawnRequest>, // 소유 node가 없는 구역으로 온 spawn 요청. 온 순서대로다. spawn 목록의 요청을 쥐고 시작한다.
 ) {
     let start = Instant::now(); // hub 시계의 0. tick 번호 = 흐른 시간 ÷ SIM_TICK
     let micros = || start.elapsed().as_micros() as u64;
     let now_tick = || micros() / SIM_TICK.as_micros() as u64;
     let mut entities: HashMap<u32, Entity> = HashMap::new(); // entity table, entity id → Entity
     let mut next_id = 0; // 다음 spawn에 매길 entity id
-    let mut held: Vec<SpawnRequest> = Vec::new(); // 소유 node가 없는 구역으로 온 spawn 요청. 온 순서대로다.
     let mut nodes: HashMap<PeerId, (u32, PeerSender)> = HashMap::new(); // peer → (node id, sender)
     let mut next_node = 0; // 다음 접속에 매길 node id
     let mut gws: HashMap<PeerId, PeerSender> = HashMap::new(); // peer → sender
@@ -454,10 +459,10 @@ async fn run(
                             body: Some(Body::FromClient(FromClient { client, payload })),
                         }) => match Packet::decode(payload.clone()) {
                             Ok(Packet {
-                                body: Some(Body::Spawn(Spawn { x, y, .. })),
+                                body: Some(Body::Spawn(Spawn { x, y, content, .. })),
                             }) => {
                                 let zone = zones.zone_of(x, y);
-                                let request = SpawnRequest { client: (peer, client), x, y };
+                                let request = SpawnRequest { client: Some((peer, client)), x, y, content };
                                 // 그 tick의 권한 node가 아니라 가장 최근에 정해진 소유 node에 넘긴다. 이양이 정해진 구역의 옛 소유 node는 마지막 tick 뒤에 받은 spawn을 움직이지 않고 끝난다.
                                 // 소유 node가 없으면 쥐고 있는다. hub는 게임 상태를 만들 수 없어 id도 넘길 때 매긴다(docs/adr/0012).
                                 match zones.owner(zone) {
@@ -495,7 +500,7 @@ async fn run(
                                 body: Some(Body::Input(Input { id, tick, .. })),
                             }) => {
                                 if let Some(e) = entities.get(&id)
-                                    && e.client == (peer, client)
+                                    && e.client == Some((peer, client))
                                     && let Some(node) = zones.authority(zones.zone_at(e.update.x, e.update.y, tick), tick)
                                     && let Err(e) = nodes[&node].1.send(Channel::Unreliable, payload)
                                 {
@@ -519,8 +524,8 @@ async fn run(
                             body: Some(Body::ClientLeft(ClientLeft { client })),
                         }) => {
                             info!(?peer, client, "client left");
-                            despawn(&mut entities, |e| e.client == (peer, client), &nodes, &gws);
-                            held.retain(|r| r.client != (peer, client));
+                            despawn(&mut entities, |e| e.client == Some((peer, client)), &nodes, &gws);
+                            held.retain(|r| r.client != Some((peer, client)));
                         }
                         Ok(packet) => warn!(?peer, ?packet, "unexpected packet"),
                         Err(e) => warn!(?peer, error = %e, "bad packet"),
@@ -528,8 +533,8 @@ async fn run(
                     Event::Disconnected { peer, reason } => {
                         gws.remove(&peer);
                         info!(?peer, ?reason, total = gws.len(), "gw disconnected");
-                        despawn(&mut entities, |e| e.client.0 == peer, &nodes, &gws);
-                        held.retain(|r| r.client.0 != peer);
+                        despawn(&mut entities, |e| e.client.is_some_and(|c| c.0 == peer), &nodes, &gws);
+                        held.retain(|r| r.client.is_none_or(|c| c.0 != peer));
                     }
                 }
             },
@@ -553,6 +558,21 @@ async fn main() -> Result<()> {
         x2::metrics::init(addr)?;
     }
     let zones = Zones::new(config.zones)?;
+    // 게임이 정한 spawn 요청은 요청한 클라이언트 없이 쥐고 시작해, 구역의 소유 node가 정해지면 넘긴다(docs/adr/0021).
+    let held = match &config.spawns {
+        Some(path) => Spawns::decode(Bytes::from(std::fs::read(path)?))
+            .map_err(|e| Error::Config(format!("{path}: {e}")))?
+            .spawns
+            .into_iter()
+            .map(|s| SpawnRequest {
+                client: None,
+                x: s.x,
+                y: s.y,
+                content: s.content,
+            })
+            .collect(),
+        None => Vec::new(),
+    };
     let node_socket = UdpSocket::bind(&config.node_addr).await?;
     let gw_socket = UdpSocket::bind(&config.gw_addr).await?;
     let (node_tx, node_rx) = mpsc::unbounded_channel();
@@ -578,7 +598,7 @@ async fn main() -> Result<()> {
         GW_TIMEOUT,
         GW_NET_TICK,
     ));
-    run(zones, node_rx, gw_rx).await;
+    run(zones, node_rx, gw_rx, held).await;
     node_serve.await.expect("node udp::serve panicked")?;
     gw_serve.await.expect("gw udp::serve panicked")
 }

@@ -10,9 +10,19 @@ enum Direction {
   DIRECTION_RIGHT = 4;
 }
 
-// 플레이어의 게임 상태. Update.state에 싣는다. 방향을 여기에 둬서 권한 node가 바뀌어도 이어서 걷는다(0014).
+// entity의 게임 상태. Update.state에 싣는다. 방향을 여기에 둬서 권한 node가 바뀌어도 이어서 걷는다(0014).
+// spawn 요청의 내용(Spawn.content)도 이 메시지다. 내용이 비면 서 있는 플레이어다.
 message Player {
   Direction direction = 1;
+  Npc npc = 2; // 있으면 NPC다
+}
+
+// NPC가 돌아다니는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
+message Npc {
+  float home_x = 1; // 집. 여기서 멀어지면 돌아선다
+  float home_y = 2;
+  uint32 ticks = 3; // 지금 걸음이나 서 있기가 남은 tick 수
+  uint32 seed = 4; // 다음 걸음을 고르는 난수의 상태
 }
 
 // 플레이어 입력의 내용 하나. Input.contents에 싣는다. 클라이언트가 그 tick에 누르고 있던 방향이다.
