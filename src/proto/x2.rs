@@ -161,6 +161,7 @@ pub struct Merge {
     pub b: u32,
 }
 /// 구역 하나. 범위는 Welcome과 같은 뜻이다. node는 소유 node id이고, 없으면 소유 node가 없다.
+/// from_tick부터 범위와 node가 맞다. until_tick이 있으면 그 tick부터 구역이 없어진다.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct ZoneInfo {
     #[prost(uint32, tag = "1")]
@@ -175,9 +176,14 @@ pub struct ZoneInfo {
     pub y_max: f32,
     #[prost(uint32, optional, tag = "6")]
     pub node: ::core::option::Option<u32>,
+    #[prost(uint64, tag = "7")]
+    pub from_tick: u64,
+    #[prost(uint64, optional, tag = "8")]
+    pub until_tick: ::core::option::Option<u64>,
 }
-/// hub→gw→모든 클라이언트. Ordered. zones는 가장 최근에 정해진 구역 배치이고, pending은 node의 join을 기다리는 생길 구역이다.
-/// hub는 생길 구역을 만들었을 때와 소유 node가 바뀔 때 보낸다.
+/// hub→gw→모든 클라이언트. Ordered. zones는 지금 tick에 끝나지 않은 구역이고, pending은 node의 join을 기다리는 생길 구역이다.
+/// 클라이언트는 구역 번호마다 from_tick 전에는 앞서 받은 정보를 그리고, until_tick부터는 그 구역을 그리지 않는다.
+/// hub는 생길 구역을 만들었을 때, 소유 변경이 정해졌을 때, 구역 배치에 든 구역의 소유 node가 끊겼을 때 보낸다.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ZoneLayout {
     #[prost(message, repeated, tag = "1")]

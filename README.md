@@ -51,7 +51,7 @@ git config core.hooksPath .githooks
 - 클라이언트는 gw의 `127.0.0.1:9003`에 붙는다.
 - 프로세스마다 `--config <path>`로 TOML 설정을 읽는다. 로컬은 `config/`의 `hub.toml`, `gw.toml`, `node-<replica>.toml`을, 서버는 `deploy/hosts/<호스트>/`의 TOML을 쓴다. replica를 늘리면 파일도 더한다. 파일이 없으면 `127.0.0.1` 기본 주소로 실행된다.
 - hub와 gw는 `src/bin/`의, node는 `src/node.rs`의 `Config`에 있다.
-- `cargo run --example gw_client`로 서버 쪽 경로 확인. 표준 입력으로 `spawn x y [n]`, `split 구역 번호`, `merge 구역 번호 구역 번호`를 보내고, 받은 entity 상태와 구역 배치를 출력한다
+- `cargo run --example gw_client`로 서버 쪽 경로 확인. 명령은 `examples/gw_client.rs`의 doc 주석에 있다.
 
 ```sh
 process-compose up

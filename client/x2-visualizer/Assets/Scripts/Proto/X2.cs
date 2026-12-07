@@ -42,27 +42,28 @@ namespace X2 {
             "DCIcCgpDbGllbnRMZWZ0Eg4KBmNsaWVudBgBIAEoDSIrCghUb0NsaWVudBIO",
             "CgZjbGllbnQYASABKA0SDwoHcGF5bG9hZBgCIAEoDCIWCgNNYXASDwoHY29u",
             "dGVudBgBIAEoDCIVCgVTcGxpdBIMCgR6b25lGAEgASgNIh0KBU1lcmdlEgkK",
-            "AWEYASABKA0SCQoBYhgCIAEoDSJwCghab25lSW5mbxIMCgR6b25lGAEgASgN",
-            "Eg0KBXhfbWluGAIgASgCEg0KBXhfbWF4GAMgASgCEg0KBXlfbWluGAQgASgC",
-            "Eg0KBXlfbWF4GAUgASgCEhEKBG5vZGUYBiABKA1IAIgBAUIHCgVfbm9kZSJI",
-            "Cgpab25lTGF5b3V0EhsKBXpvbmVzGAEgAygLMgwueDIuWm9uZUluZm8SHQoH",
-            "cGVuZGluZxgCIAMoCzIMLngyLlpvbmVJbmZvIq4FCgZQYWNrZXQSHAoGdXBk",
-            "YXRlGAEgASgLMgoueDIuVXBkYXRlSAASJwoMZW50aXR5X3N0YXRlGAIgASgL",
-            "Mg8ueDIuRW50aXR5U3RhdGVIABIhCgl0aW1lX3N5bmMYAyABKAsyDC54Mi5U",
-            "aW1lU3luY0gAEiwKD3RpbWVfc3luY19yZXBseRgEIAEoCzIRLngyLlRpbWVT",
-            "eW5jUmVwbHlIABIeCgd3ZWxjb21lGAUgASgLMgsueDIuV2VsY29tZUgAEiMK",
-            "CnpvbmVfb3duZXIYBiABKAsyDS54Mi5ab25lT3duZXJIABIaCgVzcGF3bhgH",
-            "IAEoCzIJLngyLlNwYXduSAASHgoHc3Bhd25lZBgIIAEoCzILLngyLlNwYXdu",
-            "ZWRIABIeCgdkZXNwYXduGAkgASgLMgsueDIuRGVzcGF3bkgAEiUKC2Zyb21f",
-            "Y2xpZW50GAogASgLMg4ueDIuRnJvbUNsaWVudEgAEiUKC2NsaWVudF9sZWZ0",
-            "GAsgASgLMg4ueDIuQ2xpZW50TGVmdEgAEiEKCXRvX2NsaWVudBgMIAEoCzIM",
-            "LngyLlRvQ2xpZW50SAASGAoEam9pbhgNIAEoCzIILngyLkpvaW5IABIaCgVw",
-            "cm9iZRgOIAEoCzIJLngyLlByb2JlSAASKQoNam9pbl9yZWplY3RlZBgPIAEo",
-            "CzIQLngyLkpvaW5SZWplY3RlZEgAEhoKBWlucHV0GBAgASgLMgkueDIuSW5w",
-            "dXRIABIWCgNtYXAYESABKAsyBy54Mi5NYXBIABIaCgVzcGxpdBgSIAEoCzIJ",
-            "LngyLlNwbGl0SAASGgoFbWVyZ2UYEyABKAsyCS54Mi5NZXJnZUgAEiUKC3pv",
-            "bmVfbGF5b3V0GBQgASgLMg4ueDIuWm9uZUxheW91dEgAQgYKBGJvZHliBnBy",
-            "b3RvMw=="));
+            "AWEYASABKA0SCQoBYhgCIAEoDSKrAQoIWm9uZUluZm8SDAoEem9uZRgBIAEo",
+            "DRINCgV4X21pbhgCIAEoAhINCgV4X21heBgDIAEoAhINCgV5X21pbhgEIAEo",
+            "AhINCgV5X21heBgFIAEoAhIRCgRub2RlGAYgASgNSACIAQESEQoJZnJvbV90",
+            "aWNrGAcgASgEEhcKCnVudGlsX3RpY2sYCCABKARIAYgBAUIHCgVfbm9kZUIN",
+            "CgtfdW50aWxfdGljayJICgpab25lTGF5b3V0EhsKBXpvbmVzGAEgAygLMgwu",
+            "eDIuWm9uZUluZm8SHQoHcGVuZGluZxgCIAMoCzIMLngyLlpvbmVJbmZvIq4F",
+            "CgZQYWNrZXQSHAoGdXBkYXRlGAEgASgLMgoueDIuVXBkYXRlSAASJwoMZW50",
+            "aXR5X3N0YXRlGAIgASgLMg8ueDIuRW50aXR5U3RhdGVIABIhCgl0aW1lX3N5",
+            "bmMYAyABKAsyDC54Mi5UaW1lU3luY0gAEiwKD3RpbWVfc3luY19yZXBseRgE",
+            "IAEoCzIRLngyLlRpbWVTeW5jUmVwbHlIABIeCgd3ZWxjb21lGAUgASgLMgsu",
+            "eDIuV2VsY29tZUgAEiMKCnpvbmVfb3duZXIYBiABKAsyDS54Mi5ab25lT3du",
+            "ZXJIABIaCgVzcGF3bhgHIAEoCzIJLngyLlNwYXduSAASHgoHc3Bhd25lZBgI",
+            "IAEoCzILLngyLlNwYXduZWRIABIeCgdkZXNwYXduGAkgASgLMgsueDIuRGVz",
+            "cGF3bkgAEiUKC2Zyb21fY2xpZW50GAogASgLMg4ueDIuRnJvbUNsaWVudEgA",
+            "EiUKC2NsaWVudF9sZWZ0GAsgASgLMg4ueDIuQ2xpZW50TGVmdEgAEiEKCXRv",
+            "X2NsaWVudBgMIAEoCzIMLngyLlRvQ2xpZW50SAASGAoEam9pbhgNIAEoCzII",
+            "LngyLkpvaW5IABIaCgVwcm9iZRgOIAEoCzIJLngyLlByb2JlSAASKQoNam9p",
+            "bl9yZWplY3RlZBgPIAEoCzIQLngyLkpvaW5SZWplY3RlZEgAEhoKBWlucHV0",
+            "GBAgASgLMgkueDIuSW5wdXRIABIWCgNtYXAYESABKAsyBy54Mi5NYXBIABIa",
+            "CgVzcGxpdBgSIAEoCzIJLngyLlNwbGl0SAASGgoFbWVyZ2UYEyABKAsyCS54",
+            "Mi5NZXJnZUgAEiUKC3pvbmVfbGF5b3V0GBQgASgLMg4ueDIuWm9uZUxheW91",
+            "dEgAQgYKBGJvZHliBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -85,7 +86,7 @@ namespace X2 {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Map), global::X2.Map.Parser, new[]{ "Content" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Split), global::X2.Split.Parser, new[]{ "Zone" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Merge), global::X2.Merge.Parser, new[]{ "A", "B" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.ZoneInfo), global::X2.ZoneInfo.Parser, new[]{ "Zone", "XMin", "XMax", "YMin", "YMax", "Node" }, new[]{ "Node" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.ZoneInfo), global::X2.ZoneInfo.Parser, new[]{ "Zone", "XMin", "XMax", "YMin", "YMax", "Node", "FromTick", "UntilTick" }, new[]{ "Node", "UntilTick" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.ZoneLayout), global::X2.ZoneLayout.Parser, new[]{ "Zones", "Pending" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Packet), global::X2.Packet.Parser, new[]{ "Update", "EntityState", "TimeSync", "TimeSyncReply", "Welcome", "ZoneOwner", "Spawn", "Spawned", "Despawn", "FromClient", "ClientLeft", "ToClient", "Join", "Probe", "JoinRejected", "Input", "Map", "Split", "Merge", "ZoneLayout" }, new[]{ "Body" }, null, null, null)
           }));
@@ -4634,6 +4635,7 @@ namespace X2 {
 
   /// <summary>
   /// 구역 하나. 범위는 Welcome과 같은 뜻이다. node는 소유 node id이고, 없으면 소유 node가 없다.
+  /// from_tick부터 범위와 node가 맞다. until_tick이 있으면 그 tick부터 구역이 없어진다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ZoneInfo : pb::IMessage<ZoneInfo>
@@ -4678,6 +4680,8 @@ namespace X2 {
       yMin_ = other.yMin_;
       yMax_ = other.yMax_;
       node_ = other.node_;
+      fromTick_ = other.fromTick_;
+      untilTick_ = other.untilTick_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -4774,6 +4778,45 @@ namespace X2 {
       _hasBits0 &= ~1;
     }
 
+    /// <summary>Field number for the "from_tick" field.</summary>
+    public const int FromTickFieldNumber = 7;
+    private ulong fromTick_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ulong FromTick {
+      get { return fromTick_; }
+      set {
+        fromTick_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "until_tick" field.</summary>
+    public const int UntilTickFieldNumber = 8;
+    private readonly static ulong UntilTickDefaultValue = 0UL;
+
+    private ulong untilTick_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ulong UntilTick {
+      get { if ((_hasBits0 & 2) != 0) { return untilTick_; } else { return UntilTickDefaultValue; } }
+      set {
+        _hasBits0 |= 2;
+        untilTick_ = value;
+      }
+    }
+    /// <summary>Gets whether the "until_tick" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasUntilTick {
+      get { return (_hasBits0 & 2) != 0; }
+    }
+    /// <summary>Clears the value of the "until_tick" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearUntilTick() {
+      _hasBits0 &= ~2;
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -4795,6 +4838,8 @@ namespace X2 {
       if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(YMin, other.YMin)) return false;
       if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(YMax, other.YMax)) return false;
       if (Node != other.Node) return false;
+      if (FromTick != other.FromTick) return false;
+      if (UntilTick != other.UntilTick) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -4808,6 +4853,8 @@ namespace X2 {
       if (YMin != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(YMin);
       if (YMax != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(YMax);
       if (HasNode) hash ^= Node.GetHashCode();
+      if (FromTick != 0UL) hash ^= FromTick.GetHashCode();
+      if (HasUntilTick) hash ^= UntilTick.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -4850,6 +4897,14 @@ namespace X2 {
         output.WriteRawTag(48);
         output.WriteUInt32(Node);
       }
+      if (FromTick != 0UL) {
+        output.WriteRawTag(56);
+        output.WriteUInt64(FromTick);
+      }
+      if (HasUntilTick) {
+        output.WriteRawTag(64);
+        output.WriteUInt64(UntilTick);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -4884,6 +4939,14 @@ namespace X2 {
         output.WriteRawTag(48);
         output.WriteUInt32(Node);
       }
+      if (FromTick != 0UL) {
+        output.WriteRawTag(56);
+        output.WriteUInt64(FromTick);
+      }
+      if (HasUntilTick) {
+        output.WriteRawTag(64);
+        output.WriteUInt64(UntilTick);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -4911,6 +4974,12 @@ namespace X2 {
       }
       if (HasNode) {
         size += 1 + pb::CodedOutputStream.ComputeUInt32Size(Node);
+      }
+      if (FromTick != 0UL) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(FromTick);
+      }
+      if (HasUntilTick) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt64Size(UntilTick);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -4941,6 +5010,12 @@ namespace X2 {
       }
       if (other.HasNode) {
         Node = other.Node;
+      }
+      if (other.FromTick != 0UL) {
+        FromTick = other.FromTick;
+      }
+      if (other.HasUntilTick) {
+        UntilTick = other.UntilTick;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -4983,6 +5058,14 @@ namespace X2 {
           }
           case 48: {
             Node = input.ReadUInt32();
+            break;
+          }
+          case 56: {
+            FromTick = input.ReadUInt64();
+            break;
+          }
+          case 64: {
+            UntilTick = input.ReadUInt64();
             break;
           }
         }
@@ -5028,6 +5111,14 @@ namespace X2 {
             Node = input.ReadUInt32();
             break;
           }
+          case 56: {
+            FromTick = input.ReadUInt64();
+            break;
+          }
+          case 64: {
+            UntilTick = input.ReadUInt64();
+            break;
+          }
         }
       }
     }
@@ -5036,8 +5127,9 @@ namespace X2 {
   }
 
   /// <summary>
-  /// hub→gw→모든 클라이언트. Ordered. zones는 가장 최근에 정해진 구역 배치이고, pending은 node의 join을 기다리는 생길 구역이다.
-  /// hub는 생길 구역을 만들었을 때와 소유 node가 바뀔 때 보낸다.
+  /// hub→gw→모든 클라이언트. Ordered. zones는 지금 tick에 끝나지 않은 구역이고, pending은 node의 join을 기다리는 생길 구역이다.
+  /// 클라이언트는 구역 번호마다 from_tick 전에는 앞서 받은 정보를 그리고, until_tick부터는 그 구역을 그리지 않는다.
+  /// hub는 생길 구역을 만들었을 때, 소유 변경이 정해졌을 때, 구역 배치에 든 구역의 소유 node가 끊겼을 때 보낸다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class ZoneLayout : pb::IMessage<ZoneLayout>

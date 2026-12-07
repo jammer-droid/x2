@@ -81,8 +81,15 @@ async fn main() -> Result<()> {
                             .iter()
                             .map(|z| {
                                 format!(
-                                    "{} x={}..{} y={}..{} node={:?}",
-                                    z.zone, z.x_min, z.x_max, z.y_min, z.y_max, z.node
+                                    "{} x={}..{} y={}..{} node={:?} from_tick={} until_tick={:?}",
+                                    z.zone,
+                                    z.x_min,
+                                    z.x_max,
+                                    z.y_min,
+                                    z.y_max,
+                                    z.node,
+                                    z.from_tick,
+                                    z.until_tick
                                 )
                             })
                             .collect::<Vec<_>>()

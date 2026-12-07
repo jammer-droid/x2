@@ -21,7 +21,7 @@ use x2::proto::{
     ZoneOwner,
 };
 use x2::world::WORLD_MAX;
-use zones::{Handoff, Zone, Zones};
+use zones::{Handoff, Left, Zone, Zones};
 
 const NODE_TIMEOUT: Duration = Duration::from_secs(10);
 // net의 재전송·heartbeat 주기. node의 시뮬레이션 tick과는 뜻이 다르다.
@@ -130,7 +130,7 @@ fn spawn(
         x,
         y,
     }: SpawnRequest,
-    zone: usize,
+    zone: u32,
     gws: &HashMap<PeerId, PeerSender>,
     (node, tx): &(u32, PeerSender),
 ) {
@@ -178,33 +178,39 @@ fn spawn(
     }
 }
 
-/// 구역 배치와 소유 node를 ZoneLayout으로 모든 gw에 보낸다. gw는 풀지 않고 모든 클라이언트에 넘긴다.
+/// tick에 끝나지 않은 구역 배치와 생길 구역을 ZoneLayout으로 모든 gw에 보낸다. gw는 풀지 않고 모든 클라이언트에 넘긴다.
 fn zone_layout(
     zones: &Zones,
+    tick: u64,
     nodes: &HashMap<PeerId, (u32, PeerSender)>,
     gws: &HashMap<PeerId, PeerSender>,
 ) {
+    // 생길 구역은 소유 node도 tick도 없다.
     let info = |zone,
                 Zone {
                     x: [x_min, x_max],
                     y: [y_min, y_max],
-                },
-                node| ZoneInfo {
+                }| ZoneInfo {
         zone,
         x_min,
         x_max,
         y_min,
         y_max,
-        node,
+        ..Default::default()
     };
     let layout = ZoneLayout {
         zones: zones
-            .layout()
-            .map(|(zone, range, owner)| info(zone, range, owner.map(|p| nodes[&p].0)))
+            .layout(tick)
+            .map(|z| ZoneInfo {
+                node: z.node.map(|p| nodes[&p].0),
+                from_tick: z.from_tick,
+                until_tick: z.until_tick,
+                ..info(z.zone, z.range)
+            })
             .collect(),
         pending: zones
             .pending()
-            .map(|(zone, range)| info(zone, range, None))
+            .map(|(zone, range)| info(zone, range))
             .collect(),
     };
     let packet = Bytes::from(
@@ -269,11 +275,11 @@ fn zone_owner_changed(
         }
     }
     for (zone, to) in &h.new {
-        for request in held.extract_if(.., |r| zones.zone_of(r.x, r.y) == *zone as usize) {
-            spawn(entities, next_id, request, *zone as usize, gws, &nodes[to]);
+        for request in held.extract_if(.., |r| zones.zone_of(r.x, r.y) == *zone) {
+            spawn(entities, next_id, request, *zone, gws, &nodes[to]);
         }
     }
-    zone_layout(zones, nodes, gws);
+    zone_layout(zones, now_tick, nodes, gws);
 }
 
 /// entity table을 소유하고, node 쪽이나 gw 쪽 events가 깨우면 그쪽에 쌓인 이벤트를 `MAX_EVENT_BATCH`까지 처리한 뒤 모든 node와 gw에 flush한다.
@@ -408,7 +414,7 @@ async fn run(
                                     warn!(peer = ?other, error = %e, "send to node failed");
                                 }
                             }
-                            EntityState { update: None, zone: to as u32 }.encode_head(update.len(), &mut heads);
+                            EntityState { update: None, zone: to }.encode_head(update.len(), &mut heads);
                             let head = heads.split().freeze();
                             for (gw, tx) in &gws {
                                 if let Err(e) = tx.send_with_head(Channel::Unreliable, head.clone(), update.clone()) {
@@ -427,9 +433,11 @@ async fn run(
                         info!(?peer, ?reason, "node disconnected");
                         nodes.remove(&peer);
                         // 맡던 구역의 entity는 새 소유 node가 join할 때까지 멈춘다. Probe 회신을 기다리던 node였으면 소유 변경이 여기서 정해질 수 있다.
+                        // 구역 배치에 든 구역의 소유 node가 아니었으면 클라이언트에 알릴 것이 없다.
                         match zones.left(peer, micros()) {
-                            Some(h) => zone_owner_changed(h, now_tick(), &zones, &nodes, &gws, &mut entities, &mut next_id, &mut held),
-                            None => zone_layout(&zones, &nodes, &gws),
+                            Left::Handoff(h) => zone_owner_changed(h, now_tick(), &zones, &nodes, &gws, &mut entities, &mut next_id, &mut held),
+                            Left::LayoutChanged => zone_layout(&zones, now_tick(), &nodes, &gws),
+                            Left::Unchanged => {}
                         }
                     }
                 }
@@ -467,7 +475,7 @@ async fn run(
                             }) => match zones.split(zone, entities.values().map(|e| (e.update.x, e.update.y)), micros()) {
                                 Ok(cut) => {
                                     info!(?peer, client, zone, axis = ?cut.axis, at = cut.at, counts = ?cut.counts, new = ?cut.zones, "split");
-                                    zone_layout(&zones, &nodes, &gws);
+                                    zone_layout(&zones, now_tick(), &nodes, &gws);
                                 }
                                 Err(reason) => warn!(?peer, client, zone, ?reason, "split refused"),
                             },
@@ -476,7 +484,7 @@ async fn run(
                             }) => match zones.merge(a, b, micros()) {
                                 Ok(new) => {
                                     info!(?peer, client, a, b, ?new, "merge");
-                                    zone_layout(&zones, &nodes, &gws);
+                                    zone_layout(&zones, now_tick(), &nodes, &gws);
                                 }
                                 Err(reason) => warn!(?peer, client, a, b, ?reason, "merge refused"),
                             },
