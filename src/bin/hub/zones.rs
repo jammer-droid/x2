@@ -114,7 +114,8 @@ pub struct Handoff {
 pub enum Left {
     /// 기다리던 Probe 회신이 다 모여 소유 변경이 정해졌다.
     Handoff(Handoff),
-    /// 끊긴 node가 구역 배치에 든 구역의 소유 node였다. 그 구역에 소유 node가 없다.
+    /// 끊긴 node가 가장 최근에 정해진 구역 배치에 든 구역의 소유 node였다. 그 구역에 소유 node가 없다.
+    /// 없어지기로 정해진 구역만 맡던 node는 여기에 들지 않는다. 그 node가 끝나며 끊긴 것을 hub가 시계 오차로 T 전에 받을 수 있고, 그 구역은 T에 어차피 없어진다.
     LayoutChanged,
     /// 클라이언트에 알릴 것이 없다.
     Unchanged,
@@ -452,14 +453,13 @@ impl Zones {
         Some(self.decide(i, now))
     }
 
-    /// node가 now(µs)에 끊겼다. 맡던 구역의 entity는 새 소유 node가 생길 때까지 멈춘다.
+    /// node가 끊겼다. 맡던 구역의 entity는 새 소유 node가 생길 때까지 멈춘다.
     /// 새 구역으로 join한 node면 node 교체는 끝내고, 분할과 병합은 생길 구역을 남겨 다른 node가 다시 join하게 한다.
-    /// Probe 회신을 기다리던 옛 소유 node면 그 회신은 오지 않으므로 기다리지 않고, 남은 회신이 없으면 now에 소유를 바꾼다.
+    /// Probe 회신을 기다리던 옛 소유 node면 그 회신은 오지 않으므로 기다리지 않고, 남은 회신이 없으면 now(µs)에 소유를 바꾼다.
     pub fn left(&mut self, node: PeerId, now: u64) -> Left {
-        let tick = now / TICK_US;
         let mut changed = false;
         for slot in &mut self.slots {
-            let live = slot.in_layout(tick..=LATEST);
+            let live = slot.in_layout(LATEST..=LATEST);
             let owner = &mut slot.owner;
             if owner.node == Some(node) {
                 owner.node = None;
@@ -1109,9 +1109,14 @@ mod tests {
             (1, None, now / TICK_US, None)
         );
 
-        // from_tick에 소유를 넘기고 끝난 옛 소유 node
+        // 없어지기로 정해진 구역의 옛 소유 node는 T 전에 끊겨도 알리지 않는다. 받은 hub tick이 시계 오차로 T−1일 수 있다.
         let h = join_all(&mut zones, &[left, right], 11, now);
-        let t = h.from_tick;
-        assert!(matches!(zones.left(peer(1), t * TICK_US), Left::Unchanged));
+        let before_t = (h.from_tick - 1) * TICK_US;
+        assert!(matches!(zones.left(peer(1), before_t), Left::Unchanged));
+        // T 전이어도 새 구역의 node는 알린다.
+        assert!(matches!(
+            zones.left(peer(12), before_t),
+            Left::LayoutChanged
+        ));
     }
 }

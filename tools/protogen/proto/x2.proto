@@ -139,7 +139,7 @@ message ZoneInfo {
 
 // hub→gw→모든 클라이언트. Ordered. zones는 지금 tick에 끝나지 않은 구역이고, pending은 node의 join을 기다리는 생길 구역이다.
 // 클라이언트는 구역 번호마다 from_tick 전에는 앞서 받은 정보를 그리고, until_tick부터는 그 구역을 그리지 않는다.
-// hub는 생길 구역을 만들었을 때, 소유 변경이 정해졌을 때, 구역 배치에 든 구역의 소유 node가 끊겼을 때 보낸다.
+// hub는 생길 구역을 만들었을 때, 소유 변경이 정해졌을 때, 가장 최근에 정해진 구역 배치에 든 구역의 소유 node가 끊겼을 때 보낸다.
 message ZoneLayout {
   repeated ZoneInfo zones = 1;
   repeated ZoneInfo pending = 2;

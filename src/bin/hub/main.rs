@@ -433,7 +433,7 @@ async fn run(
                         info!(?peer, ?reason, "node disconnected");
                         nodes.remove(&peer);
                         // 맡던 구역의 entity는 새 소유 node가 join할 때까지 멈춘다. Probe 회신을 기다리던 node였으면 소유 변경이 여기서 정해질 수 있다.
-                        // 구역 배치에 든 구역의 소유 node가 아니었으면 클라이언트에 알릴 것이 없다.
+                        // 가장 최근에 정해진 구역 배치에 든 구역의 소유 node가 아니었으면 클라이언트에 알릴 것이 없다.
                         match zones.left(peer, micros()) {
                             Left::Handoff(h) => zone_owner_changed(h, now_tick(), &zones, &nodes, &gws, &mut entities, &mut next_id, &mut held),
                             Left::LayoutChanged => zone_layout(&zones, now_tick(), &nodes, &gws),
