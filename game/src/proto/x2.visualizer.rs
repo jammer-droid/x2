@@ -23,6 +23,9 @@ pub struct Player {
     /// 죽었으면 되살아나는 tick 번호
     #[prost(uint64, tag = "7")]
     pub respawn_at: u64,
+    /// 플레이어가 몬스터를 잡아 모은 경험치. 게임 상태에만 있어 클라이언트가 끊기면 사라진다
+    #[prost(uint32, tag = "8")]
+    pub exp: u32,
 }
 /// NPC가 돌아다니는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -65,7 +68,7 @@ pub struct PlayerInput {
 /// entity 메시지의 내용. EntityMessage.content에 싣는다(0023).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct MessageContent {
-    #[prost(oneof = "message_content::Kind", tags = "1, 2")]
+    #[prost(oneof = "message_content::Kind", tags = "1, 2, 3")]
     pub kind: ::core::option::Option<message_content::Kind>,
 }
 /// Nested message and enum types in `MessageContent`.
@@ -78,6 +81,9 @@ pub mod message_content {
         /// 공격한 entity의 step이 맞은 entity마다 보낸다
         #[prost(message, tag = "2")]
         Damage(super::Damage),
+        /// 죽은 몬스터가 죽은 tick에 마지막으로 때린 entity에게 보낸다
+        #[prost(message, tag = "3")]
+        Kill(super::Kill),
     }
 }
 /// 공격 키
@@ -89,6 +95,13 @@ pub struct Damage {
     /// 때린 entity의 id
     #[prost(uint32, tag = "1")]
     pub from: u32,
+}
+/// 몬스터를 잡은 결과. 받는 플레이어가 자기 경험치에 더한다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Kill {
+    /// 얻는 경험치
+    #[prost(uint32, tag = "1")]
+    pub exp: u32,
 }
 /// 타일 종류 하나가 맵에 놓이는 모양.
 /// 그림은 적힌 칸에서 오른쪽으로 width칸, 위로 height칸을 덮는다. 맵에는 그 한 칸에만 적고, 덮인 나머지 칸에는 바닥을 적는다.
