@@ -15,4 +15,4 @@
 - request와 response는 datagram 전체를 1024B로 0을 채워 보내고, 서버는 길이가 1024B가 아니면 버린다. 패딩 내용은 보지 않는다. 주소를 위조한 request가 그보다 큰 challenge(21B)를 끌어내지 못해 서버가 증폭기로 쓰이지 않는다. 대신 핸드셰이크 동안 클라이언트가 tick마다 다시 보내는 패킷이 1024B다.
 - challenge는 만료된다. epoch는 serve가 시작한 뒤 지난 시간을 5초로 나눈 값이고, 서버는 지금 epoch로 challenge를 만들고 지금이나 바로 앞 epoch로 계산한 값과 맞는 response만 받는다. 그래서 challenge는 만든 뒤 5~10초 동안 쓸 수 있고, 엿본 challenge로 나중에 연결을 맺지 못한다. 같은 request라도 epoch가 바뀌면 다른 challenge가 간다.
 - peer 수에 상한을 둘 수 있다. gw의 client serve는 256이고, hub의 node·gw serve는 사설망에만 있어(ADR 0007) 두지 않는다. 상한에 닿으면 새 주소의 response를 버리고 `responses_refused_total`로 센다. 거절 패킷은 따로 없어 막힌 클라이언트는 connect timeout으로 끝난다. request에는 계속 challenge로 답하고, 같은 주소의 교체와 accept 재전송은 peer 수가 늘지 않아 막지 않는다.
-- disconnect 반복 전송, 암호화는 X2-2에 있다.
+- 암호화는 X2-124에 있다.
