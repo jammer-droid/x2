@@ -43,11 +43,6 @@ public class X2Client : MonoBehaviour
     // net의 Channel 선언 순서
     const uint Ordered = 0;
     const uint Unreliable = 2;
-    // 서버의 SIM_TICK(초)
-    const float SimTick = 0.05f;
-    // 서버의 걸음 규칙(game/src/visualizer.rs의 SPEED, x2의 WORLD_MAX)을 옮긴 값이다. 서버를 바꾸면 함께 바꾼다.
-    const float Speed = 5; // 1초에 가는 칸 수
-    const float WorldMax = 1000; // 월드 끝. 좌표는 0 이상 이 값 이하다.
     // 입력에 겹쳐 싣는 최근 tick 수. 사라진 입력의 내용을 다음 입력이 메운다(docs/adr/0018).
     const int Overlap = 3;
     // 걷는 중에는 예측이 서버 위치와 이만큼(칸) 이상 어긋날 때만 고친다.
@@ -160,6 +155,8 @@ public class X2Client : MonoBehaviour
     MapView view; // 서버가 준 맵. 받기 전에는 null이다.
     bool spawnSent;
     uint? mine; // Spawned로 받은 내 entity id
+    // 내 플레이어의 EntityState 가운데 tick이 가장 큰 것의 tick, 게임 상태의 방향, 위치. Unreliable이라 순서가 바뀌어 온다.
+    (ulong tick, Direction direction, Vector2 at)? received;
     ulong? logicTick; // 마지막으로 돈 로직 tick의 번호(T). 로직 tick을 시작하기 전에는 null이다.
     ulong ranAt; // T를 돈 hub tick
     ulong confirmed; // 조정에 쓴 가장 늦은 서버 tick. 그 이하의 EntityState는 쓰지 않는다.
@@ -374,7 +371,11 @@ public class X2Client : MonoBehaviour
         if (u.Id != mine || logicTick == null)
             e.Face(direction);
         if (u.Id == mine)
+        {
+            if (received is not { } r || u.Tick > r.tick)
+                received = (u.Tick, direction, to);
             Reconcile(u.Tick, to, direction);
+        }
     }
 
     /// 눌린 방향 키를 누른 순서대로 적는다. 둘 이상 누르고 있으면 마지막에 누른 키를 따르고, 그 키를 떼면 아직 눌린 키로 돌아간다.
@@ -392,7 +393,8 @@ public class X2Client : MonoBehaviour
 
     /// hub tick 경계에 맞춰 로직 tick을 돈다. 로직 tick의 번호는 hub tick보다 앞서고 되돌아가지 않는다.
     /// 밀렸으면 연달아 돌고, 뒤로 가야 하면 hub tick이 따라올 때까지 쉰다.
-    /// 내 플레이어의 Spawned와 첫 EntityState를 받고 시계를 맞춘 뒤에 시작하고, 예측은 그 위치에서 시작한다.
+    /// 내 플레이어의 Spawned와 첫 EntityState를 받고 시계를 맞춘 뒤에 시작한다. 예측은 받은 tick부터 T까지 받은 방향으로 걸은 자리에서 시작한다.
+    /// 서버는 새 입력이 없는 tick에도 직전 방향으로 걷기 때문이다(docs/adr/0018).
     /// 기록 칸 수보다 많이 밀렸으면(frame이 오래 멈췄다 돌아오면) 밀린 tick을 돌지 않고 같은 방법으로 다시 시작한다.
     /// 따라잡아도 조정에 쓸 기록이 남지 않는다. 건너뛴 tick의 입력은 node가 버릴 것이라 보내지 않는다.
     void RunLogicTicks()
@@ -400,18 +402,19 @@ public class X2Client : MonoBehaviour
         if (mine is not uint id || x2_clock(client, out var now, out progress, out var rtt) != X2_OK)
             return;
         // 입력이 그 tick 전에 권한 node에 닿도록 편도(RTT/2)에 sim tick 하나를 여유로 더한 만큼 앞선다.
-        var target = now + (ulong)Mathf.CeilToInt((rtt / 2 + SimTick) / SimTick);
+        var target = now + (ulong)Mathf.CeilToInt((rtt / 2 + view.SimTick) / view.SimTick);
         // 앞서는 tick 수가 줄면 target이 T보다 작을 수 있어 뺄셈 대신 덧셈으로 비교한다.
         if (logicTick == null || target > logicTick + History)
         {
-            if (!entities.TryGetValue(id, out var e))
+            if (received is not { } r)
                 return;
             if (logicTick is ulong last)
                 Debug.Log($"restarted prediction tick={target} skipped={target - 1 - last}");
             // 다시 시작하기 전의 기록은 조정에 쓰지 않는다. 남겨 두면 늦게 온 EntityState의 tick이 옛 칸과 맞아 조정에 쓰인다.
             Array.Clear(history, 0, History);
             logicTick = target - 1;
-            history[(target - 1) % History] = (target - 1, Direction.None, e.to);
+            var (x, y) = view.Walk(r.at.x, r.at.y, r.direction, r.tick, target - 1);
+            history[(target - 1) % History] = (target - 1, r.direction, new Vector2(x, y));
         }
         while (logicTick < target)
         {
@@ -439,19 +442,10 @@ public class X2Client : MonoBehaviour
         x2_send(client, Unreliable, packet, (UIntPtr)packet.Length);
     }
 
-    /// 서버의 걸음(game/src/visualizer.rs의 step)을 옮긴 것: 한 sim tick에 네 방향 가운데 하나로 Speed × SimTick칸 가고, 월드 끝에서 멈춘다.
-    /// 장애물이 생기면 서버와 같은 맵으로 같은 검사를 여기서 한다.
-    static Vector2 Step(Vector2 p, Direction direction)
+    Vector2 Step(Vector2 p, Direction direction)
     {
-        var (dx, dy) = direction switch
-        {
-            Direction.Up => (0f, 1f),
-            Direction.Down => (0f, -1f),
-            Direction.Left => (-1f, 0f),
-            Direction.Right => (1f, 0f),
-            _ => (0f, 0f),
-        };
-        return new Vector2(Mathf.Clamp(p.x + dx * Speed * SimTick, 0, WorldMax), Mathf.Clamp(p.y + dy * Speed * SimTick, 0, WorldMax));
+        var (x, y) = view.Step(p.x, p.y, direction);
+        return new Vector2(x, y);
     }
 
     /// 내 플레이어의 서버 위치를 같은 tick n의 예측과 비교한다(조정). 걷는 중에는 Tolerance 이상 어긋날 때만,
@@ -490,7 +484,7 @@ public class X2Client : MonoBehaviour
                 e.Face(direction);
             }
             else
-                p = Vector2.Lerp(e.from, e.to, (Time.time - e.at) / SimTick);
+                p = Vector2.Lerp(e.from, e.to, (Time.time - e.at) / view.SimTick);
             e.renderer.transform.position = p;
             e.renderer.sprite = e.walk[e.facing * 4 + (e.walking ? (int)(Time.time * WalkRate) % 4 : 0)];
             if (mapScreen.gameObject.activeSelf)

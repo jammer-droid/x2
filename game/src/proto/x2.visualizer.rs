@@ -28,7 +28,8 @@ pub struct TileSpec {
 /// 맵. Map.content에 싣는 맵 파일의 내용이다(0017).
 /// kinds에는 타일 종류마다 항목이 하나씩 있다. 맵 생성(game/src/map.rs)의 표가 원본이다.
 /// tiles는 width × height 바이트이고, (x, y) 칸의 타일 종류가 y × width + x번째 바이트다.
-/// 크기와 시작 지점도 맵 생성의 값이 원본이다.
+/// 크기와 시작 지점도 맵 생성의 값이 원본이다. 크기는 월드 크기라 클라이언트가 월드 끝으로 쓴다.
+/// 걸음 속도와 sim tick은 맵 생성이 서버 코드에서 읽어 싣는다. 클라이언트가 예측에 서버와 같은 값을 쓴다.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct MapContent {
     #[prost(message, repeated, tag = "1")]
@@ -46,6 +47,12 @@ pub struct MapContent {
     pub start_x: u32,
     #[prost(uint32, tag = "6")]
     pub start_y: u32,
+    /// 1초에 걷는 칸 수
+    #[prost(float, tag = "7")]
+    pub speed: f32,
+    /// sim tick의 길이(초)
+    #[prost(float, tag = "8")]
+    pub sim_tick: f32,
 }
 /// 플레이어가 걷는 방향. 상하좌우 네 방향뿐이고 NONE이면 서 있다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

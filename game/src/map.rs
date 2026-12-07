@@ -1,9 +1,11 @@
 //! visualizer 게임의 맵을 만든다. 바닥을 깔고, 마을을 놓고, 남은 풀밭에 자연을 놓는다.
 
+use x2::SIM_TICK;
 use x2::world::WORLD_MAX;
 
 use crate::proto::TileKind::{self, *};
 use crate::proto::{MapContent, TileSpec};
+use crate::visualizer::SPEED;
 
 /// 맵 한 변의 타일 수
 const SIZE: i32 = WORLD_MAX as i32;
@@ -52,6 +54,8 @@ pub fn generate() -> MapContent {
         height: SIZE as u32,
         start_x: START.0 as u32,
         start_y: START.1 as u32,
+        speed: SPEED,
+        sim_tick: SIM_TICK.as_secs_f32(),
     }
 }
 

@@ -3,7 +3,7 @@ using Google.Protobuf;
 using X2.Visualizer;
 
 /// 맵 보기. 받은 맵으로 칸마다 무엇이 어떤 바닥 위에 있는지, 길과 물의 가장자리가 바닥 시트의 배치에서 어느 그림인지,
-/// 여러 그림 가운데 어느 것을 고를지 답한다. Unity를 모르게 두어 서버와 화면 없이 테스트한다. 그림을 만들어 놓는 것은 답을 받는 쪽이 한다.
+/// 여러 그림 가운데 어느 것을 고를지, 서버의 걸음으로 어디에 닿는지 답한다. Unity를 모르게 두어 서버와 화면 없이 테스트한다. 그림을 만들어 놓는 것은 답을 받는 쪽이 한다.
 public class MapView
 {
     // 한 번에 채우는 타일 조각의 한 변(타일). 맵의 한 변을 나눈다.
@@ -26,6 +26,7 @@ public class MapView
     readonly ByteString tiles; // (x, y) 칸의 타일 종류가 y × Width + x번째 바이트다.
     readonly TileSpec[] specs; // 타일 종류마다 그림이 덮는 칸 수와 그 밑에 깔린 바닥. TileKind 순서다.
     readonly int reach; // 그림이 가장 큰 타일 종류의 한 변(타일)
+    readonly float speed; // 맵에 실려 온 서버의 걸음 속도(1초에 가는 칸 수)
 
     static MapView()
     {
@@ -47,13 +48,41 @@ public class MapView
         Width = (int)content.Width;
         Height = (int)content.Height;
         Start = ((int)content.StartX, (int)content.StartY);
+        speed = content.Speed;
+        SimTick = content.SimTick;
     }
 
-    /// 맵에 적힌 가로세로 칸 수
+    /// 맵에 적힌 가로세로 칸 수. 월드 끝이기도 하다.
     public int Width { get; }
     public int Height { get; }
     /// 맵에 적힌 시작 지점
     public (int x, int y) Start { get; }
+    /// 맵에 실려 온 서버의 sim tick 길이(초)
+    public float SimTick { get; }
+
+    /// 서버의 걸음(game/src/visualizer.rs의 step)을 옮긴 것: 한 sim tick에 네 방향 가운데 하나로 맵에 실려 온 속도 × sim tick칸 가고,
+    /// 월드 끝(맵 크기)에서 멈춘다. 장애물이 생기면 서버와 같은 맵으로 같은 검사를 여기서 한다.
+    public (float x, float y) Step(float x, float y, Direction direction)
+    {
+        var (dx, dy) = direction switch
+        {
+            Direction.Up => (0f, 1f),
+            Direction.Down => (0f, -1f),
+            Direction.Left => (-1f, 0f),
+            Direction.Right => (1f, 0f),
+            _ => (0f, 0f),
+        };
+        return (Math.Clamp(x + dx * speed * SimTick, 0, Width), Math.Clamp(y + dy * speed * SimTick, 0, Height));
+    }
+
+    /// tick from에 (x, y)에 있던 것이 from 다음 tick부터 until까지 tick마다 direction으로 한 걸음씩 간 자리.
+    /// 걸음 수를 tick을 빼서 구하지 않고 한 tick씩 세어, from이 until 이상이면 0걸음이고 부호 없는 tick이 넘치지 않는다.
+    public (float x, float y) Walk(float x, float y, Direction direction, ulong from, ulong until)
+    {
+        for (var t = from; t < until; t++)
+            (x, y) = Step(x, y, direction);
+        return (x, y);
+    }
 
     public TileSpec Spec(TileKind kind) => specs[(int)kind];
 
