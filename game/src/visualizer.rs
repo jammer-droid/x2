@@ -18,6 +18,8 @@ pub(crate) const ATTACK_TICKS: u64 = 8;
 pub(crate) const MAX_HP: u32 = 30;
 /// 공격 한 번의 피해
 const DAMAGE: u32 = 10;
+/// 맞은 플레이어가 다시 피해를 받기까지의 tick 수
+const INVULNERABLE_TICKS: u64 = 20;
 /// 공격이 닿는 거리. 보는 쪽 앞의 이 반경 안을 친다. 월드 뷰를 읽는 반경이라 halo의 폭(기본 16)보다 좁다(docs/adr/0022).
 const REACH: f32 = 2.0;
 /// 죽은 뒤 되살아날 때까지의 tick 수
@@ -86,7 +88,7 @@ impl Game for Visualizer {
     }
 
     /// 클라이언트는 공격 메시지만 보낼 수 있다. 공격 메시지를 받으면 tick부터 ATTACK_TICKS 동안 공격한다. 공격이 끝나기 전이나 죽은 동안 닿은 것은 버린다.
-    /// 피해 메시지를 받으면 HP를 DAMAGE만큼 잃고, 0이 되면 죽어 RESPAWN_TICKS 뒤에 되살아난다. 죽은 동안 닿은 것은 버린다.
+    /// 피해 메시지를 받으면 HP를 DAMAGE만큼 잃고, 0이 되면 죽어 RESPAWN_TICKS 뒤에 되살아난다. 죽었거나 무적인 동안 닿은 피해는 버린다.
     /// 몬스터는 피해 메시지의 때린 entity를 쫓는 대상으로 적는다. 결과 메시지를 받으면 그 경험치를 더한다. 풀지 못한 내용은 버린다.
     fn message(&mut self, player: &mut Player, content: Bytes, from_client: bool, tick: u64) {
         let Ok(MessageContent { kind: Some(kind) }) = MessageContent::decode(content) else {
@@ -96,10 +98,14 @@ impl Game for Visualizer {
             Kind::Attack(_) if player.hp > 0 && tick >= player.attack_until => {
                 player.attack_until = tick + ATTACK_TICKS
             }
-            Kind::Damage(Damage { from }) if !from_client && player.hp > 0 => {
+            Kind::Damage(Damage { from })
+                if !from_client && player.hp > 0 && tick >= player.invulnerable_until =>
+            {
                 player.hp = player.hp.saturating_sub(DAMAGE);
                 if let Some(monster) = &mut player.monster {
                     monster.target = Some(from);
+                } else if player.npc.is_none() {
+                    player.invulnerable_until = tick + INVULNERABLE_TICKS;
                 }
                 if player.hp == 0 {
                     player.respawn_at = tick + RESPAWN_TICKS;
@@ -477,6 +483,36 @@ mod tests {
         assert_eq!(hits(101), vec![]);
     }
 
+    #[test]
+    fn a_hit_player_takes_no_more_damage_until_the_end_tick() {
+        let mut game = Visualizer;
+        let mut player = game.spawn(0.0, 0.0, Bytes::new(), true);
+        game.message(&mut player, damage(1), false, 100);
+        assert_eq!(player.hp, MAX_HP - DAMAGE);
+
+        for tick in [100, 119] {
+            game.message(&mut player, damage(2), false, tick);
+            assert_eq!(player.hp, MAX_HP - DAMAGE, "tick {tick}");
+        }
+        game.message(&mut player, damage(2), false, 120);
+        assert_eq!(player.hp, MAX_HP - 2 * DAMAGE);
+    }
+
+    #[test]
+    fn monsters_and_npcs_take_consecutive_hits() {
+        let mut game = Visualizer;
+        let npc = Player {
+            npc: Some(Npc::default()),
+            ..Default::default()
+        };
+        let npc = game.spawn(0.0, 0.0, npc.encode_to_vec().into(), true);
+        for mut target in [monster(&mut game), npc] {
+            game.message(&mut target, damage(1), false, 100);
+            game.message(&mut target, damage(2), false, 100);
+            assert_eq!(target.hp, MAX_HP - 2 * DAMAGE);
+        }
+    }
+
     /// 몬스터는 피해마다 HP를 잃고 0이 되면 죽는다. 죽은 동안은 움직이지 않고 피해도 받지 않으며,
     /// RESPAWN_TICKS 뒤에 자기 사냥터 안에서 HP가 찬 채로 되살아난다.
     #[test]
@@ -549,9 +585,8 @@ mod tests {
         let mut player = (520.0, 400.0, game.spawn(520.0, 400.0, Bytes::new(), true));
         game.message(&mut player.2, content, false, 102);
         assert_eq!(player.2.exp, KILL_EXP);
-        while player.2.hp > 0 {
-            game.message(&mut player.2, damage(3), false, 103);
-        }
+        player.2.hp = DAMAGE;
+        game.message(&mut player.2, damage(3), false, 103);
         for tick in 103..=103 + RESPAWN_TICKS {
             step_among(&mut game, 8, &mut player, &[], tick);
         }
@@ -796,11 +831,9 @@ mod tests {
     fn a_dead_player_stays_still_then_respawns_full_at_the_start() {
         let mut game = Visualizer;
         let mut player = (520.0, 400.0, game.spawn(520.0, 400.0, Bytes::new(), true));
+        player.2.hp = DAMAGE;
         game.message(&mut player.2, damage(3), false, 100);
-        assert_eq!(player.2.hp, MAX_HP - DAMAGE);
-        while player.2.hp > 0 {
-            game.message(&mut player.2, damage(3), false, 100);
-        }
+        assert_eq!(player.2.hp, 0);
         let right = PlayerInput {
             direction: Direction::Right as i32,
         };

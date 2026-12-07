@@ -6,11 +6,13 @@ using X2.Visualizer;
 /// Unity를 모르게 두어 서버와 화면 없이 테스트한다. 그림을 놓는 것은 X2Client가 한다.
 public class EntityView
 {
+    const int BlinkTicks = 4; // 무적인 동안 본체를 숨기거나 보이는 한 구간
     readonly MapView view;
     (float x, float y) from, to;
     float at; // to를 받은 시각(초)
     ulong tick; // 받아들인 EntityState의 tick
     ulong attackUntil; // 그 게임 상태에서 공격이 끝나는 tick
+    ulong invulnerableUntil;
 
     public EntityView(MapView view) => this.view = view;
 
@@ -38,6 +40,7 @@ public class EntityView
         if (player.Facing != Direction.None)
             Facing = Facing.Toward(player.Facing);
         attackUntil = player.AttackUntil;
+        invulnerableUntil = player.InvulnerableUntil;
         Hp = player.Hp;
         Exp = player.Exp;
     }
@@ -51,6 +54,15 @@ public class EntityView
 
     /// now에 공격이 시작된 뒤 지난 tick 수. 받은 tick에서 지난 시간으로 센다.
     public float Attacked(float now) => view.SinceAttack(tick, attackUntil, Since(now));
+
+    /// 무적 끝까지 남은 tick으로 깜박임을 맞춰, 새 상태를 받을 때마다 깜박임이 다시 시작하지 않는다.
+    public bool BodyVisible(float now)
+    {
+        if (Hp == 0 || tick >= invulnerableUntil)
+            return Hp > 0;
+        var remaining = (invulnerableUntil - tick) - Since(now);
+        return remaining <= 0 || (int)Math.Ceiling(remaining / BlinkTicks) % 2 == 0;
+    }
 
     float Since(float now) => (now - at) / view.SimTick;
 }

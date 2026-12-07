@@ -26,6 +26,9 @@ pub struct Player {
     /// 플레이어가 몬스터를 잡아 모은 경험치. 게임 상태에만 있어 클라이언트가 끊기면 사라진다
     #[prost(uint32, tag = "8")]
     pub exp: u32,
+    /// 플레이어의 무적이 끝나는 tick 번호. 그 전에는 피해를 받지 않는다
+    #[prost(uint64, tag = "9")]
+    pub invulnerable_until: u64,
 }
 /// NPC가 돌아다니는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
