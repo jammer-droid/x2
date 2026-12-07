@@ -121,7 +121,7 @@ namespace X2.Visualizer {
   #region Messages
   /// <summary>
   /// entity의 게임 상태. Update.state에 싣는다. 방향을 여기에 둬서 권한 node가 바뀌어도 이어서 걷는다(0014).
-  /// spawn 요청의 내용(Spawn.content)도 이 메시지다. 내용이 비면 서 있는 플레이어다.
+  /// spawn 목록의 요청 내용(Spawn.content)도 이 메시지다. 클라이언트의 spawn 요청은 내용을 보지 않고 서 있는 플레이어가 된다(0021).
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class Player : pb::IMessage<Player>

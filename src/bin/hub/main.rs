@@ -160,6 +160,7 @@ fn despawn(
 }
 
 /// 요청에 id를 매겨 entity table에 적고, 요청한 클라이언트가 있으면 Spawned를, 구역 zone의 소유 node에 Spawn을 보낸다.
+/// Spawn에는 요청한 클라이언트가 있는지를 from_client로 적는다. 클라이언트가 적은 값은 쓰지 않는다(docs/adr/0021).
 fn spawn(
     entities: &mut HashMap<u32, Entity>,
     next_id: &mut u32,
@@ -210,7 +211,13 @@ fn spawn(
         Channel::Ordered,
         Bytes::from(
             Packet {
-                body: Some(Body::Spawn(Spawn { id, x, y, content })),
+                body: Some(Body::Spawn(Spawn {
+                    id,
+                    x,
+                    y,
+                    content,
+                    from_client: client.is_some(),
+                })),
             }
             .encode_to_vec(),
         ),
