@@ -1,4 +1,4 @@
-//! visualizer 게임: 플레이어가 입력이 가리킨 방향으로 걷고, NPC가 집 둘레를, 몬스터가 사냥터 안을 돌아다닌다.
+//! visualizer 게임: 플레이어가 입력이 가리킨 방향으로 걷고, NPC가 집 둘레를, 몬스터가 사냥터 안을 돌아다닌다. 맵의 막힌 칸으로는 걷지 못한다.
 //! 플레이어가 몬스터를 치면 몬스터가 HP를 잃고, 죽으면 잠깐 뒤 사냥터 안에서 되살아난다. 잡은 플레이어는 경험치를 얻는다.
 
 use prost::Message;
@@ -6,7 +6,7 @@ use prost::bytes::Bytes;
 use x2::SIM_TICK;
 use x2::world::{Game, View, WORLD_MAX};
 
-use crate::map::{START, hash};
+use crate::map::{START, blocked, hash};
 use crate::proto::message_content::Kind;
 use crate::proto::{Damage, Direction, Kill, MessageContent, Monster, Npc, Player, PlayerInput};
 
@@ -35,7 +35,7 @@ const CHASE_RANGE: f32 = 6.0;
 /// 쫓는 몬스터는 플레이어와 가로세로 모두 이 칸 수 안이면 멈춰 서서 친다. REACH 안이다.
 const HOLD: f32 = 1.0;
 /// 사냥터들. (x0, y0, x1, y1)이고 몬스터는 x0 이상 x1 이하, y0 이상 y1 이하에 있다.
-/// 마을과 겹치지 않는다. 처음 둘은 기본 구역 배치(2×2)의 경계 x = 500과 y = 500에 걸쳐, 몬스터가 구역을 넘나든다.
+/// 마을과 겹치지 않고, 안에 막힌 칸이 없다(game/src/map.rs). 처음 둘은 기본 구역 배치(2×2)의 경계 x = 500과 y = 500에 걸쳐, 몬스터가 구역을 넘나든다.
 /// 마지막은 시작 지점의 마을 바로 위여서 시작하고 곧 닿는다.
 pub(crate) const GROUNDS: [(f32, f32, f32, f32); 5] = [
     (470.0, 370.0, 530.0, 420.0),
@@ -113,7 +113,8 @@ impl Game for Visualizer {
     /// 죽은 entity는 되살아나는 tick까지 서 있고, 그 tick에 HP를 채운다. 몬스터는 자기 사냥터 안의 아무 데서나 쫓는 대상 없이,
     /// 플레이어는 맵의 시작 지점에서 되살아난다. 몬스터는 죽은 tick에 마지막으로 때린 entity에게 KILL_EXP를 실은 결과 메시지를 보낸다.
     /// 공격을 시작한 tick에는 보는 쪽 앞의 REACH 안에서 살아 있는 몬스터마다 피해 메시지를 보낸다.
-    /// 적힌 방향으로 걷고 월드 끝(0, WORLD_MAX)에서 멈춘다. 몬스터는 자기 사냥터의 끝에서 멈춘다. 걷는 동안은 걷는 쪽을 본다.
+    /// 적힌 방향으로 걷고 월드 끝(0, WORLD_MAX)에서 멈춘다. 몬스터는 자기 사냥터의 끝에서 멈춘다. 한 걸음이 닿을 자리가 막힌 칸이면 걷지 않는다.
+    /// 걷는 동안은 걷는 쪽을 본다.
     /// NPC와 몬스터는 걸음이나 서 있기가 끝나면 다음 것을 고른다. 걸은 뒤에는 서고, 선 뒤에는 한 방향으로 걷는다.
     /// 쫓는 대상이 있는 몬스터는 그 플레이어가 월드 뷰의 CHASE_RANGE 안에, 자기 사냥터 안에 살아 있는 동안 돌아다니지 않고 그쪽을 보고 걸어가,
     /// REACH 안에 들면 ATTACK_TICKS마다 공격해 피해 메시지를 보낸다. 그렇지 않으면 대상을 지우고 다시 돌아다닌다.
@@ -225,8 +226,13 @@ impl Game for Visualizer {
             player.facing = player.direction;
         }
         let (dx, dy) = toward(player.direction());
-        *x = (*x + dx * speed * dt).clamp(x0, x1);
-        *y = (*y + dy * speed * dt).clamp(y0, y1);
+        let (nx, ny) = (
+            (*x + dx * speed * dt).clamp(x0, x1),
+            (*y + dy * speed * dt).clamp(y0, y1),
+        );
+        if !blocked(nx, ny) {
+            (*x, *y) = (nx, ny);
+        }
     }
 }
 
@@ -314,6 +320,33 @@ mod tests {
         walk(&mut game, &mut player, Direction::None);
         assert_eq!(player.direction(), Direction::None);
         assert_eq!(player.facing(), Direction::Left);
+    }
+
+    /// 시작 지점 마을의 집(game/src/map.rs의 village)으로 걸어 올라가면 집 바로 아래 칸에서 선다. 옆으로는 그대로 걷는다.
+    #[test]
+    fn a_player_stands_before_a_blocked_tile() {
+        let mut game = Visualizer;
+        let mut player = game.spawn(0.0, 0.0, Bytes::new(), true);
+        let (house_x, house_y) = (map::START.0 as f32 + 3.0, map::START.1 as f32 + 10.0);
+        let (mut x, mut y) = (house_x + 1.5, house_y - 1.0);
+        let input = |direction| {
+            Bytes::from(
+                PlayerInput {
+                    direction: direction as i32,
+                }
+                .encode_to_vec(),
+            )
+        };
+
+        game.input(&mut player, input(Direction::Up));
+        for tick in 0..10 {
+            step_alone(&mut game, &mut x, &mut y, &mut player, tick);
+        }
+        assert_eq!((x, y), (house_x + 1.5, house_y - 0.25));
+
+        game.input(&mut player, input(Direction::Right));
+        step_alone(&mut game, &mut x, &mut y, &mut player, 10);
+        assert_eq!((x, y), (house_x + 1.75, house_y - 0.25));
     }
 
     /// spawn 목록에서 content가 고른 entity들의 위치와 게임 상태
@@ -544,24 +577,24 @@ mod tests {
         let expected = [
             (
                 498.5004,
-                500.80035,
+                501.6004,
                 npc(492.0, 495.0, Direction::Up, Direction::Up, 18, 151009368),
             ),
             (
-                490.29953,
-                501.4004,
+                492.39966,
+                490.0997,
                 npc(
                     498.0,
                     495.0,
                     Direction::None,
-                    Direction::Down,
+                    Direction::Left,
                     36,
                     782046555,
                 ),
             ),
             (
-                487.79956,
-                490.59955,
+                490.69974,
+                492.09964,
                 npc(
                     495.0,
                     498.0,

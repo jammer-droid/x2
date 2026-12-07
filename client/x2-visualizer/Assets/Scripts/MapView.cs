@@ -24,7 +24,8 @@ public class MapView
     static readonly (int x, int y)[] around = { (0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1) };
 
     readonly ByteString tiles; // (x, y) 칸의 타일 종류가 y × Width + x번째 바이트다.
-    readonly TileSpec[] specs; // 타일 종류마다 그림이 덮는 칸 수와 그 밑에 깔린 바닥. TileKind 순서다.
+    readonly TileSpec[] specs; // 타일 종류마다 그림이 덮는 칸 수와 그 밑에 깔린 바닥, 걸음을 막는지. TileKind 순서다.
+    readonly bool[] blocked; // 막힌 칸. (x, y) 칸이 y × Width + x번째다. 걸음을 막는 종류의 그림이 덮는 칸이 모두 막힌 칸이다.
     readonly int reach; // 그림이 가장 큰 타일 종류의 한 변(타일)
     readonly float speed; // 맵에 실려 온 서버의 걸음 속도(1초에 가는 칸 수)
 
@@ -52,6 +53,15 @@ public class MapView
         SimTick = content.SimTick;
         AttackTicks = content.AttackTicks;
         MaxHp = content.MaxHp;
+        blocked = new bool[Width * Height];
+        for (int i = 0; i < tiles.Length; i++)
+        {
+            var spec = specs[tiles[i]];
+            if (spec.Blocks)
+                for (int dy = 0; dy < spec.Height; dy++)
+                    for (int dx = 0; dx < spec.Width; dx++)
+                        blocked[i + dy * Width + dx] = true;
+        }
     }
 
     /// 맵에 적힌 가로세로 칸 수. 월드 끝이기도 하다.
@@ -77,11 +87,12 @@ public class MapView
     };
 
     /// 서버의 걸음(game/src/visualizer.rs의 step)을 옮긴 것: 한 sim tick에 네 방향 가운데 하나로 맵에 실려 온 속도 × sim tick칸 가고,
-    /// 월드 끝(맵 크기)에서 멈춘다. 장애물이 생기면 서버와 같은 맵으로 같은 검사를 여기서 한다.
+    /// 월드 끝(맵 크기)에서 멈춘다. 한 걸음이 닿을 자리가 막힌 칸이면 걷지 않는다. 월드 끝은 마지막 칸으로 본다.
     public (float x, float y) Step(float x, float y, Direction direction)
     {
         var (dx, dy) = Toward(direction);
-        return (Math.Clamp(x + dx * speed * SimTick, 0, Width), Math.Clamp(y + dy * speed * SimTick, 0, Height));
+        float nx = Math.Clamp(x + dx * speed * SimTick, 0, Width), ny = Math.Clamp(y + dy * speed * SimTick, 0, Height);
+        return blocked[Math.Min((int)ny, Height - 1) * Width + Math.Min((int)nx, Width - 1)] ? (x, y) : (nx, ny);
     }
 
     /// attackUntil에 끝나는 공격이 시작된 뒤, tick에서 since tick이 더 지난 때까지 지난 tick 수. 공격이 시작되기 전이면 음수다.
