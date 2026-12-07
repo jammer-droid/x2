@@ -58,7 +58,7 @@ enum Phase {
     Joining,
     /// from_tick부터 구역의 entity를 움직인다.
     Owning { from_tick: u64 },
-    /// 다른 node가 until_tick부터 맡는다. 그 전 tick까지 움직이고 끝낸다.
+    /// until_tick부터 다른 node가 맡거나 구역이 없어진다. 그 전 tick까지 움직이고 끝낸다.
     Leaving { until_tick: u64 },
 }
 
@@ -126,7 +126,7 @@ fn decode<S: Message + Default>(u: Update) -> Option<Entity<S>> {
 
 /// run이 끝난 이유. node의 종료 코드를 정한다.
 pub enum End {
-    /// 다른 node가 구역을 맡는 tick이 왔다.
+    /// 다른 node가 구역을 맡거나 구역이 없어지는 tick이 왔다.
     HandedOff,
     /// hub가 join을 거절했다.
     Rejected,
@@ -135,7 +135,7 @@ pub enum End {
 }
 
 /// 첫 동기화를 마치고 구역 zone으로 join하고, hub 시계에 맞춰 tick을 돌며, hub가 정한 tick부터 위치가 맡은 구역 안인 entity를 game으로 움직인다.
-/// 연결이 끊기거나, join이 거절되거나, 다른 node가 구역을 맡는 tick이 오면 그 이유를 돌려준다.
+/// 연결이 끊기거나, join이 거절되거나, 다른 node가 구역을 맡거나 구역이 없어지는 tick이 오면 그 이유를 돌려준다.
 /// events는 빌려 받는다. 돌아온 뒤에도 events가 열려 있어야 connect가 hub에 disconnect를 보내고 끝난다.
 pub async fn run<G: Game>(
     hub: PeerSender,
@@ -229,9 +229,10 @@ pub async fn run<G: Game>(
                             }
                         }
                         // hub는 Welcome을 모두 받은 node에만 소유를 넘기므로, 내 node id는 이미 안다.
+                        // 다른 node가 맡거나, 소유 node 없이 구역이 없어지면(분할, 병합) from_tick 전까지 움직이고 끝낸다.
                         Body::ZoneOwner(o) if o.zone == zone => {
-                            info!(zone, node = o.node, from_tick = o.from_tick, tick = n, "zone owner");
-                            phase = if Some(o.node) == me { Phase::Owning { from_tick: o.from_tick } } else { Phase::Leaving { until_tick: o.from_tick } };
+                            info!(zone, node = ?o.node, from_tick = o.from_tick, tick = n, "zone owner");
+                            phase = if o.node == me { Phase::Owning { from_tick: o.from_tick } } else { Phase::Leaving { until_tick: o.from_tick } };
                         }
                         Body::ZoneOwner(_) => {}
                         Body::JoinRejected(_) => return End::Rejected,

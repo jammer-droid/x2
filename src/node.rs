@@ -23,7 +23,7 @@ const HUB_NET_TICK: Duration = Duration::from_millis(50);
 #[serde(default)]
 struct Config {
     hub_addr: String, // 붙을 hub 주소. 손실 프록시를 거칠 때는 프록시 주소다.
-    zone: u32,        // 맡을 구역 번호. hub 설정의 구역 배치 순서다.
+    zone: u32, // 맡을 구역 번호. 처음 구역 배치는 hub 설정의 순서이고, 분할과 병합이 만든 구역은 ZoneLayout이 알린다.
     metrics_addr: Option<SocketAddr>, // `/metrics`를 여는 주소. 없으면 열지 않는다.
 }
 

@@ -48,11 +48,11 @@ message Welcome {
 // node는 0이 아닌 종료 코드로 끝나고, supervisor의 재시작이 재시도다.
 message JoinRejected {}
 
-// hub→모든 node. Ordered. node id node가 tick 번호 from_tick부터 구역 zone을 맡는다.
-// hub는 node가 Welcome을 모두 받은 뒤에 보낸다. 옛 소유 node는 from_tick − 1까지 움직이고 끝낸다.
+// hub→모든 node. Ordered. node id node가 tick 번호 from_tick부터 구역 zone을 맡는다. node가 없으면 구역 zone은 from_tick부터 없어진다(분할, 병합).
+// hub는 새 node가 모두 Welcome을 받은 뒤에 보낸다. 옛 소유 node는 from_tick − 1까지 움직이고 끝낸다.
 message ZoneOwner {
   uint32 zone = 1;
-  uint32 node = 2;
+  optional uint32 node = 2;
   uint64 from_tick = 3;
 }
 
@@ -111,6 +111,36 @@ message Map {
   bytes content = 1;
 }
 
+// 클라이언트→hub. Ordered. 구역 zone을 그 구역 entity 위치의 중앙값을 지나는 선으로 둘로 나누기를 요청한다.
+// hub는 받지 않은 요청을 버린다. 생길 구역은 ZoneLayout으로 알린다.
+message Split {
+  uint32 zone = 1;
+}
+
+// 클라이언트→hub. Ordered. 한 변을 통째로 맞댄 구역 a와 b를 하나로 합치기를 요청한다.
+// hub는 받지 않은 요청을 버린다. 생길 구역은 ZoneLayout으로 알린다.
+message Merge {
+  uint32 a = 1;
+  uint32 b = 2;
+}
+
+// 구역 하나. 범위는 Welcome과 같은 뜻이다. node는 소유 node id이고, 없으면 소유 node가 없다.
+message ZoneInfo {
+  uint32 zone = 1;
+  float x_min = 2;
+  float x_max = 3;
+  float y_min = 4;
+  float y_max = 5;
+  optional uint32 node = 6;
+}
+
+// hub→gw→모든 클라이언트. Ordered. zones는 가장 최근에 정해진 구역 배치이고, pending은 node의 join을 기다리는 생길 구역이다.
+// hub는 생길 구역을 만들었을 때와 소유 node가 바뀔 때 보낸다.
+message ZoneLayout {
+  repeated ZoneInfo zones = 1;
+  repeated ZoneInfo pending = 2;
+}
+
 // payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
 message Packet {
   oneof body {
@@ -131,5 +161,8 @@ message Packet {
     JoinRejected join_rejected = 15;
     Input input = 16;
     Map map = 17;
+    Split split = 18;
+    Merge merge = 19;
+    ZoneLayout zone_layout = 20;
   }
 }

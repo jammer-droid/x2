@@ -1,4 +1,4 @@
-//! 구역 배치와 구역별 소유 node, 그리고 소유 node를 바꾸는 절차(join, 이양, docs/adr/0010).
+//! 구역 배치와 구역별 소유 node, 그리고 구역 배치와 소유 node를 tick 번호 하나에서 바꾸는 절차(분할, 병합, node 교체, docs/adr/0010).
 //! 소켓과 시계를 쓰지 않는다. hub의 run이 이벤트와 시각을 넣고, 돌려받은 것을 보낸다.
 
 use serde::Deserialize;
@@ -22,6 +22,13 @@ pub struct Zone {
     pub y: [f32; 2], // x와 같다.
 }
 
+impl Zone {
+    /// (x, y)가 이 구역 안인가
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        within(self.x, x) && within(self.y, y)
+    }
+}
+
 /// 구역 하나의 소유. tick < from_tick이면 prev, tick ≥ from_tick이면 node가 권한 node다.
 #[derive(Default)]
 struct Owner {
@@ -30,43 +37,109 @@ struct Owner {
     from_tick: u64,
 }
 
-/// 진행 중인 join. node가 Welcome을 모두 받으면 waiting에 Probe 회신을 기다릴 node를 채운다.
-struct Joining {
-    node: PeerId,         // join을 하려고 하는 대상 node
-    waiting: Vec<PeerId>, // Probe를 하기 위한 node 목록
-    max_rtt: u64,         // 지금까지 돌아온 회신의 가장 큰 RTT(µs)
+/// 구역 번호 하나의 구역. born ≤ tick < dies인 tick의 구역 배치에 든다.
+struct Slot {
+    zone: Zone,
+    born: Option<u64>, // 구역 배치에 드는 첫 tick. 생길 구역이면 None이다.
+    dies: Option<u64>, // 구역 배치에서 빠지는 첫 tick
+    owner: Owner,
 }
 
-/// 정해진 소유 변경. hub는 ZoneOwner로 모든 node에 알린다.
+/// 절차의 새 구역 하나와 그 구역으로 join한 node
+struct Incoming {
+    zone: usize,
+    node: Option<PeerId>,
+    welcomed: bool, // node가 Welcome을 모두 받았다.
+}
+
+/// 옛 구역들을 새 구역들로 바꾸는 절차. node 교체는 옛 구역과 새 구역이 같은 구역 하나다.
+/// 새 node가 모두 Welcome을 받으면 waiting에 Probe 회신을 기다릴 node를 채운다.
+struct Procedure {
+    old: Vec<usize>,
+    new: Vec<Incoming>,
+    waiting: Vec<PeerId>,
+    max_rtt: u64, // 지금까지 돌아온 회신의 가장 큰 RTT(µs)
+}
+
+impl Procedure {
+    fn new(old: Vec<usize>, new: impl IntoIterator<Item = usize>) -> Self {
+        Self {
+            old,
+            new: new
+                .into_iter()
+                .map(|zone| Incoming {
+                    zone,
+                    node: None,
+                    welcomed: false,
+                })
+                .collect(),
+            waiting: Vec::new(),
+            max_rtt: 0,
+        }
+    }
+
+    /// 요청 없이 join으로 시작한 node 교체인가
+    fn replaces(&self) -> bool {
+        self.old == [self.new[0].zone]
+    }
+
+    fn holds(&self, zone: usize) -> bool {
+        self.old.contains(&zone) || self.new.iter().any(|n| n.zone == zone)
+    }
+}
+
+/// 정해진 소유 변경. 옛 구역은 from_tick부터 새 구역으로 바뀐다. node 교체는 옛 구역과 새 구역이 같다.
+/// hub는 ZoneOwner로 모든 node에 알린다.
 pub struct Handoff {
-    pub zone: u32,
-    pub from: Option<PeerId>, // 옛 소유 node. 처음 맡는 구역이면 None
-    pub to: PeerId,
+    pub old: Vec<(u32, Option<PeerId>)>, // 옛 구역과 그 소유 node
+    pub new: Vec<(u32, PeerId)>,         // 새 구역과 소유 node
     pub from_tick: u64,
     pub rtt: u64, // T를 정한 RTT(µs)
 }
 
-pub struct Zones {
-    zones: Vec<Zone>,              // 구역 번후 → 구역 정보
-    owners: Vec<Owner>,            // 구역 번호 → 소유
-    joining: Vec<Option<Joining>>, // 구역 번호 → 진행 중인 join
+/// 분할 선의 축. x면 세로선, y면 가로선이다.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Axis {
+    X,
+    Y,
 }
 
-/// join을 거절한 이유
+/// 받은 분할 요청. 생길 구역 둘은 좌표가 작은 쪽부터다.
+pub struct Cut {
+    pub axis: Axis,
+    pub at: f32,            // 선의 좌표
+    pub counts: [usize; 2], // 조각마다 요청한 순간의 entity 수
+    pub zones: [(u32, Zone); 2],
+}
+
+pub struct Zones {
+    slots: Vec<Slot>, // 구역 번호 → 구역. 없어진 구역도 남겨 번호를 다시 쓰지 않는다.
+    procedures: Vec<Procedure>,
+}
+
+/// join이나 요청을 받지 않은 이유
 #[derive(Debug, PartialEq)]
 pub enum Rejected {
     NoSuchZone,
-    /// 다른 node의 join이 진행 중이다.
+    /// 그 구역이 든 소유 변경이 진행 중이다.
     Joining,
     /// 정해진 소유 변경의 from_tick 전이다.
     HandingOff {
         from_tick: u64,
     },
+    /// 분할할 구역의 entity가 둘보다 적다.
+    TooFewEntities,
+    /// 두 축 모두 entity를 반으로 가르는 선이 구역 안에 없다.
+    NoLine,
+    SameZone,
+    /// 두 구역이 한 변을 통째로 맞대지 않았다.
+    NotAdjacent,
 }
 
 impl Zones {
     /// 구역 배치가 월드(x와 y 모두 0부터 WORLD_MAX)를 빈틈과 겹침 없이 덮어야 한다.
     /// 구역이 모두 월드 안에 있고 서로 겹치지 않으면, 넓이의 합이 월드의 넓이와 같을 때 빈틈이 없다.
+    /// 분할과 병합은 덮음을 지키므로 바꿀 때마다 다시 검사하지 않는다.
     pub fn new(zones: Vec<Zone>) -> Result<Self> {
         let overlaps = |p: [f32; 2], q: [f32; 2]| p[0] < q[1] && q[0] < p[1];
         let mut area = 0.0;
@@ -93,110 +166,262 @@ impl Zones {
             )));
         }
         Ok(Self {
-            owners: zones.iter().map(|_| Owner::default()).collect(),
-            joining: zones.iter().map(|_| None).collect(),
-            zones,
+            slots: zones
+                .into_iter()
+                .map(|zone| Slot {
+                    zone,
+                    born: Some(0),
+                    dies: None,
+                    owner: Owner::default(),
+                })
+                .collect(),
+            procedures: Vec::new(),
         })
     }
 
-    /// (x, y)를 담은 구역 번호. 월드 밖의 점은 마지막 구역으로 본다.
+    /// 가장 최근에 정해진 구역 배치에서 (x, y)를 담은 구역 번호. 소유 변경이 정해졌으면 from_tick 전이어도 새 구역 배치다.
     pub fn zone_of(&self, x: f32, y: f32) -> usize {
-        self.zones
+        self.find(x, y, |s| s.born.is_some() && s.dies.is_none())
+    }
+
+    /// tick의 구역 배치에서 (x, y)를 담은 구역 번호
+    pub fn zone_at(&self, x: f32, y: f32, tick: u64) -> usize {
+        self.find(x, y, |s| {
+            s.born.is_some_and(|b| b <= tick) && s.dies.is_none_or(|d| tick < d)
+        })
+    }
+
+    /// live가 고른 구역 배치에서 (x, y)를 담은 구역 번호. 월드 밖의 점은 마지막 구역으로 본다.
+    fn find(&self, x: f32, y: f32, live: impl Fn(&Slot) -> bool) -> usize {
+        self.slots
             .iter()
-            .position(|z| within(z.x, x) && within(z.y, y))
-            .unwrap_or(self.zones.len() - 1)
+            .position(|s| live(s) && s.zone.contains(x, y))
+            .or_else(|| self.slots.iter().rposition(live))
+            .expect("the layout covers the world")
     }
 
     /// tick에 구역 zone의 entity를 움직이는 node
     pub fn authority(&self, zone: usize, tick: u64) -> Option<PeerId> {
-        let owner = &self.owners[zone];
-        if tick >= owner.from_tick {
-            owner.node
+        let slot = &self.slots[zone];
+        if slot.dies.is_some_and(|d| tick >= d) {
+            None
+        } else if tick >= slot.owner.from_tick {
+            slot.owner.node
         } else {
-            owner.prev
+            slot.owner.prev
         }
     }
 
     /// 구역 zone에 가장 최근에 정해진 소유 node. from_tick 전이어도 돌려준다.
     pub fn owner(&self, zone: usize) -> Option<PeerId> {
-        self.owners[zone].node
+        self.slots[zone].owner.node
+    }
+
+    /// 가장 최근에 정해진 구역 배치의 구역마다 (구역 번호, 범위, 소유 node)
+    pub fn layout(&self) -> impl Iterator<Item = (u32, Zone, Option<PeerId>)> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.born.is_some() && s.dies.is_none())
+            .map(|(i, s)| (i as u32, s.zone, s.owner.node))
+    }
+
+    /// node를 기다리는 생길 구역마다 (구역 번호, 범위)
+    pub fn pending(&self) -> impl Iterator<Item = (u32, Zone)> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.born.is_none())
+            .map(|(i, s)| (i as u32, s.zone))
+    }
+
+    /// 구역 zone이 now(µs)에 다른 소유 변경에 들지 않았으면 그 번호를 돌려준다.
+    /// 소유 변경은 구역마다 한 번에 하나다. 진행 중인 절차를 덮어쓰면 그 절차가 끝나지 않고,
+    /// from_tick 전에 다음 소유 변경을 정하면 약속한 from_tick보다 먼저 권한 node가 바뀐다.
+    fn free(&self, zone: u32, now: u64) -> Result<usize, Rejected> {
+        let z = zone as usize;
+        let slot = self.slots.get(z).ok_or(Rejected::NoSuchZone)?;
+        if self.procedures.iter().any(|p| p.holds(z)) {
+            return Err(Rejected::Joining);
+        }
+        let tick = now / TICK_US;
+        match slot.dies {
+            Some(from_tick) if tick < from_tick => Err(Rejected::HandingOff { from_tick }),
+            Some(_) => Err(Rejected::NoSuchZone),
+            None if tick < slot.owner.from_tick => Err(Rejected::HandingOff {
+                from_tick: slot.owner.from_tick,
+            }),
+            None => Ok(z),
+        }
+    }
+
+    /// 생길 구역을 하나 더하고 그 번호를 돌려준다. 번호는 지금까지 매긴 번호의 다음이다.
+    fn add(&mut self, zone: Zone) -> usize {
+        self.slots.push(Slot {
+            zone,
+            born: None,
+            dies: None,
+            owner: Owner::default(),
+        });
+        self.slots.len() - 1
     }
 
     /// node가 now(µs)에 구역 zone으로 join했다. Welcome에 실을 범위를 돌려준다.
+    /// 생길 구역이면 그 절차를 잇고, 도는 구역이면 node 교체를 시작한다.
     pub fn join(&mut self, node: PeerId, zone: u32, now: u64) -> Result<Zone, Rejected> {
-        let range = *self.zones.get(zone as usize).ok_or(Rejected::NoSuchZone)?;
-        // 소유 변경은 구역마다 한 번에 하나다. 진행 중인 join을 덮어쓰면 그 join이 끝나지 않고,
-        // from_tick 전에 다음 소유 변경을 정하면 약속한 from_tick보다 먼저 권한 node가 바뀐다.
-        let slot = &mut self.joining[zone as usize];
-        if slot.is_some() {
-            return Err(Rejected::Joining);
+        let z = zone as usize;
+        if let Some(incoming) = self
+            .procedures
+            .iter_mut()
+            .flat_map(|p| &mut p.new)
+            .find(|n| n.zone == z && n.node.is_none())
+        {
+            incoming.node = Some(node);
+            return Ok(self.slots[z].zone);
         }
-        let from_tick = self.owners[zone as usize].from_tick;
-        if now / TICK_US < from_tick {
-            return Err(Rejected::HandingOff { from_tick });
+        let z = self.free(zone, now)?;
+        let mut p = Procedure::new(vec![z], [z]);
+        p.new[0].node = Some(node);
+        self.procedures.push(p);
+        Ok(self.slots[z].zone)
+    }
+
+    /// 구역 zone을 now(µs)에 둘로 나누기를 요청받았다. positions는 entity의 위치이고, 구역 안의 것만 본다.
+    /// 축마다 위치의 중앙값을 지나는 선을 후보로 두고, 위치가 더 넓게 퍼진 축(같으면 x)의 선으로 자른다.
+    /// 가운데 두 값의 가운데에 선을 두므로 두 조각의 entity 수는 많아야 하나 차이 난다.
+    pub fn split(
+        &mut self,
+        zone: u32,
+        positions: impl IntoIterator<Item = (f32, f32)>,
+        now: u64,
+    ) -> Result<Cut, Rejected> {
+        let z = self.free(zone, now)?;
+        let range = self.slots[z].zone;
+        let (mut xs, mut ys): (Vec<f32>, Vec<f32>) = positions
+            .into_iter()
+            .filter(|&(x, y)| range.contains(x, y))
+            .unzip();
+        let n = xs.len();
+        if n < 2 {
+            return Err(Rejected::TooFewEntities);
         }
-        *slot = Some(Joining {
-            node,
-            waiting: Vec::new(),
-            max_rtt: 0,
-        });
-        Ok(range)
+        // 축 하나의 (퍼짐, 선). 가운데 두 값이 같거나 선이 범위의 끝에 닿으면 후보가 아니다.
+        let line = |v: &mut Vec<f32>, [a, b]: [f32; 2]| {
+            v.sort_by(f32::total_cmp);
+            let (lo, hi) = (v[n / 2 - 1], v[n / 2]);
+            let at = (lo + hi) / 2.0;
+            (lo < hi && a < at && at < b).then_some((v[n - 1] - v[0], at))
+        };
+        let (axis, at, sorted) = match (line(&mut xs, range.x), line(&mut ys, range.y)) {
+            (Some((sx, _)), Some((sy, at))) if sy > sx => (Axis::Y, at, &ys),
+            (Some((_, at)), _) => (Axis::X, at, &xs),
+            (None, Some((_, at))) => (Axis::Y, at, &ys),
+            (None, None) => return Err(Rejected::NoLine),
+        };
+        let below = sorted.partition_point(|&p| p < at);
+        let pieces = match axis {
+            Axis::X => [
+                Zone {
+                    x: [range.x[0], at],
+                    ..range
+                },
+                Zone {
+                    x: [at, range.x[1]],
+                    ..range
+                },
+            ],
+            Axis::Y => [
+                Zone {
+                    y: [range.y[0], at],
+                    ..range
+                },
+                Zone {
+                    y: [at, range.y[1]],
+                    ..range
+                },
+            ],
+        };
+        let zones = pieces.map(|piece| (self.add(piece) as u32, piece));
+        self.procedures
+            .push(Procedure::new(vec![z], zones.map(|(z, _)| z as usize)));
+        Ok(Cut {
+            axis,
+            at,
+            counts: [below, n - below],
+            zones,
+        })
+    }
+
+    /// 구역 a와 b를 now(µs)에 하나로 합치기를 요청받았다. 합친 결과가 직사각형인, 한 변을 통째로 맞댄 둘만 받는다.
+    /// 경계는 설정에서 읽었거나 분할에서 두 조각에 같이 들어간 값이라 맞댐을 좌표의 같음으로 본다.
+    pub fn merge(&mut self, a: u32, b: u32, now: u64) -> Result<(u32, Zone), Rejected> {
+        if a == b {
+            return Err(Rejected::SameZone);
+        }
+        let (p, q) = (self.free(a, now)?, self.free(b, now)?);
+        let (r, s) = (self.slots[p].zone, self.slots[q].zone);
+        let touch = |u: [f32; 2], v: [f32; 2]| u[1] == v[0] || v[1] == u[0];
+        if !(r.y == s.y && touch(r.x, s.x) || r.x == s.x && touch(r.y, s.y)) {
+            return Err(Rejected::NotAdjacent);
+        }
+        let span = |u: [f32; 2], v: [f32; 2]| [u[0].min(v[0]), u[1].max(v[1])];
+        let merged = Zone {
+            x: span(r.x, s.x),
+            y: span(r.y, s.y),
+        };
+        let z = self.add(merged);
+        self.procedures.push(Procedure::new(vec![p, q], [z]));
+        Ok((z as u32, merged))
     }
 
     /// node가 Welcome을 모두 받았을 때 호출한다.
-    /// 권한 이양을 위한 Probe를 보낼 node 목록을 찾아 반환한다.(join을 하는 node도 waiting에 포함)
+    /// 그 절차의 새 node가 모두 받았으면, Probe를 보낼 node(새 node와 옛 구역의 소유 node)를 돌려준다.
     pub fn large_acked(&mut self, node: PeerId) -> &[PeerId] {
-        let found = self
-            .joining
+        let Some(p) = self
+            .procedures
             .iter_mut()
-            .zip(&self.owners) // (Option<Joining>, Owner)
-            .find_map(|(j, owner)| {
-                Some((
-                    j.as_mut()
-                        // 1. 해당 구역의 첫 owner가 되는 경우, 2. join을 통해 새로운 owner가 되는 경우
-                        // 모두 waiting은 비어 있어야 한다.
-                        .filter(|j| j.node == node && j.waiting.is_empty())?,
-                    owner,
-                ))
-            });
-        let Some((j, owner)) = found else {
+            .find(|p| p.new.iter().any(|n| n.node == Some(node) && !n.welcomed))
+        else {
             return &[];
         };
-        j.waiting.extend(std::iter::once(node).chain(owner.node));
-        &j.waiting
+        for n in &mut p.new {
+            n.welcomed |= n.node == Some(node);
+        }
+        if !p.new.iter().all(|n| n.welcomed) {
+            return &[];
+        }
+        p.waiting = p
+            .new
+            .iter()
+            .filter_map(|n| n.node)
+            .chain(p.old.iter().filter_map(|&z| self.slots[z].owner.node))
+            .collect();
+        &p.waiting
     }
 
-    /// node가 hub_time(µs)에 보낸 Probe를 now(µs)에 돌려받았다. 그 join이 기다리던 회신이 다 모이면 소유를 바꾸고 Handoff를 돌려준다.
+    /// node가 hub_time(µs)에 보낸 Probe를 now(µs)에 돌려받았다. 그 절차가 기다리던 회신이 다 모이면 소유를 바꾸고 Handoff를 돌려준다.
+    /// 기다리지 않는 회신이나 이미 끝난 절차의 늦은 회신이면 None이다.
     pub fn probe_returned(&mut self, node: PeerId, hub_time: u64, now: u64) -> Option<Handoff> {
-        // 회신한 node가 속한 join을 찾는다.
-        // None이면 기다리지 않는 회신 or 이미 끝난 join의 늦은 회신
-        let (zone, j) = self
-            .joining
-            .iter_mut()
-            .enumerate()
-            .find_map(|(z, j)| Some((z, j.as_mut().filter(|j| j.waiting.contains(&node))?)))?;
-
-        // 회신을 받았으니 waiting에서 node를 제거
-        j.waiting.retain(|p| *p != node);
-
-        // 최대 RTT를 사용해 네트워크 지연이 발생해도 from_tick 안에 ZoneOwner를 전달할 수 있게 한다.
-        j.max_rtt = j.max_rtt.max(now - hub_time);
-
-        // waiting이 아직 남아 있으면 probe를 더 진행해야 한다.
-        if !j.waiting.is_empty() {
+        let i = self
+            .procedures
+            .iter()
+            .position(|p| p.waiting.contains(&node))?;
+        let p = &mut self.procedures[i];
+        p.waiting.retain(|q| *q != node);
+        // 가장 큰 RTT를 써서 네트워크 지연이 있어도 from_tick 안에 ZoneOwner가 닿게 한다.
+        p.max_rtt = p.max_rtt.max(now - hub_time);
+        if !p.waiting.is_empty() {
             return None;
         }
-
-        // probe 회신이 모두 모였으면 T를 계산해 handoff 반환
-        let (to, rtt) = (j.node, j.max_rtt);
-        self.joining[zone] = None; // probe 완료 이후 joining을 None으로
-        Some(self.hand_off(zone, to, rtt, now))
+        Some(self.decide(i, now))
     }
 
     /// node가 끊겼다. 맡던 구역의 entity는 새 소유 node가 생길 때까지 멈춘다.
-    /// Probe 회신을 기다리던 node면 그 회신은 오지 않으므로 기다리지 않고, 남은 회신이 없으면 now(µs)에 소유를 바꾸고 Handoff를 돌려준다.
+    /// 새 구역으로 join한 node면 node 교체는 끝내고, 분할과 병합은 생길 구역을 남겨 다른 node가 다시 join하게 한다.
+    /// Probe 회신을 기다리던 옛 소유 node면 그 회신은 오지 않으므로 기다리지 않고, 남은 회신이 없으면 now(µs)에 소유를 바꾸고 Handoff를 돌려준다.
     pub fn left(&mut self, node: PeerId, now: u64) -> Option<Handoff> {
-        for owner in &mut self.owners {
+        for slot in &mut self.slots {
+            let owner = &mut slot.owner;
             if owner.node == Some(node) {
                 owner.node = None;
             }
@@ -204,37 +429,61 @@ impl Zones {
                 owner.prev = None;
             }
         }
+        self.procedures
+            .retain(|p| !(p.replaces() && p.new[0].node == Some(node)));
         let mut ended = None;
-        for (zone, slot) in self.joining.iter_mut().enumerate() {
-            let Some(j) = slot else { continue };
-            if j.node == node {
-                *slot = None;
-            } else if j.waiting.contains(&node) {
-                j.waiting.retain(|p| *p != node);
-                // 비워진 채 남기면 large_acked가 아직 Probe를 보내지 않은 join으로 본다. 그 자리에서 끝낸다.
-                if j.waiting.is_empty() {
-                    ended = Some((zone, j.node, j.max_rtt));
-                    *slot = None;
+        for (i, p) in self.procedures.iter_mut().enumerate() {
+            if let Some(n) = p.new.iter_mut().find(|n| n.node == Some(node)) {
+                n.node = None;
+                n.welcomed = false;
+                p.waiting.clear();
+                p.max_rtt = 0;
+            } else if p.waiting.contains(&node) {
+                p.waiting.retain(|q| *q != node);
+                if p.waiting.is_empty() {
+                    ended = Some(i);
                 }
             }
         }
-        let (zone, to, rtt) = ended?;
-        Some(self.hand_off(zone, to, rtt, now))
+        Some(self.decide(ended?, now))
     }
 
-    /// 구역 zone의 소유를 to로 바꾼다. from_tick은 now(µs)와 rtt(µs)로 정한다(docs/adr/0010).
-    fn hand_off(&mut self, zone: usize, to: PeerId, rtt: u64, now: u64) -> Handoff {
+    /// 절차 i를 끝내고 소유를 바꾼다. from_tick은 now(µs)와 그 절차의 RTT로 정한다(docs/adr/0010).
+    /// 옛 구역은 from_tick부터 구역 배치에서 빠지고 새 구역이 든다. node 교체는 같은 구역의 소유 node만 바뀐다.
+    fn decide(&mut self, i: usize, now: u64) -> Handoff {
+        let p = self.procedures.swap_remove(i);
+        let rtt = p.max_rtt;
         let from_tick = now / TICK_US + 1 + (RTT_FACTOR * rtt.max(MIN_RTT)).div_ceil(TICK_US);
-        let owner = &mut self.owners[zone];
-        *owner = Owner {
-            prev: owner.node,
-            node: Some(to),
-            from_tick,
-        };
+        let old = p
+            .old
+            .iter()
+            .map(|&z| (z as u32, self.slots[z].owner.node))
+            .collect();
+        for &z in &p.old {
+            if !p.new.iter().any(|n| n.zone == z) {
+                self.slots[z].dies = Some(from_tick);
+            }
+        }
+        let new = p
+            .new
+            .iter()
+            .map(|n| {
+                let to = n
+                    .node
+                    .expect("every new zone has its node once probes are out");
+                let slot = &mut self.slots[n.zone];
+                slot.born.get_or_insert(from_tick);
+                slot.owner = Owner {
+                    prev: slot.owner.node,
+                    node: Some(to),
+                    from_tick,
+                };
+                (n.zone as u32, to)
+            })
+            .collect();
         Handoff {
-            zone: zone as u32,
-            from: owner.prev,
-            to,
+            old,
+            new,
             from_tick,
             rtt,
         }
@@ -334,7 +583,7 @@ mod tests {
         assert!(zones.left(a, now).is_none());
         let h = zones.probe_returned(b, now, now).unwrap();
 
-        assert_eq!(h.to, b);
+        assert_eq!(h.new, [(0, b)]);
         assert_eq!(zones.authority(0, h.from_tick), Some(b));
     }
 
@@ -350,7 +599,7 @@ mod tests {
 
         let h = zones.left(a, now).unwrap();
 
-        assert_eq!(h.to, b);
+        assert_eq!(h.new, [(0, b)]);
         assert_eq!(zones.authority(0, h.from_tick), Some(b));
     }
 
@@ -384,7 +633,7 @@ mod tests {
         // 앞 join은 덮어쓰이지 않고 그대로 끝난다.
         assert!(zones.large_acked(c).is_empty());
         let h = all_replied(&mut zones, b, now);
-        assert_eq!((h.from, h.to), (Some(a), b));
+        assert_eq!((h.old, h.new), (vec![(0, Some(a))], vec![(0, b)]));
         assert_eq!(zones.authority(0, h.from_tick), Some(b));
     }
 
@@ -402,5 +651,302 @@ mod tests {
             })
         );
         assert!(zones.join(c, 0, h.from_tick * TICK_US).is_ok());
+    }
+
+    /// 2×2의 구역마다 node 하나(포트 1부터 4)가 맡은 뒤의 상태와, 모두 맡은 tick의 시각(µs)
+    fn owned_grid() -> (Zones, u64) {
+        let mut zones = Zones::new(grid()).unwrap();
+        let mut from_tick = 0;
+        for zone in 0..4 {
+            let node = peer(zone as u16 + 1);
+            zones.join(node, zone, 0).unwrap();
+            from_tick = from_tick.max(all_replied(&mut zones, node, 0).from_tick);
+        }
+        (zones, from_tick * TICK_US)
+    }
+
+    /// tick에 (x, y)의 entity를 움직이는 node
+    fn authority_at(zones: &Zones, x: f32, y: f32, tick: u64) -> Option<PeerId> {
+        zones.authority(zones.zone_at(x, y, tick), tick)
+    }
+
+    /// 새 구역마다 node 하나(포트 port부터)가 join하고 모두 now(µs)에 회신한다. 정해진 소유 변경을 돌려준다.
+    fn join_all(zones: &mut Zones, new: &[u32], port: u16, now: u64) -> Handoff {
+        let nodes: Vec<PeerId> = (port..).take(new.len()).map(peer).collect();
+        for (&zone, &node) in new.iter().zip(&nodes) {
+            zones.join(node, zone, now).unwrap();
+        }
+        for &node in &nodes[..nodes.len() - 1] {
+            assert!(zones.large_acked(node).is_empty());
+        }
+        all_replied(zones, nodes[nodes.len() - 1], now)
+    }
+
+    /// 구역 0의 아래쪽 가운데에 x로 길게 놓인 무리: x는 100부터 10씩 여섯, y는 300과 301과 302
+    fn cluster() -> Vec<(f32, f32)> {
+        (0..6)
+            .map(|i| (100.0 + 10.0 * i as f32, 300.0 + (i % 3) as f32))
+            .collect()
+    }
+
+    #[test]
+    fn split_line_runs_through_the_cluster_and_halves_its_entities() {
+        let (mut zones, now) = owned_grid();
+        // 다른 구역의 entity는 보지 않는다.
+        let positions = cluster().into_iter().chain([(700.0, 700.0)]);
+
+        let cut = zones.split(0, positions, now).unwrap();
+
+        // 가운데 두 x(120, 130)의 가운데에서 세로로 자른다. y는 셋째와 넷째가 같아(301) 후보가 없다.
+        assert_eq!(cut.counts, [3, 3]);
+        assert_eq!(
+            cut.zones,
+            [
+                (
+                    4,
+                    Zone {
+                        x: [0.0, 125.0],
+                        y: [0.0, 500.0]
+                    }
+                ),
+                (
+                    5,
+                    Zone {
+                        x: [125.0, 500.0],
+                        y: [0.0, 500.0]
+                    }
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn wider_vertical_spread_cuts_horizontally_with_the_lower_piece_first() {
+        let (mut zones, now) = owned_grid();
+        let positions = [10.0, 20.0, 30.0, 40.0, 50.0].map(|y| (100.0 + y / 10.0, y));
+
+        let cut = zones.split(0, positions, now).unwrap();
+
+        assert_eq!(cut.axis, Axis::Y);
+        assert_eq!(cut.counts, [2, 3]);
+        assert_eq!(cut.zones[0].1.y, [0.0, 25.0]);
+        assert_eq!(cut.zones[1].1.y, [25.0, 500.0]);
+        assert_eq!(cut.zones[0].1.x, [0.0, 500.0]);
+    }
+
+    #[test]
+    fn equal_spreads_cut_on_x_and_a_flat_axis_falls_to_the_other() {
+        let (mut zones, now) = owned_grid();
+        let tie = zones
+            .split(0, [(100.0, 100.0), (200.0, 200.0)], now)
+            .unwrap();
+        assert_eq!(tie.zones[0].1.x, [0.0, 150.0]);
+
+        let flat = zones
+            .split(1, [(600.0, 10.0), (600.0, 20.0), (600.0, 30.0)], now)
+            .unwrap();
+        assert_eq!(flat.axis, Axis::Y);
+        assert_eq!(flat.zones[0].1.y, [0.0, 15.0]);
+    }
+
+    #[test]
+    fn split_hands_the_pieces_over_only_when_both_new_nodes_are_ready() {
+        let (mut zones, now) = owned_grid();
+        let cut = zones.split(0, cluster(), now).unwrap();
+        let [(left, _), (right, _)] = cut.zones;
+        zones.join(peer(11), left, now).unwrap();
+        assert!(zones.large_acked(peer(11)).is_empty());
+        zones.join(peer(12), right, now).unwrap();
+
+        let waiting = zones.large_acked(peer(12)).to_vec();
+        assert_eq!(waiting, [peer(11), peer(12), peer(1)]);
+        assert!(zones.probe_returned(peer(11), now, now).is_none());
+        assert!(zones.probe_returned(peer(12), now, now).is_none());
+        let h = zones.probe_returned(peer(1), now, now).unwrap();
+
+        assert_eq!(h.old, [(0, Some(peer(1)))]);
+        assert_eq!(h.new, [(left, peer(11)), (right, peer(12))]);
+        let t = h.from_tick;
+        assert_eq!(authority_at(&zones, 100.0, 300.0, t - 1), Some(peer(1)));
+        assert_eq!(authority_at(&zones, 200.0, 300.0, t - 1), Some(peer(1)));
+        assert_eq!(authority_at(&zones, 100.0, 300.0, t), Some(peer(11)));
+        assert_eq!(authority_at(&zones, 200.0, 300.0, t), Some(peer(12)));
+        // 옛 구역은 T부터 아무도 움직이지 않는다.
+        assert_eq!(zones.authority(0, t), None);
+        // 다른 구역은 그대로다.
+        assert_eq!(authority_at(&zones, 700.0, 700.0, t), Some(peer(4)));
+    }
+
+    #[test]
+    fn neighbours_side_by_side_or_stacked_merge_into_their_span() {
+        let (mut zones, now) = owned_grid();
+
+        let (side, range) = zones.merge(0, 1, now).unwrap();
+        assert_eq!(
+            range,
+            Zone {
+                x: [0.0, WORLD_MAX],
+                y: [0.0, 500.0]
+            }
+        );
+        let (stacked, range) = zones.merge(3, 2, now).unwrap();
+        assert_eq!(
+            range,
+            Zone {
+                x: [0.0, WORLD_MAX],
+                y: [500.0, WORLD_MAX]
+            }
+        );
+
+        let h = join_all(&mut zones, &[side], 11, now);
+        assert_eq!(h.old, [(0, Some(peer(1))), (1, Some(peer(2)))]);
+        let t = h.from_tick;
+        assert_eq!(authority_at(&zones, 100.0, 100.0, t - 1), Some(peer(1)));
+        assert_eq!(authority_at(&zones, 700.0, 100.0, t - 1), Some(peer(2)));
+        assert_eq!(authority_at(&zones, 100.0, 100.0, t), Some(peer(11)));
+        assert_eq!(authority_at(&zones, 700.0, 100.0, t), Some(peer(11)));
+
+        let h = join_all(&mut zones, &[stacked], 12, now);
+        assert_eq!(
+            authority_at(&zones, 100.0, 700.0, h.from_tick),
+            Some(peer(12))
+        );
+    }
+
+    #[test]
+    fn merging_the_pieces_of_a_split_gives_back_the_range_under_a_new_number() {
+        let (mut zones, now) = owned_grid();
+        let cut = zones.split(0, cluster(), now).unwrap();
+        let [(left, _), (right, _)] = cut.zones;
+        let h = join_all(&mut zones, &[left, right], 11, now);
+        let now = h.from_tick * TICK_US;
+
+        let (merged, range) = zones.merge(left, right, now).unwrap();
+
+        assert_eq!(merged, 6);
+        assert_eq!(
+            range,
+            Zone {
+                x: [0.0, 500.0],
+                y: [0.0, 500.0]
+            }
+        );
+        let h = join_all(&mut zones, &[merged], 13, now);
+        assert_eq!(
+            authority_at(&zones, 100.0, 300.0, h.from_tick),
+            Some(peer(13))
+        );
+        assert_eq!(zones.layout().count(), 4);
+    }
+
+    #[test]
+    fn refused_requests_leave_the_layout_as_it_was() {
+        let (mut zones, now) = owned_grid();
+
+        assert!(matches!(
+            zones.split(9, cluster(), now),
+            Err(Rejected::NoSuchZone)
+        ));
+        assert!(matches!(
+            zones.split(0, [(100.0, 100.0)], now),
+            Err(Rejected::TooFewEntities)
+        ));
+        assert!(matches!(
+            zones.split(0, [(100.0, 100.0); 3], now),
+            Err(Rejected::NoLine)
+        ));
+        assert_eq!(zones.merge(0, 3, now), Err(Rejected::NotAdjacent));
+        assert_eq!(zones.merge(1, 1, now), Err(Rejected::SameZone));
+        assert_eq!(zones.merge(1, 9, now), Err(Rejected::NoSuchZone));
+        assert_eq!(zones.layout().count(), 4);
+        assert_eq!(zones.pending().count(), 0);
+
+        // 구역 1을 가로로 나누면 아래 조각은 구역 0과 변의 일부만 맞댄다.
+        let cut = zones
+            .split(1, [(600.0, 100.0), (600.0, 200.0)], now)
+            .unwrap();
+        let h = join_all(&mut zones, &cut.zones.map(|(z, _)| z), 11, now);
+        let now = h.from_tick * TICK_US;
+        assert_eq!(
+            zones.merge(0, cut.zones[0].0, now),
+            Err(Rejected::NotAdjacent)
+        );
+        // 받지 않은 요청은 번호를 쓰지 않는다.
+        assert_eq!(
+            zones.merge(cut.zones[0].0, cut.zones[1].0, now).unwrap().0,
+            6
+        );
+    }
+
+    #[test]
+    fn a_zone_in_a_procedure_takes_no_other_request_or_join() {
+        let (mut zones, now) = owned_grid();
+        let cut = zones.split(0, cluster(), now).unwrap();
+        let [(left, _), _] = cut.zones;
+
+        assert_eq!(zones.join(peer(9), 0, now), Err(Rejected::Joining));
+        assert!(matches!(
+            zones.split(0, cluster(), now),
+            Err(Rejected::Joining)
+        ));
+        assert_eq!(zones.merge(0, 1, now), Err(Rejected::Joining));
+        assert!(matches!(
+            zones.split(left, cluster(), now),
+            Err(Rejected::Joining)
+        ));
+        zones.join(peer(11), left, now).unwrap();
+        assert_eq!(zones.join(peer(9), left, now), Err(Rejected::Joining));
+    }
+
+    #[test]
+    fn procedures_on_separate_zones_end_on_their_own() {
+        let (mut zones, now) = owned_grid();
+        let cut = zones.split(0, cluster(), now).unwrap();
+        let (merged, _) = zones.merge(1, 3, now).unwrap();
+
+        let h = join_all(&mut zones, &[merged], 13, now);
+        assert_eq!(h.new, [(merged, peer(13))]);
+        assert_eq!(zones.pending().count(), 2);
+
+        let h = join_all(&mut zones, &cut.zones.map(|(z, _)| z), 11, now);
+        assert_eq!(h.old, [(0, Some(peer(1)))]);
+        assert_eq!(zones.pending().count(), 0);
+    }
+
+    #[test]
+    fn a_new_node_that_left_before_the_handoff_is_replaced_by_the_next_join() {
+        let (mut zones, now) = owned_grid();
+        let cut = zones.split(0, cluster(), now).unwrap();
+        let [(left, _), (right, _)] = cut.zones;
+        zones.join(peer(11), left, now).unwrap();
+        zones.join(peer(12), right, now).unwrap();
+        zones.large_acked(peer(11));
+        zones.large_acked(peer(12));
+        assert!(zones.probe_returned(peer(1), now, now).is_none());
+
+        assert!(zones.left(peer(11), now).is_none());
+        assert!(zones.probe_returned(peer(12), now, now).is_none());
+        zones.join(peer(21), left, now).unwrap();
+        let h = all_replied(&mut zones, peer(21), now);
+
+        assert_eq!(h.new, [(left, peer(21)), (right, peer(12))]);
+    }
+
+    #[test]
+    fn split_ends_on_the_replies_left_after_the_old_owner_left() {
+        let (mut zones, now) = owned_grid();
+        let cut = zones.split(0, cluster(), now).unwrap();
+        let [(left, _), (right, _)] = cut.zones;
+        zones.join(peer(11), left, now).unwrap();
+        zones.join(peer(12), right, now).unwrap();
+        zones.large_acked(peer(11));
+        zones.large_acked(peer(12));
+        assert!(zones.probe_returned(peer(11), now, now).is_none());
+        assert!(zones.probe_returned(peer(12), now, now).is_none());
+
+        let h = zones.left(peer(1), now).unwrap();
+
+        assert_eq!(h.old, [(0, None)]);
+        assert_eq!(h.new, [(left, peer(11)), (right, peer(12))]);
     }
 }

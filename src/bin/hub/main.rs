@@ -16,8 +16,9 @@ use x2::error::Result;
 use x2::net::{Channel, Event, PeerId, PeerSender, batch, udp};
 use x2::proto::packet::Body;
 use x2::proto::{
-    ClientLeft, Despawn, EntityState, FromClient, Input, Join, JoinRejected, Packet, Probe, Spawn,
-    Spawned, TimeSyncReply, ToClient, Update, Welcome, ZoneOwner,
+    ClientLeft, Despawn, EntityState, FromClient, Input, Join, JoinRejected, Merge, Packet, Probe,
+    Spawn, Spawned, Split, TimeSyncReply, ToClient, Update, Welcome, ZoneInfo, ZoneLayout,
+    ZoneOwner,
 };
 use x2::world::WORLD_MAX;
 use zones::{Handoff, Zone, Zones};
@@ -39,7 +40,7 @@ const HEAD_BUF: usize = 64 * 1024;
 struct Config {
     node_addr: String,                // node가 붙는 bind 주소
     gw_addr: String,                  // gw가 붙는 bind 주소
-    zones: Vec<Zone>,                 // 구역 배치. 목록 순서가 구역 번호다.
+    zones: Vec<Zone>,                 // 처음 구역 배치. 목록 순서가 구역 번호다.
     metrics_addr: Option<SocketAddr>, // `/metrics`를 여는 주소. 없으면 열지 않는다.
 }
 
@@ -177,8 +178,50 @@ fn spawn(
     }
 }
 
-/// 정해진 소유 변경을 로그로 남기고 ZoneOwner를 모든 node에 보낸 뒤, 그 구역으로 온 spawn을 쥐고 있었으면 새 소유 node에 넘긴다.
-/// ZoneOwner와 같은 Ordered라 spawn은 그 뒤에 닿고, node는 from_tick부터 움직인다.
+/// 구역 배치와 소유 node를 ZoneLayout으로 모든 gw에 보낸다. gw는 풀지 않고 모든 클라이언트에 넘긴다.
+fn zone_layout(
+    zones: &Zones,
+    nodes: &HashMap<PeerId, (u32, PeerSender)>,
+    gws: &HashMap<PeerId, PeerSender>,
+) {
+    let info = |zone,
+                Zone {
+                    x: [x_min, x_max],
+                    y: [y_min, y_max],
+                },
+                node| ZoneInfo {
+        zone,
+        x_min,
+        x_max,
+        y_min,
+        y_max,
+        node,
+    };
+    let layout = ZoneLayout {
+        zones: zones
+            .layout()
+            .map(|(zone, range, owner)| info(zone, range, owner.map(|p| nodes[&p].0)))
+            .collect(),
+        pending: zones
+            .pending()
+            .map(|(zone, range)| info(zone, range, None))
+            .collect(),
+    };
+    let packet = Bytes::from(
+        Packet {
+            body: Some(Body::ZoneLayout(layout)),
+        }
+        .encode_to_vec(),
+    );
+    for (gw, tx) in gws {
+        if let Err(e) = tx.send(Channel::Ordered, packet.clone()) {
+            warn!(peer = ?gw, error = %e, "send to gw failed");
+        }
+    }
+}
+
+/// 정해진 소유 변경을 로그로 남기고 ZoneOwner를 모든 node에 보낸 뒤, 새 구역으로 온 spawn을 쥐고 있었으면 새 소유 node에 넘기고 구역 배치를 알린다.
+/// 새 구역마다 소유 node를, 없어지는 옛 구역마다 소유 node 없음을 알린다. ZoneOwner와 같은 Ordered라 spawn은 그 뒤에 닿고, node는 from_tick부터 움직인다.
 #[allow(clippy::too_many_arguments)] // run의 상태를 하나씩 따로 빌려 묶을 단위가 없다
 fn zone_owner_changed(
     h: Handoff,
@@ -190,51 +233,51 @@ fn zone_owner_changed(
     next_id: &mut u32,
     held: &mut Vec<SpawnRequest>,
 ) {
-    let node = nodes[&h.to].0;
-    match h.from.and_then(|from| nodes.get(&from)) {
-        Some((from, _)) => info!(
-            zone = h.zone,
-            from,
-            to = node,
-            from_tick = h.from_tick,
-            now_tick,
-            rtt_us = h.rtt,
-            "handoff"
-        ),
-        None => info!(
-            zone = h.zone,
-            node,
-            from_tick = h.from_tick,
-            now_tick,
-            rtt_us = h.rtt,
-            "zone owned"
-        ),
-    }
-    let owner = Bytes::from(
-        Packet {
-            body: Some(Body::ZoneOwner(ZoneOwner {
-                zone: h.zone,
-                node,
-                from_tick: h.from_tick,
-            })),
-        }
-        .encode_to_vec(),
+    // 옛 소유 node는 이미 끊겼을 수 있다.
+    let id = |peer: &PeerId| nodes.get(peer).map(|(node, _)| *node);
+    let old: Vec<_> = h
+        .old
+        .iter()
+        .map(|(zone, owner)| (zone, owner.as_ref().and_then(id)))
+        .collect();
+    let new: Vec<_> = h.new.iter().map(|(zone, to)| (zone, nodes[to].0)).collect();
+    info!(
+        ?old,
+        ?new,
+        from_tick = h.from_tick,
+        now_tick,
+        rtt_us = h.rtt,
+        "handoff"
     );
-    for (other, (_, tx)) in nodes {
-        if let Err(e) = tx.send(Channel::Ordered, owner.clone()) {
-            warn!(peer = ?other, error = %e, "send to node failed");
+    let owned = new.iter().map(|&(&zone, node)| (zone, Some(node)));
+    let gone = h
+        .old
+        .iter()
+        .filter(|(zone, _)| !h.new.iter().any(|(z, _)| z == zone))
+        .map(|&(zone, _)| (zone, None));
+    for (zone, node) in owned.chain(gone) {
+        let owner = Bytes::from(
+            Packet {
+                body: Some(Body::ZoneOwner(ZoneOwner {
+                    zone,
+                    node,
+                    from_tick: h.from_tick,
+                })),
+            }
+            .encode_to_vec(),
+        );
+        for (other, (_, tx)) in nodes {
+            if let Err(e) = tx.send(Channel::Ordered, owner.clone()) {
+                warn!(peer = ?other, error = %e, "send to node failed");
+            }
         }
     }
-    for request in held.extract_if(.., |r| zones.zone_of(r.x, r.y) == h.zone as usize) {
-        spawn(
-            entities,
-            next_id,
-            request,
-            h.zone as usize,
-            gws,
-            &nodes[&h.to],
-        );
+    for (zone, to) in &h.new {
+        for request in held.extract_if(.., |r| zones.zone_of(r.x, r.y) == *zone as usize) {
+            spawn(entities, next_id, request, *zone as usize, gws, &nodes[to]);
+        }
     }
+    zone_layout(zones, nodes, gws);
 }
 
 /// entity table을 소유하고, node 쪽이나 gw 쪽 events가 깨우면 그쪽에 쌓인 이벤트를 `MAX_EVENT_BATCH`까지 처리한 뒤 모든 node와 gw에 flush한다.
@@ -298,7 +341,7 @@ async fn run(
                             body: Some(Body::Join(Join { zone })),
                         }) => {
                             let (node, tx) = &nodes[&peer];
-                            let Zone { x: [x_min, x_max], y: [y_min, y_max] } = match zones.join(peer, zone, micros()) {
+                            let range = match zones.join(peer, zone, micros()) {
                                 Ok(range) => range,
                                 Err(reason) => {
                                     warn!(?peer, node, zone, ?reason, now_tick = now_tick(), "join rejected");
@@ -308,8 +351,9 @@ async fn run(
                                     continue;
                                 }
                             };
-                            let snapshot: Vec<Update> = entities.values().filter(|e| zones.zone_of(e.update.x, e.update.y) == zone as usize).map(|e| e.update.clone()).collect();
+                            let snapshot: Vec<Update> = entities.values().filter(|e| range.contains(e.update.x, e.update.y)).map(|e| e.update.clone()).collect();
                             info!(?peer, node, zone, entities = snapshot.len(), "join");
+                            let Zone { x: [x_min, x_max], y: [y_min, y_max] } = range;
                             let welcome = Packet { body: Some(Body::Welcome(Welcome { node: *node, x_min, x_max, y_min, y_max, entities: snapshot })) };
                             if let Err(e) = tx.send(Channel::Large, Bytes::from(welcome.encode_to_vec())) {
                                 warn!(?peer, error = %e, "send to node failed");
@@ -329,14 +373,14 @@ async fn run(
                             updates_received.increment(1);
                             let now_tick = now_tick();
                             // table에 없는 id(despawn된 entity의 늦은 Update 포함), 권한 node가 아닌 node가 보낸 것, 늦게 온 것, 중복, 너무 앞선 것은 버린다.
-                            // 권한 node는 hub가 아는 최신 위치를 담은 구역을 그 tick에 맡은 node다.
+                            // 권한 node는 hub가 아는 최신 위치를 담은 구역을 그 tick에 맡은 node다. 구역 배치도 그 tick의 것이다.
                             // 여러 이유에 걸려도 아래 순서로 처음 걸린 하나로만 세어, 받은 수가 받아들인 수와 버린 수의 합이 된다.
                             let Some(e) = entities.get_mut(&u.id) else {
                                 debug!(?peer, id = u.id, tick = u.tick, "update dropped: unknown id");
                                 unknown_id.counter.increment(1);
                                 continue;
                             };
-                            let from = zones.zone_of(e.update.x, e.update.y);
+                            let from = zones.zone_at(e.update.x, e.update.y, u.tick);
                             let dropped = if zones.authority(from, u.tick) != Some(peer) {
                                 Some(&not_authority)
                             } else if u.tick <= e.update.tick {
@@ -357,7 +401,7 @@ async fn run(
                                 not_single_field.counter.increment(1);
                                 continue;
                             };
-                            let to = zones.zone_of(u.x, u.y);
+                            let to = zones.zone_at(u.x, u.y, u.tick);
                             debug!(?peer, zone = to, id = u.id, tick = u.tick, now_tick, x = u.x, y = u.y, "update");
                             // 받은 바이트를 다시 인코딩하지 않고 그대로 넘긴다. 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 넘긴다.
                             let channel = if to == from { Channel::Unreliable } else { Channel::Ordered };
@@ -386,9 +430,10 @@ async fn run(
                     Event::Disconnected { peer, reason } => {
                         info!(?peer, ?reason, "node disconnected");
                         nodes.remove(&peer);
-                        // 맡던 구역의 entity는 새 소유 node가 join할 때까지 멈춘다. Probe 회신을 기다리던 node였으면 이양이 여기서 끝날 수 있다.
-                        if let Some(h) = zones.left(peer, micros()) {
-                            zone_owner_changed(h, now_tick(), &zones, &nodes, &gws, &mut entities, &mut next_id, &mut held);
+                        // 맡던 구역의 entity는 새 소유 node가 join할 때까지 멈춘다. Probe 회신을 기다리던 node였으면 소유 변경이 여기서 정해질 수 있다.
+                        match zones.left(peer, micros()) {
+                            Some(h) => zone_owner_changed(h, now_tick(), &zones, &nodes, &gws, &mut entities, &mut next_id, &mut held),
+                            None => zone_layout(&zones, &nodes, &gws),
                         }
                     }
                 }
@@ -419,6 +464,26 @@ async fn run(
                                     }
                                 }
                             }
+                            // 분할과 병합은 생길 구역을 알리고 node의 join을 기다린다. 받지 않은 요청은 이유를 남기고 버린다.
+                            // 분할 선은 요청한 순간 hub가 아는 entity 위치로 정한다.
+                            Ok(Packet {
+                                body: Some(Body::Split(Split { zone })),
+                            }) => match zones.split(zone, entities.values().map(|e| (e.update.x, e.update.y)), micros()) {
+                                Ok(cut) => {
+                                    info!(?peer, client, zone, axis = ?cut.axis, at = cut.at, counts = ?cut.counts, new = ?cut.zones, "split");
+                                    zone_layout(&zones, &nodes, &gws);
+                                }
+                                Err(reason) => warn!(?peer, client, zone, ?reason, "split refused"),
+                            },
+                            Ok(Packet {
+                                body: Some(Body::Merge(Merge { a, b })),
+                            }) => match zones.merge(a, b, micros()) {
+                                Ok(new) => {
+                                    info!(?peer, client, a, b, ?new, "merge");
+                                    zone_layout(&zones, &nodes, &gws);
+                                }
+                                Err(reason) => warn!(?peer, client, a, b, ?reason, "merge refused"),
+                            },
                             // 그 entity를 spawn한 클라이언트의 입력만, hub가 아는 위치를 담은 구역을 입력의 tick에 맡은 node에 받은 바이트 그대로 넘긴다(docs/adr/0018).
                             // 이양은 미래 tick으로 미리 정해져 있어, 이양 tick 뒤의 입력은 새 소유 node로 간다.
                             // 없는 entity나 남의 entity를 가리킨 입력, 권한 node가 없는 구역의 입력은 버린다.
@@ -427,7 +492,7 @@ async fn run(
                             }) => {
                                 if let Some(e) = entities.get(&id)
                                     && e.client == (peer, client)
-                                    && let Some(node) = zones.authority(zones.zone_of(e.update.x, e.update.y), tick)
+                                    && let Some(node) = zones.authority(zones.zone_at(e.update.x, e.update.y, tick), tick)
                                     && let Err(e) = nodes[&node].1.send(Channel::Unreliable, payload)
                                 {
                                     warn!(peer = ?node, error = %e, "send to node failed");

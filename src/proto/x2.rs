@@ -63,14 +63,14 @@ pub struct Welcome {
 /// node는 0이 아닌 종료 코드로 끝나고, supervisor의 재시작이 재시도다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct JoinRejected {}
-/// hub→모든 node. Ordered. node id node가 tick 번호 from_tick부터 구역 zone을 맡는다.
-/// hub는 node가 Welcome을 모두 받은 뒤에 보낸다. 옛 소유 node는 from_tick − 1까지 움직이고 끝낸다.
+/// hub→모든 node. Ordered. node id node가 tick 번호 from_tick부터 구역 zone을 맡는다. node가 없으면 구역 zone은 from_tick부터 없어진다(분할, 병합).
+/// hub는 새 node가 모두 Welcome을 받은 뒤에 보낸다. 옛 소유 node는 from_tick − 1까지 움직이고 끝낸다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ZoneOwner {
     #[prost(uint32, tag = "1")]
     pub zone: u32,
-    #[prost(uint32, tag = "2")]
-    pub node: u32,
+    #[prost(uint32, optional, tag = "2")]
+    pub node: ::core::option::Option<u32>,
     #[prost(uint64, tag = "3")]
     pub from_tick: u64,
 }
@@ -144,12 +144,53 @@ pub struct Map {
     #[prost(bytes = "bytes", tag = "1")]
     pub content: ::prost::bytes::Bytes,
 }
+/// 클라이언트→hub. Ordered. 구역 zone을 그 구역 entity 위치의 중앙값을 지나는 선으로 둘로 나누기를 요청한다.
+/// hub는 받지 않은 요청을 버린다. 생길 구역은 ZoneLayout으로 알린다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Split {
+    #[prost(uint32, tag = "1")]
+    pub zone: u32,
+}
+/// 클라이언트→hub. Ordered. 한 변을 통째로 맞댄 구역 a와 b를 하나로 합치기를 요청한다.
+/// hub는 받지 않은 요청을 버린다. 생길 구역은 ZoneLayout으로 알린다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Merge {
+    #[prost(uint32, tag = "1")]
+    pub a: u32,
+    #[prost(uint32, tag = "2")]
+    pub b: u32,
+}
+/// 구역 하나. 범위는 Welcome과 같은 뜻이다. node는 소유 node id이고, 없으면 소유 node가 없다.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct ZoneInfo {
+    #[prost(uint32, tag = "1")]
+    pub zone: u32,
+    #[prost(float, tag = "2")]
+    pub x_min: f32,
+    #[prost(float, tag = "3")]
+    pub x_max: f32,
+    #[prost(float, tag = "4")]
+    pub y_min: f32,
+    #[prost(float, tag = "5")]
+    pub y_max: f32,
+    #[prost(uint32, optional, tag = "6")]
+    pub node: ::core::option::Option<u32>,
+}
+/// hub→gw→모든 클라이언트. Ordered. zones는 가장 최근에 정해진 구역 배치이고, pending은 node의 join을 기다리는 생길 구역이다.
+/// hub는 생길 구역을 만들었을 때와 소유 node가 바뀔 때 보낸다.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ZoneLayout {
+    #[prost(message, repeated, tag = "1")]
+    pub zones: ::prost::alloc::vec::Vec<ZoneInfo>,
+    #[prost(message, repeated, tag = "2")]
+    pub pending: ::prost::alloc::vec::Vec<ZoneInfo>,
+}
 /// payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Packet {
     #[prost(
         oneof = "packet::Body",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20"
     )]
     pub body: ::core::option::Option<packet::Body>,
 }
@@ -191,5 +232,11 @@ pub mod packet {
         Input(super::Input),
         #[prost(message, tag = "17")]
         Map(super::Map),
+        #[prost(message, tag = "18")]
+        Split(super::Split),
+        #[prost(message, tag = "19")]
+        Merge(super::Merge),
+        #[prost(message, tag = "20")]
+        ZoneLayout(super::ZoneLayout),
     }
 }
