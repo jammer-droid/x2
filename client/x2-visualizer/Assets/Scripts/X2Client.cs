@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using Google.Protobuf;
 using UnityEngine;
@@ -20,6 +21,7 @@ using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.Player
 /// 서버 좌표 (x, y)를 Unity (x, y)에 그대로 놓는다. 서버 좌표 1이 타일 한 칸이다.
 /// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다. 전체 맵 옆에는 컨트롤 패널이 함께 켜진다.
 /// 전체 맵을 누르면 그 자리를 찍고, 패널의 [spawn]으로 찍은 지점 둘레에 정한 수만큼 NPC를 spawn한다.
+/// 전체 맵 위에는 받은 구역 배치의 구역마다 범위의 테두리와 소유 node를, 패널에는 구역마다 소유 node와 entity 수를 적는다. 평소 화면에는 구역을 그리지 않는다.
 public class X2Client : MonoBehaviour
 {
     [SerializeField] string gwAddress = "127.0.0.1:9003";
@@ -65,6 +67,10 @@ public class X2Client : MonoBehaviour
     const float SpawnRadius = 40;
     // 화면 가장자리와 컨트롤 패널, 전체 맵 사이의 여백(화면 픽셀)
     const float Margin = 16;
+    // 컨트롤 패널의 구역 줄 너비(테마 픽셀). "구역 10 · node 10 · entity 1000"이 들어가, entity 수가 바뀌어도 패널과 맵 그림이 움직이지 않는다.
+    const int ZoneRowWidth = 190;
+    // 전체 맵의 구역 테두리 색. 구역은 그림의 외곽선 색이고, 생길 구역은 맵에 없는 자주색이다.
+    static readonly Color32 zoneColor = new(19, 27, 27, 255), pendingColor = new(224, 64, 224, 255);
     // 얹는 그림이 놓인 시트. Plant와 Flag는 프레임 4장이 옆으로 놓인 움직이는 그림이다.
     public enum Sheet { Nature, House, Plant, Flag }
     static readonly (Key key, Direction direction)[] keys =
@@ -170,6 +176,15 @@ public class X2Client : MonoBehaviour
     Text pickedLabel; // 패널에 적는 찍은 지점
     InputField count; // spawn할 NPC 수
     Button spawnButton; // 찍은 지점이 생기면 누를 수 있다.
+    readonly ZoneView zones = new(); // 받은 구역 배치
+    // 그리고 있는 구역과 이번 frame에 그릴 구역. 구역 번호 순이다.
+    List<(ZoneInfo info, bool pending)> drawnZones = new(), shownZones = new();
+    readonly List<GameObject> zoneDrawings = new(); // 그리고 있는 구역의 테두리와 패널의 줄
+    readonly List<Text> zoneRows = new(); // 패널의 구역 줄. drawnZones 순서다.
+    readonly Dictionary<uint, int> zoneEntities = new(); // 구역 번호 → 받은 EntityState의 구역 번호가 그것인 entity 수
+    RectTransform zoneList; // 패널에서 구역 줄을 늘어놓는 곳
+    Sprite frame; // 구역 테두리. 한 픽셀 테두리를 9-slice로 늘린다.
+    RectTransform zoneLayer; // 맵 그림을 덮고 구역 테두리를 담는다. entity의 점과 찍은 지점은 그 위에 그린다.
     Sprite[][] walks, ninjaWalks; // 캐릭터마다 걷는 그림 16장. 열 × 4 + 프레임 순서다.
     Sprite monsterSprite; // 몬스터 그림 한 장을 다 덮는 그림
     Sprite[] slashes; // 공격하는 그림의 프레임들. 가운데에 놓는다.
@@ -211,6 +226,11 @@ public class X2Client : MonoBehaviour
         status = theme.Label(canvas.transform, "");
         status.rectTransform.anchorMin = status.rectTransform.anchorMax = status.rectTransform.pivot = Vector2.up;
         status.rectTransform.anchoredPosition = new Vector2(Margin, -Margin);
+        // 구역 테두리는 한 픽셀 테두리를 둔 흰 3×3 그림을 늘려 그린다.
+        var outline = new Texture2D(3, 3, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+        outline.SetPixels32(new Color32[] { Color.white, Color.white, Color.white, Color.white, Color.clear, Color.white, Color.white, Color.white, Color.white });
+        outline.Apply();
+        frame = Sprite.Create(outline, new Rect(0, 0, 3, 3), new Vector2(0.5f, 0.5f), 100, 0, SpriteMeshType.FullRect, Vector4.one);
         // 전체 맵 화면은 화면을 덮는 어두운 바탕과, 왼쪽 위의 컨트롤 패널과, 그 오른쪽에 맞춘 맵 그림이고, 꺼 둔다. 그림의 가로세로 비는 맵을 받으면 맞춘다.
         mapScreen = Cover<Image>("Full Map", canvas.transform);
         mapScreen.color = new Color(0, 0, 0, 0.6f);
@@ -227,6 +247,11 @@ public class X2Client : MonoBehaviour
         var press = fullMap.gameObject.AddComponent<Button>();
         press.transition = Selectable.Transition.None;
         press.onClick.AddListener(Pick);
+        zoneLayer = (RectTransform)new GameObject("Zones", typeof(RectTransform)).transform;
+        zoneLayer.SetParent(fullMap.transform, false);
+        zoneLayer.anchorMin = Vector2.zero;
+        zoneLayer.anchorMax = Vector2.one;
+        zoneLayer.sizeDelta = Vector2.zero;
         picked = new GameObject("Picked").AddComponent<Image>();
         picked.transform.SetParent(fullMap.transform, false);
         picked.rectTransform.sizeDelta = new Vector2(12, 12);
@@ -244,8 +269,8 @@ public class X2Client : MonoBehaviour
             Debug.LogError($"x2_connect failed: {gwAddress}");
     }
 
-    /// parent의 왼쪽 위에 놓는 컨트롤 패널. spawn 줄은 개수 입력칸(숫자만 받는다), 찍은 지점, [spawn] 버튼이다.
-    /// 옆에 맵 그림을 놓도록 크기를 바로 정해 돌려준다.
+    /// parent의 왼쪽 위에 놓는 컨트롤 패널. spawn 줄은 개수 입력칸(숫자만 받는다), 찍은 지점, [spawn] 버튼이다. 그 아래에 구역 줄을 늘어놓는다.
+    /// 옆에 맵 그림을 놓도록 크기를 바로 정해 돌려준다. 구역 줄은 너비가 정해져 있어 늘어도 너비가 그대로다.
     RectTransform ControlPanel(Transform parent)
     {
         var panel = theme.Panel(parent);
@@ -260,6 +285,8 @@ public class X2Client : MonoBehaviour
         pickedLabel = theme.Label(spawn, "(-, -)", 80);
         spawnButton = theme.Button(spawn, "spawn", SpawnNpcs);
         spawnButton.interactable = false;
+        zoneList = theme.Column(panel);
+        zoneList.gameObject.AddComponent<LayoutElement>().minWidth = ZoneRowWidth * theme.scale;
         LayoutRebuilder.ForceRebuildLayoutImmediate(panel);
         return panel;
     }
@@ -419,6 +446,9 @@ public class X2Client : MonoBehaviour
                         Destroy(gone.marker.gameObject);
                     }
                     break;
+                case Packet.BodyOneofCase.ZoneLayout:
+                    zones.Receive(packet.ZoneLayout);
+                    break;
             }
         }
         if (n == X2_DISCONNECTED)
@@ -445,7 +475,62 @@ public class X2Client : MonoBehaviour
                 fullMap.texture = DrawMap();
             mapScreen.gameObject.SetActive(!mapScreen.gameObject.activeSelf);
         }
+        if (mapScreen.gameObject.activeSelf)
+            DrawZones();
         Draw();
+    }
+
+    /// hub 시계의 지금 tick에 그릴 구역이 바뀌었으면 전체 맵의 테두리와 패널의 구역 줄을 다시 만들고, 구역 줄의 entity 수를 센다.
+    /// 시계를 맞추기 전에는 tick을 몰라 그리던 대로 둔다.
+    void DrawZones()
+    {
+        if (x2_clock(client, out var now, out _, out _) != X2_OK)
+            return;
+        zones.At(now, shownZones);
+        if (!shownZones.SequenceEqual(drawnZones))
+        {
+            (drawnZones, shownZones) = (shownZones, drawnZones);
+            foreach (var drawing in zoneDrawings)
+                Destroy(drawing);
+            zoneDrawings.Clear();
+            zoneRows.Clear();
+            foreach (var (info, pending) in drawnZones)
+                DrawZone(info, pending);
+        }
+        zoneEntities.Clear();
+        foreach (var e in entities.Values)
+            zoneEntities[e.received.Zone] = zoneEntities.GetValueOrDefault(e.received.Zone) + 1;
+        for (int k = 0; k < drawnZones.Count; k++)
+        {
+            var (info, pending) = drawnZones[k];
+            zoneRows[k].text = ZoneView.Row(info, pending, zoneEntities.GetValueOrDefault(info.Zone));
+        }
+    }
+
+    /// 구역 하나를 전체 맵에는 범위의 테두리와 그 안 왼쪽 위의 글로, 패널에는 구역 줄로 그린다. 테두리 선의 가운데가 구역의 경계에 온다.
+    /// 생길 구역은 번호가 모든 구역보다 커서 나중에 그려 겹친 테두리 위에 온다. 나뉘거나 합쳐질 구역과 왼쪽 위 모서리를 함께 쓸 수 있어 글은 한 줄 아래에 적는다.
+    void DrawZone(ZoneInfo info, bool pending)
+    {
+        var border = new GameObject($"zone {info.Zone}").AddComponent<Image>();
+        border.transform.SetParent(zoneLayer, false);
+        border.sprite = frame;
+        border.type = Image.Type.Sliced;
+        border.pixelsPerUnitMultiplier = 1f / theme.scale;
+        border.color = pending ? pendingColor : zoneColor;
+        border.raycastTarget = false;
+        var range = border.rectTransform;
+        range.anchorMin = new Vector2(info.XMin / view.Width, info.YMin / view.Height);
+        range.anchorMax = new Vector2(info.XMax / view.Width, info.YMax / view.Height);
+        range.offsetMin = -Vector2.one * theme.scale / 2f;
+        range.offsetMax = Vector2.one * theme.scale / 2f;
+        var label = theme.Label(range, ZoneView.Label(info, pending));
+        label.rectTransform.anchorMin = label.rectTransform.anchorMax = label.rectTransform.pivot = Vector2.up;
+        var line = pending ? theme.fontSize + theme.spacing : 0;
+        label.rectTransform.anchoredPosition = new Vector2(theme.padding, -theme.padding - line) * theme.scale;
+        var row = theme.Row(zoneList);
+        zoneRows.Add(theme.Label(row, ""));
+        zoneDrawings.Add(border.gameObject);
+        zoneDrawings.Add(row.gameObject);
     }
 
     /// 그리는 값은 entity마다 EntityView가 tick이 가장 큰 EntityState에서 낸다. 내 플레이어의 예측과 조정은 Prediction이 한다.
