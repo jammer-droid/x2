@@ -109,15 +109,23 @@ impl Entities {
 
     /// 클라이언트 client(gw, gw가 매긴 클라이언트 번호)의 spawn 요청을 구역 zone의 소유 node owner(peer, node id)에 넘긴다.
     /// 소유 node가 없으면 쥐고 있는다. hub는 게임 상태를 만들 수 없어 id도 넘길 때 매긴다(docs/adr/0012).
+    /// 그 클라이언트의 첫 요청이면 layout이 낸 구역 배치 Packet을 그 클라이언트에 먼저 보낸다. 늦게 붙은 클라이언트는 다음 변경까지 구역 배치를 받지 못하기 때문이다.
     pub fn spawn(
         &mut self,
         (peer, client): (PeerId, u32),
         Spawn { x, y, content, .. }: Spawn,
         zone: u32,
         owner: Option<(PeerId, u32)>,
+        layout: impl FnOnce() -> Bytes,
     ) -> Drain<'_, Out> {
+        let requester = Some((peer, client));
+        let requested = self.entities.values().any(|e| e.client == requester)
+            || self.held.iter().any(|r| r.client == requester);
+        if !requested {
+            self.send_to_client((peer, client), layout());
+        }
         let request = SpawnRequest {
-            client: Some((peer, client)),
+            client: requester,
             x,
             y,
             content,
@@ -365,25 +373,11 @@ impl Entities {
                 client,
             },
         );
-        if let Some((gw, client)) = client {
-            let spawned = Bytes::from(
-                Packet {
-                    body: Some(Body::Spawned(Spawned { id })),
-                }
-                .encode_to_vec(),
-            );
-            let mut head = BytesMut::new();
-            ToClient {
-                client,
-                payload: Bytes::new(),
-            }
-            .encode_head(spawned.len(), &mut head);
-            self.out.push(Out {
-                to: To::Gw(gw),
-                channel: Channel::Ordered,
-                head: head.freeze(),
-                body: spawned,
-            });
+        if let Some(client) = client {
+            let spawned = Packet {
+                body: Some(Body::Spawned(Spawned { id })),
+            };
+            self.send_to_client(client, spawned.encode_to_vec().into());
         }
         self.out.push(Out {
             to: To::Node(owner),
@@ -401,6 +395,22 @@ impl Entities {
                 }
                 .encode_to_vec(),
             ),
+        });
+    }
+
+    /// Packet 바이트 packet을 ToClient로 감싸 gw의 클라이언트 client(gw, gw가 매긴 클라이언트 번호)에 Ordered로 보낼 것에 더한다.
+    fn send_to_client(&mut self, (gw, client): (PeerId, u32), packet: Bytes) {
+        let mut head = BytesMut::new();
+        ToClient {
+            client,
+            payload: Bytes::new(),
+        }
+        .encode_head(packet.len(), &mut head);
+        self.out.push(Out {
+            to: To::Gw(gw),
+            channel: Channel::Ordered,
+            head: head.freeze(),
+            body: packet,
         });
     }
 
@@ -476,6 +486,7 @@ mod tests {
     use super::*;
     use crate::zones::tests::{handoff, owned_grid, peer};
     use x2::SIM_TICK;
+    use x2::proto::{ZoneInfo, ZoneLayout};
 
     /// run처럼 (x, y)를 담은 구역의 소유 node에 client의 spawn을 넘긴다. node id는 0으로 둔다.
     fn spawn(
@@ -492,7 +503,71 @@ mod tests {
             ..Default::default()
         };
         let owner = zones.owner(zone).map(|p| (p, 0));
-        entities.spawn(client, at, zone, owner).collect()
+        entities.spawn(client, at, zone, owner, layout).collect()
+    }
+
+    /// run이 보내는 구역 배치 대신 쓰는 ZoneLayout Packet
+    fn layout() -> Bytes {
+        let zone = ZoneInfo {
+            zone: 0,
+            x_max: 500.0,
+            y_max: 500.0,
+            node: Some(0),
+            ..Default::default()
+        };
+        Packet {
+            body: Some(Body::ZoneLayout(ZoneLayout {
+                zones: vec![zone],
+                pending: Vec::new(),
+            })),
+        }
+        .encode_to_vec()
+        .into()
+    }
+
+    /// 클라이언트의 첫 spawn 요청에만 그 클라이언트에 구역 배치를 보낸다. 같은 클라이언트의 다음 요청에는 보내지 않는다.
+    #[test]
+    fn a_client_gets_the_zone_layout_with_its_first_spawn_only() {
+        let (zones, _) = owned_grid();
+        let mut entities = Entities::new(Vec::new());
+        let mut spawn = |x| -> Vec<_> {
+            spawn(&mut entities, &zones, (peer(100), 1), x, 100.0)
+                .into_iter()
+                .map(sent)
+                .collect()
+        };
+
+        let first = spawn(100.0);
+        let second = spawn(600.0);
+
+        let at = |id, x| {
+            Body::Spawn(Spawn {
+                id,
+                x,
+                y: 100.0,
+                content: Bytes::new(),
+                from_client: true,
+            })
+        };
+        let layout = Body::ToClient(ToClient {
+            client: 1,
+            payload: layout(),
+        });
+        assert_eq!(
+            first,
+            [
+                (To::Gw(peer(100)), layout),
+                (To::Gw(peer(100)), spawned(1, 0)),
+                (To::Node(peer(1)), at(0, 100.0)),
+            ]
+        );
+        assert_eq!(
+            second,
+            [
+                (To::Gw(peer(100)), spawned(1, 1)),
+                (To::Node(peer(2)), at(1, 600.0)),
+            ]
+        );
     }
 
     /// 클라이언트가 보낸 입력은 그 클라이언트가 spawn한 entity의 권한 node로만 간다. 남의 entity나 없는 entity에게 가는 것은 버린다.
@@ -602,7 +677,12 @@ mod tests {
             y: 100.0,
             ..Default::default()
         };
-        assert_eq!(entities.spawn((peer(100), 1), at, 1, None).count(), 0);
+        // 클라이언트의 첫 요청이라 구역 배치만 간다.
+        let held: Vec<_> = entities
+            .spawn((peer(100), 1), at, 1, None, layout)
+            .map(|out| out.to)
+            .collect();
+        assert_eq!(held, [To::Gw(peer(100))]);
 
         let zone0: Vec<_> = entities
             .owner_changed(&zones, 0, (peer(1), 0))
@@ -651,7 +731,7 @@ mod tests {
             y: 100.0,
             ..Default::default()
         };
-        assert_eq!(entities.spawn(mine, at, 1, None).count(), 0);
+        assert_eq!(entities.spawn(mine, at, 1, None, layout).count(), 0);
 
         let left: Vec<_> = entities.client_left(mine.0, mine.1).map(sent).collect();
 
@@ -685,7 +765,7 @@ mod tests {
             y: 100.0,
             ..Default::default()
         };
-        assert_eq!(entities.spawn((gone, 1), at, 1, None).count(), 0);
+        assert_eq!(entities.spawn((gone, 1), at, 1, None, layout).count(), 0);
 
         let mut despawned: Vec<_> = entities
             .gw_disconnected(gone)
