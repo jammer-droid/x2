@@ -1,5 +1,5 @@
 //! visualizer 게임: 플레이어가 입력이 가리킨 방향으로 걷고, NPC가 집 둘레를, 몬스터가 사냥터 안을 돌아다닌다.
-//! 플레이어가 몬스터를 치면 몬스터가 HP를 잃고, 죽으면 잠깐 뒤 사냥터 안에서 되살아난다.
+//! 플레이어가 몬스터를 치면 몬스터가 HP를 잃고, 죽으면 잠깐 뒤 사냥터 안에서 되살아난다. 잡은 플레이어는 경험치를 얻는다.
 
 use prost::Message;
 use prost::bytes::Bytes;
@@ -8,7 +8,7 @@ use x2::world::{Game, View, WORLD_MAX};
 
 use crate::map::START;
 use crate::proto::message_content::Kind;
-use crate::proto::{Damage, Direction, MessageContent, Player, PlayerInput};
+use crate::proto::{Damage, Direction, Kill, MessageContent, Monster, Player, PlayerInput};
 
 /// 걷는 속도. 1초에 가는 타일 수다. 맵 파일에 실어 클라이언트도 이 값으로 예측한다.
 pub(crate) const SPEED: f32 = 5.0;
@@ -22,6 +22,8 @@ const DAMAGE: u32 = 10;
 const REACH: f32 = 2.0;
 /// 죽은 뒤 되살아날 때까지의 tick 수
 const RESPAWN_TICKS: u64 = 60;
+/// 몬스터 한 마리를 잡은 플레이어가 얻는 경험치
+const KILL_EXP: u32 = 10;
 /// NPC가 걷는 속도
 const NPC_SPEED: f32 = 2.0;
 /// NPC는 집에서 가로나 세로로 이 칸 수를 넘게 벗어나면 집 쪽으로 돌아선다.
@@ -74,7 +76,7 @@ impl Game for Visualizer {
 
     /// 공격 메시지를 받으면 tick부터 ATTACK_TICKS 동안 공격한다. 공격이 끝나기 전이나 죽은 동안 닿은 것은 버린다.
     /// 피해 메시지를 받으면 HP를 DAMAGE만큼 잃고, 0이 되면 죽어 RESPAWN_TICKS 뒤에 되살아난다. 죽은 동안 닿은 것은 버린다.
-    /// 몬스터는 피해 메시지의 때린 entity를 쫓는 대상으로 적는다. 풀지 못한 내용은 버린다.
+    /// 몬스터는 피해 메시지의 때린 entity를 쫓는 대상으로 적는다. 결과 메시지를 받으면 그 경험치를 더한다. 풀지 못한 내용은 버린다.
     fn message(&mut self, player: &mut Player, content: Bytes, tick: u64) {
         let Ok(MessageContent { kind: Some(kind) }) = MessageContent::decode(content) else {
             return;
@@ -92,12 +94,13 @@ impl Game for Visualizer {
                     player.respawn_at = tick + RESPAWN_TICKS;
                 }
             }
+            Kind::Kill(Kill { exp }) => player.exp += exp,
             _ => {}
         }
     }
 
     /// 죽은 entity는 되살아나는 tick까지 서 있고, 그 tick에 HP를 채운다. 몬스터는 자기 사냥터 안의 아무 데서나 쫓는 대상 없이,
-    /// 플레이어는 맵의 시작 지점에서 되살아난다.
+    /// 플레이어는 맵의 시작 지점에서 되살아난다. 몬스터는 죽은 tick에 마지막으로 때린 entity에게 KILL_EXP를 실은 결과 메시지를 보낸다.
     /// 공격을 시작한 tick에는 보는 쪽 앞의 REACH 안에서 살아 있는 몬스터마다 피해 메시지를 보낸다.
     /// 적힌 방향으로 걷고 월드 끝(0, WORLD_MAX)에서 멈춘다. 몬스터는 자기 사냥터의 끝에서 멈춘다.
     /// NPC와 몬스터는 걸음이나 서 있기가 끝나면 다음 것을 고른다. 걸은 뒤에는 서고, 선 뒤에는 한 방향으로 걷는다.
@@ -114,6 +117,17 @@ impl Game for Visualizer {
     ) {
         let tick = view.tick();
         if player.hp == 0 {
+            if player.respawn_at == tick + RESPAWN_TICKS
+                && let Some(Monster {
+                    target: Some(target),
+                    ..
+                }) = player.monster
+            {
+                let kill = MessageContent {
+                    kind: Some(Kind::Kill(Kill { exp: KILL_EXP })),
+                };
+                out.push((target, kill.encode_to_vec().into()));
+            }
             if tick >= player.respawn_at {
                 player.hp = MAX_HP;
                 if let Some(monster) = &mut player.monster {
@@ -248,7 +262,7 @@ fn xorshift(seed: &mut u32) {
 mod tests {
     use super::*;
     use crate::map;
-    use crate::proto::{Attack, Monster, Npc};
+    use crate::proto::{Attack, Npc};
     use std::collections::HashMap;
     use x2::world::Entity;
 
@@ -401,6 +415,36 @@ mod tests {
 
         game.message(&mut player, attack(), 100 + ATTACK_TICKS);
         assert_eq!(player.attack_until, 100 + 2 * ATTACK_TICKS);
+    }
+
+    /// 몬스터는 HP가 0이 되는 tick에 마지막 한 대를 때린 플레이어에게만 결과 메시지를 한 번 보내고, 그 플레이어가 경험치를 얻는다.
+    /// 경험치는 플레이어가 죽고 되살아나도 그대로다.
+    #[test]
+    fn the_player_landing_the_last_hit_gains_exp_once_per_monster() {
+        let mut game = Visualizer;
+        let mut monster = (500.0, 400.0, monster(&mut game));
+        game.message(&mut monster.2, damage(7), 100);
+        game.message(&mut monster.2, damage(7), 100);
+        game.message(&mut monster.2, damage(8), 101);
+        let mut sent = Vec::new();
+        for tick in 101..200 {
+            sent.extend(step_among(&mut game, 3, &mut monster, &[], tick));
+        }
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        let (to, content) = sent.remove(0);
+        assert_eq!(to, 8);
+
+        let mut player = (520.0, 400.0, game.spawn(520.0, 400.0, Bytes::new()));
+        game.message(&mut player.2, content, 102);
+        assert_eq!(player.2.exp, KILL_EXP);
+        while player.2.hp > 0 {
+            game.message(&mut player.2, damage(3), 103);
+        }
+        for tick in 103..=103 + RESPAWN_TICKS {
+            step_among(&mut game, 8, &mut player, &[], tick);
+        }
+        assert_eq!(player.2.hp, MAX_HP);
+        assert_eq!(player.2.exp, KILL_EXP);
     }
 
     /// NPC의 걷는 규칙을 고정한다: 첫 마을의 NPC 셋이 5000 tick 걸은 뒤의 위치와 게임 상태.

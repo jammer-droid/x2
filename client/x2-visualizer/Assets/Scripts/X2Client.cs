@@ -133,6 +133,7 @@ public class X2Client : MonoBehaviour
         public ulong tick; // 받은 EntityState 가운데 가장 큰 tick
         public ulong attackUntil; // 그 EntityState의 게임 상태에서 공격이 끝나는 tick
         public uint hp; // 그 EntityState의 게임 상태의 HP. 0이면 죽어 있어 숨긴다.
+        public uint exp; // 그 EntityState의 게임 상태의 경험치. 내 플레이어의 것을 화면에 적는다.
 
         /// 걷는지와 보는 쪽을 direction으로 정한다. 서 있으면 보던 쪽을 그대로 본다.
         public void Face(Direction direction)
@@ -440,7 +441,7 @@ public class X2Client : MonoBehaviour
             if (player.Facing != Direction.None)
                 e.Look(player.Facing);
         }
-        // 공격과 HP는 tick이 가장 큰 EntityState의 것을 그린다. 내 플레이어의 공격은 누른 즉시 따로 그린다(Draw).
+        // 공격과 HP와 경험치는 tick이 가장 큰 EntityState의 것을 그린다. 내 플레이어의 공격은 누른 즉시 따로 그린다(Draw).
         // 되살아나면 죽은 자리에서 이어 그리지 않고 되살아난 자리에 바로 놓는다. 내 플레이어는 예측을 되살아난 자리에서 다시 시작한다(RunLogicTicks).
         if (u.Tick >= e.tick)
         {
@@ -453,6 +454,7 @@ public class X2Client : MonoBehaviour
             e.tick = u.Tick;
             e.attackUntil = player.AttackUntil;
             e.hp = player.Hp;
+            e.exp = player.Exp;
         }
         if (u.Id == mine)
         {
@@ -690,7 +692,7 @@ public class X2Client : MonoBehaviour
     void OnGUI()
     {
         if (mine is uint id && entities.TryGetValue(id, out var e))
-            GUI.Label(new Rect(10, 10, 200, 30), $"구역 {e.zone}");
+            GUI.Label(new Rect(10, 10, 200, 30), $"구역 {e.zone}  경험치 {e.exp}");
     }
 
     void OnDestroy()
