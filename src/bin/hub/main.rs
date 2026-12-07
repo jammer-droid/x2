@@ -443,6 +443,7 @@ async fn main() -> Result<()> {
         tokio::signal::ctrl_c(),
         NODE_TIMEOUT,
         NODE_NET_TICK,
+        None, // hub는 사설망에만 있다 (ADR 0007).
     ));
     let gw_serve = tokio::spawn(udp::serve(
         gw_socket,
@@ -451,6 +452,7 @@ async fn main() -> Result<()> {
         tokio::signal::ctrl_c(),
         GW_TIMEOUT,
         GW_NET_TICK,
+        None,
     ));
     run(zones, node_rx, gw_rx, Entities::new(held)).await;
     node_serve.await.expect("node udp::serve panicked")?;

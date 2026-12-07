@@ -19,6 +19,8 @@ const HUB_TIMEOUT: Duration = Duration::from_secs(10);
 const HUB_NET_TICK: Duration = Duration::from_millis(50);
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(10);
 const CLIENT_NET_TICK: Duration = Duration::from_millis(50);
+/// 동시에 붙는 클라이언트 수 상한 (ADR 0005).
+const MAX_CLIENTS: usize = 256;
 
 /// `--config`로 읽는 gw 설정. 빠진 값은 기본값이다.
 #[derive(Deserialize)]
@@ -206,6 +208,7 @@ async fn main() -> Result<()> {
         shutdown(),
         CLIENT_TIMEOUT,
         CLIENT_NET_TICK,
+        Some(MAX_CLIENTS),
     ));
     let relayed = run(hub_rx, &mut hub_conns, client_rx, map).await;
     drop(done);

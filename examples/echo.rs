@@ -30,6 +30,7 @@ async fn main() -> Result<()> {
         std::future::pending::<()>(),
         IDLE,
         TICK,
+        None,
     ));
 
     // peer마다 되돌릴 PeerSender와 받은 메시지 수

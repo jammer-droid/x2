@@ -73,7 +73,8 @@ async fn main() -> Result<()> {
             events_tx,
             tokio::signal::ctrl_c(),
             IDLE,
-            TICK
+            TICK,
+            None
         ),
     )?;
 

@@ -167,6 +167,7 @@ fn challenge_epoch(started: Instant, now: Instant) -> u64 {
 /// disconnect를 받은 peer, timeout 동안 패킷이 없던 peer, 재시도 한도를 넘긴 peer,
 /// shutdown 때 남아 있던 peer에는 Disconnected를 보낸다.
 /// peer_kind는 상대편 종류(node, gw, client, hub)이고 지표의 `link` 라벨 값이다.
+/// max_peers는 peer 수 상한이다. 닿으면 새 주소의 response를 버리고 센다. 같은 주소의 교체와 accept 재전송은 peer 수를 늘리지 않아 받는다.
 pub async fn serve<F: Future>(
     socket: UdpSocket,
     peer_kind: &'static str,
@@ -174,6 +175,7 @@ pub async fn serve<F: Future>(
     shutdown: F,
     timeout: Duration,
     tick_interval: Duration,
+    max_peers: Option<usize>,
 ) -> Result<()> {
     tokio::pin!(shutdown);
 
@@ -181,6 +183,8 @@ pub async fn serve<F: Future>(
     let secret = RandomState::new(); // server secret key
     let started = Instant::now(); // challenge epoch의 기준
     let mut table = PeerTable::new(timeout, Retransmits::new(peer_kind));
+    // 상한에 막혀 버린 response. 첫 거절에 시계열이 생기면 increase가 그 1을 보지 못하므로 시작할 때 만든다.
+    let refused = counter!("responses_refused_total", "link" => peer_kind);
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Out)>();
     let mut recv_buf = BytesMut::with_capacity(CHUNK);
     let mut send_buf = BytesMut::with_capacity(CHUNK);
@@ -229,6 +233,10 @@ pub async fn serve<F: Future>(
                             // accept가 유실돼 같은 response가 다시 왔다. accept만 다시 보낸다.
                             Some(peer) if peer.token == token => {}
                             existing => {
+                                if existing.is_none() && max_peers.is_some_and(|max| table.peers.len() >= max) {
+                                    refused.increment(1);
+                                    continue;
+                                }
                                 // 같은 주소에서 새 token이 오면 상대가 다시 시작한 것이다. 이전 연결은 끊는다.
                                 if existing.is_some()
                                     && socket.disconnected(&events, addr, DisconnectReason::Replaced).is_err()
@@ -569,6 +577,19 @@ mod tests {
         tokio::sync::oneshot::Sender<()>,
         tokio::task::JoinHandle<Result<()>>,
     ) {
+        spawn_serve_capped(timeout, tick_interval, None).await
+    }
+
+    async fn spawn_serve_capped(
+        timeout: Duration,
+        tick_interval: Duration,
+        max_peers: Option<usize>,
+    ) -> (
+        SocketAddr,
+        mpsc::UnboundedReceiver<Event>,
+        tokio::sync::oneshot::Sender<()>,
+        tokio::task::JoinHandle<Result<()>>,
+    ) {
         let server_sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let server_addr = server_sock.local_addr().unwrap();
         let (events_tx, events_rx) = mpsc::unbounded_channel();
@@ -583,6 +604,7 @@ mod tests {
             },
             timeout,
             tick_interval,
+            max_peers,
         ));
 
         (server_addr, events_rx, shutdown_tx, handle)
@@ -1202,6 +1224,61 @@ mod tests {
             Event::Message { payload, .. } if payload == "first"
         ));
         assert_no_event(&mut events_rx).await;
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn serve_ignores_response_from_new_address_when_full() {
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
+            spawn_serve_capped(Duration::from_secs(5), Duration::from_millis(50), Some(1)).await;
+
+        let first = client_socket(server_addr).await;
+        handshake(&first, 1).await;
+        expect_connected(&mut events_rx).await;
+
+        // request에는 여전히 challenge로 답하지만 response로 peer를 만들지 않는다.
+        let second = client_socket(server_addr).await;
+        let server_salt = request(&second, 2).await;
+        second
+            .send(
+                &Control::Response {
+                    client_salt: 2,
+                    server_salt,
+                }
+                .encode(),
+            )
+            .await
+            .unwrap();
+        let accept = recv_packet(&second, Duration::from_millis(200), |p, _| {
+            matches!(p, Packet::Control(Control::Accept { .. }))
+        });
+        assert!(accept.await.is_none(), "accept sent past the peer limit");
+        assert_no_event(&mut events_rx).await;
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn serve_replaces_peer_when_full() {
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
+            spawn_serve_capped(Duration::from_secs(5), Duration::from_millis(50), Some(1)).await;
+
+        let client = client_socket(server_addr).await;
+        handshake(&client, 1).await;
+        expect_connected(&mut events_rx).await;
+
+        handshake(&client, 2).await;
+        assert!(matches!(
+            recv_event(&mut events_rx).await.unwrap(),
+            Event::Disconnected {
+                reason: DisconnectReason::Replaced,
+                ..
+            }
+        ));
+        expect_connected(&mut events_rx).await;
 
         let _ = shutdown_tx.send(());
         handle.await.unwrap().unwrap();
