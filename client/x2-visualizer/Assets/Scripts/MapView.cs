@@ -96,6 +96,21 @@ public class MapView
         return (x, y);
     }
 
+    /// (x, y)에서 radius 안에 고르게 흩은 count개의 서로 다른 자리. 해바라기 씨처럼 안에서부터 황금각만큼 돌며 놓는다.
+    /// 월드 밖으로 나간 자리는 월드 끝에 비춰 안으로 들인다. 비춘 자리는 (x, y)에 더 가까워 radius 안에 남는다.
+    public (float x, float y)[] Scatter(float x, float y, int count, float radius)
+    {
+        var at = new (float, float)[count];
+        for (int i = 0; i < count; i++)
+        {
+            double r = radius * Math.Sqrt((i + 0.5) / count), angle = i * Math.PI * (3 - Math.Sqrt(5));
+            at[i] = (Fold(x + (float)(r * Math.Cos(angle)), Width), Fold(y + (float)(r * Math.Sin(angle)), Height));
+        }
+        return at;
+    }
+
+    static float Fold(float v, float max) => v < 0 ? -v : v > max ? 2 * max - v : v;
+
     public TileSpec Spec(TileKind kind) => specs[(int)kind];
 
     /// (x, y) 칸에 적힌 타일 종류. 바닥인 종류면 그 위에 얹힌 것이 없다.

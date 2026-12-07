@@ -6,9 +6,9 @@ use prost::bytes::Bytes;
 use x2::SIM_TICK;
 use x2::world::{Game, View, WORLD_MAX};
 
-use crate::map::START;
+use crate::map::{START, hash};
 use crate::proto::message_content::Kind;
-use crate::proto::{Damage, Direction, Kill, MessageContent, Monster, Player, PlayerInput};
+use crate::proto::{Damage, Direction, Kill, MessageContent, Monster, Npc, Player, PlayerInput};
 
 /// 걷는 속도. 1초에 가는 타일 수다. 맵 파일에 실어 클라이언트도 이 값으로 예측한다.
 pub(crate) const SPEED: f32 = 5.0;
@@ -50,15 +50,26 @@ pub struct Visualizer;
 impl Game for Visualizer {
     type State = Player;
 
-    /// 클라이언트가 요청하면 내용을 보지 않고 아래를 보고 서 있는 플레이어를, spawn 목록이 요청하면 내용에 적힌 entity를 만든다. 모두 HP가 찬 채로 생긴다.
-    fn spawn(&mut self, _x: f32, _y: f32, content: Bytes, from_client: bool) -> Player {
-        let mut player = if from_client {
+    /// 클라이언트가 요청하면 내용에서 종류만 읽어, NPC면 spawn 위치가 집인 NPC를, 아니면 아래를 보고 서 있는 플레이어를 만든다.
+    /// NPC의 난수는 위치에서 정해 자리가 다른 NPC는 다르게 돌아다닌다. spawn 목록이 요청하면 내용에 적힌 entity를 만든다. 모두 HP가 찬 채로 생긴다.
+    fn spawn(&mut self, x: f32, y: f32, content: Bytes, from_client: bool) -> Player {
+        let mut player = if !from_client {
+            Player::decode(content).unwrap_or_default()
+        } else if Player::decode(content).is_ok_and(|p| p.npc.is_some()) {
+            Player {
+                npc: Some(Npc {
+                    home_x: x,
+                    home_y: y,
+                    ticks: 0,
+                    seed: hash(x.to_bits() as i32, y.to_bits() as i32) | 1,
+                }),
+                ..Default::default()
+            }
+        } else {
             Player {
                 facing: Direction::Down as i32,
                 ..Default::default()
             }
-        } else {
-            Player::decode(content).unwrap_or_default()
         };
         player.hp = MAX_HP;
         player
@@ -274,7 +285,7 @@ fn xorshift(seed: &mut u32) {
 mod tests {
     use super::*;
     use crate::map;
-    use crate::proto::{Attack, Npc};
+    use crate::proto::Attack;
     use std::collections::HashMap;
     use x2::world::Entity;
 
@@ -346,19 +357,47 @@ mod tests {
         }
     }
 
-    /// 클라이언트의 spawn 요청은 무엇을 적었든 경험치 0인, 아래를 보고 서 있는 플레이어를 만든다.
+    /// 클라이언트의 spawn 요청은 내용이 비었거나 NPC가 아니면, 무엇을 적었든 경험치 0인, 아래를 보고 서 있는 플레이어를 만든다.
     #[test]
-    fn a_client_spawn_makes_a_fresh_player_whatever_it_carries() {
+    fn a_client_spawn_without_an_npc_makes_a_fresh_player() {
         let content = Player {
             exp: 99,
             monster: Some(Monster::default()),
             ..Default::default()
         };
-        let player = Visualizer.spawn(0.0, 0.0, content.encode_to_vec().into(), true);
-        assert_eq!(player.exp, 0);
-        assert_eq!(player.monster, None);
-        assert_eq!(player.facing(), Direction::Down);
-        assert_eq!(player.hp, MAX_HP);
+        for content in [Bytes::new(), content.encode_to_vec().into()] {
+            let player = Visualizer.spawn(0.0, 0.0, content, true);
+            assert_eq!(player.exp, 0);
+            assert_eq!(player.monster, None);
+            assert_eq!(player.npc, None);
+            assert_eq!(player.facing(), Direction::Down);
+            assert_eq!(player.hp, MAX_HP);
+        }
+    }
+
+    /// 클라이언트의 spawn 요청이 NPC를 가지면 spawn 위치가 집인 NPC를 만든다. 내용에 적힌 집, 경험치, 몬스터는 읽지 않는다.
+    /// 자리가 다른 NPC는 다르게 돌아다닌다.
+    #[test]
+    fn a_client_spawn_with_an_npc_makes_an_npc_at_home_whatever_else_it_carries() {
+        let content = Player {
+            npc: Some(Npc {
+                home_x: 1.0,
+                home_y: 2.0,
+                ticks: 7,
+                seed: 3,
+            }),
+            exp: 99,
+            monster: Some(Monster::default()),
+            ..Default::default()
+        };
+        let at = |x, y| Visualizer.spawn(x, y, content.encode_to_vec().into(), true);
+        let (a, b) = (at(400.5, 600.0), at(401.0, 600.0));
+        let npc = a.npc.expect("NPC");
+        assert_eq!((npc.home_x, npc.home_y, npc.ticks), (400.5, 600.0, 0));
+        assert_eq!(a.exp, 0);
+        assert_eq!(a.monster, None);
+        assert_eq!(a.hp, MAX_HP);
+        assert_ne!(npc.seed, b.npc.expect("NPC").seed);
     }
 
     /// 공격을 시작한 tick에, 보는 쪽 앞의 닿는 범위 안에서 살아 있는 몬스터마다 때린 플레이어의 id를 실은 피해 메시지를 하나 보낸다.

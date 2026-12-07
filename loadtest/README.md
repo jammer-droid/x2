@@ -5,6 +5,8 @@ hub, gw, node를 프로세스마다 Linux 컨테이너로 실행한다.
 - 바이너리는 `cargo zigbuild`로 만든 `target/aarch64-unknown-linux-gnu/release`를 컨테이너에 마운트한다. 처음 한 번 `rustup target add aarch64-unknown-linux-gnu`.
 - 설정은 `loadtest/config/`에 있다. bind는 `0.0.0.0`, 붙는 주소의 호스트 이름은 compose 서비스 이름이다.
 - 같은 compose에서 Prometheus(`loadtest/prometheus.yml`)와 Grafana가 뜬다. 주소는 로컬 지표와 같다(`docs/guide/monitoring.md`). `monitoring/compose.yaml`과 포트가 겹쳐 하나씩 띄운다.
+- 호스트의 Unity 클라이언트는 `<VM 주소>:9003`으로 붙는다. VM 주소는 `colima start --network-address`로 띄운 VM의 `colima list` ADDRESS다. gw는 로컬 실행과 같은 맵(`config/map.bin`)을 보낸다.
+- 분할로 생길 구역의 node-4~7은 `up`으로는 뜨지 않고, 서비스 이름을 대어 띄운다(클라이언트 패널의 [증설]). 구역 번호는 다시 쓰지 않아, 한 번 띄운 환경에서 분할은 두 번까지다. 세 번째 분할은 환경을 내렸다 올려서 한다.
 
 ```sh
 # zig를 링커로 사용해 aarch64 Linux용 release 바이너리 생성
@@ -16,6 +18,6 @@ docker compose -f loadtest/compose.yaml up -d
 # batch_chcek 컨테이너를 실행하고 끝나면 바로 지운다.
 docker compose -f loadtest/compose.yaml run --rm batch_check gw   # 또는 client
 
-# yaml로 생성한 컨테이너 종료
-docker compose -f loadtest/compose.yaml down
+# yaml로 생성한 컨테이너 종료. 증설한 node-4~7도 함께 끝낸다.
+docker compose -f loadtest/compose.yaml --profile "*" down
 ```

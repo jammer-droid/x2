@@ -17,10 +17,16 @@ services:
     <<: *x2
     command: /x2/hub --config /config/hub.toml
 
+  # 호스트의 클라이언트는 colima VM의 주소로 붙는다(<VM 주소>:9003, X2-58). 맵은 로컬 실행과 같은 파일을 보낸다.
   gw:
     <<: *x2
     command: /x2/gw --config /config/gw.toml
     depends_on: [hub]
+    ports: ["9003:9003/udp"]
+    volumes:
+      - ../target/aarch64-unknown-linux-gnu/release:/x2:ro
+      - ./config:/config:ro
+      - ../config/map.bin:/map.bin:ro
 
   node-0:
     <<: *node
@@ -34,6 +40,25 @@ services:
   node-3:
     <<: *node
     command: /x2/node --config /config/node-3.toml
+
+  # 분할로 생길 구역 4~7의 node. up으로는 뜨지 않고 서비스 이름을 대어 up할 때만 뜬다(증설).
+  # 구역 번호는 다시 쓰지 않아(ADR 0020) 한 번 띄운 환경에서 분할은 두 번까지다.
+  node-4:
+    <<: *node
+    profiles: [scale]
+    command: /x2/node --config /config/node-4.toml
+  node-5:
+    <<: *node
+    profiles: [scale]
+    command: /x2/node --config /config/node-5.toml
+  node-6:
+    <<: *node
+    profiles: [scale]
+    command: /x2/node --config /config/node-6.toml
+  node-7:
+    <<: *node
+    profiles: [scale]
+    command: /x2/node --config /config/node-7.toml
 
   # 시험 도구. up으로는 뜨지 않고 docker compose run으로 돈다.
   batch_check:

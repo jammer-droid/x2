@@ -58,13 +58,8 @@ impl Default for Config {
     }
 }
 
-/// tick에 끝나지 않은 구역 배치와 생길 구역을 ZoneLayout으로 모든 gw에 보낸다. gw는 풀지 않고 모든 클라이언트에 넘긴다.
-fn zone_layout(
-    zones: &Zones,
-    tick: u64,
-    nodes: &HashMap<PeerId, (u32, PeerSender)>,
-    gws: &HashMap<PeerId, PeerSender>,
-) {
+/// tick에 끝나지 않은 구역 배치와 생길 구역을 담은 ZoneLayout Packet
+fn layout_packet(zones: &Zones, tick: u64, nodes: &HashMap<PeerId, (u32, PeerSender)>) -> Bytes {
     // 생길 구역은 소유 node도 tick도 없다.
     let info = |zone,
                 Zone {
@@ -93,12 +88,22 @@ fn zone_layout(
             .map(|(zone, range)| info(zone, range))
             .collect(),
     };
-    let packet = Bytes::from(
+    Bytes::from(
         Packet {
             body: Some(Body::ZoneLayout(layout)),
         }
         .encode_to_vec(),
-    );
+    )
+}
+
+/// 구역 배치를 모든 gw에 보낸다. gw는 풀지 않고 모든 클라이언트에 넘긴다.
+fn send_layout_to_gws(
+    zones: &Zones,
+    tick: u64,
+    nodes: &HashMap<PeerId, (u32, PeerSender)>,
+    gws: &HashMap<PeerId, PeerSender>,
+) {
+    let packet = layout_packet(zones, tick, nodes);
     for (gw, tx) in gws {
         if let Err(e) = tx.send(Channel::Ordered, packet.clone()) {
             warn!(peer = ?gw, error = %e, "send to gw failed");
@@ -158,7 +163,7 @@ fn zone_owner_changed(
             gws,
         );
     }
-    zone_layout(zones, now_tick, nodes, gws);
+    send_layout_to_gws(zones, now_tick, nodes, gws);
 }
 
 /// entity table이 돌려준 보낼 것을 보낸다.
@@ -302,7 +307,7 @@ async fn run(
                         // 가장 최근에 정해진 구역 배치에 든 구역의 소유 node가 아니었으면 클라이언트에 알릴 것이 없다.
                         match zones.left(peer, micros()) {
                             Left::Handoff(h) => zone_owner_changed(h, now_tick(), &zones, &nodes, &gws, &mut entities),
-                            Left::LayoutChanged => zone_layout(&zones, now_tick(), &nodes, &gws),
+                            Left::LayoutChanged => send_layout_to_gws(&zones, now_tick(), &nodes, &gws),
                             Left::Unchanged => {}
                         }
                     }
@@ -325,7 +330,8 @@ async fn run(
                             }) => {
                                 let zone = zones.zone_of(request.x, request.y);
                                 let owner = zones.owner(zone).map(|p| (p, nodes[&p].0));
-                                send(entities.spawn((peer, client), request, zone, owner), &nodes, &gws);
+                                let outs = entities.spawn((peer, client), request, zone, owner, || layout_packet(&zones, now_tick(), &nodes));
+                                send(outs, &nodes, &gws);
                             }
                             // 분할과 병합은 생길 구역을 알리고 node의 join을 기다린다. 받지 않은 요청은 이유를 남기고 버린다.
                             // 분할 선은 요청한 순간 hub가 아는 entity 위치로 정한다.
@@ -334,7 +340,7 @@ async fn run(
                             }) => match zones.split(zone, entities.positions(), micros()) {
                                 Ok(cut) => {
                                     info!(?peer, client, zone, axis = ?cut.axis, at = cut.at, counts = ?cut.counts, new = ?cut.zones, "split");
-                                    zone_layout(&zones, now_tick(), &nodes, &gws);
+                                    send_layout_to_gws(&zones, now_tick(), &nodes, &gws);
                                 }
                                 Err(reason) => warn!(?peer, client, zone, ?reason, "split refused"),
                             },
@@ -343,7 +349,7 @@ async fn run(
                             }) => match zones.merge(a, b, micros()) {
                                 Ok(new) => {
                                     info!(?peer, client, a, b, ?new, "merge");
-                                    zone_layout(&zones, now_tick(), &nodes, &gws);
+                                    send_layout_to_gws(&zones, now_tick(), &nodes, &gws);
                                 }
                                 Err(reason) => warn!(?peer, client, a, b, ?reason, "merge refused"),
                             },
