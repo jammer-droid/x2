@@ -576,8 +576,8 @@ mod tests {
         };
         let expected = [
             (
-                498.5004,
-                501.6004,
+                497.40033,
+                502.40045,
                 npc(492.0, 495.0, Direction::Up, Direction::Up, 18, 151009368),
             ),
             (

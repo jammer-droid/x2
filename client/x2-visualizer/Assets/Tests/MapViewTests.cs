@@ -264,4 +264,27 @@ public class MapViewTests
             }
         }
     }
+
+    [Test]
+    public void ScatterFillsTheCountFromTilesReachableFromTheStart()
+    {
+        // 물이 둘러싼 빈틈은 막히지 않았지만 시작 지점 (0, 0)에서 걸어 닿지 못한다.
+        var map = Map(
+            "............",
+            "....~~~~~...",
+            "....~...~...",
+            "....~...~...",
+            "....~~~~~...",
+            "............");
+        var at = map.Scatter(6.5f, 3, 30, 5);
+        Assert.AreEqual(30, at.Length);
+        Assert.AreEqual(30, at.Distinct().Count());
+        foreach (var (px, py) in at)
+        {
+            Assert.IsFalse(px >= 4 && px < 9 && py >= 1 && py < 5, $"({px}, {py})");
+            Assert.That(Math.Sqrt((px - 6.5f) * (px - 6.5f) + (py - 3) * (py - 3)), Is.LessThanOrEqualTo(5), $"({px}, {py})");
+        }
+        // 반경 안이 모두 빈틈이면 놓을 자리가 없다.
+        Assert.IsEmpty(map.Scatter(6.5f, 3, 10, 1));
+    }
 }
