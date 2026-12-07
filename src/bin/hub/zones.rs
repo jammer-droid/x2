@@ -93,6 +93,7 @@ impl Procedure {
 pub struct Handoff {
     pub old: Vec<(u32, Option<PeerId>)>, // 옛 구역과 그 소유 node
     pub new: Vec<(u32, PeerId)>,         // 새 구역과 소유 node
+    pub gone: Vec<u32>,                  // from_tick부터 없어지는 옛 구역. node 교체에서는 비었다.
     pub from_tick: u64,
     pub rtt: u64, // T를 정한 RTT(µs)
 }
@@ -288,7 +289,7 @@ impl Zones {
 
     /// 구역 zone을 now(µs)에 둘로 나누기를 요청받았다. positions는 entity의 위치이고, 구역 안의 것만 본다.
     /// 축마다 위치의 중앙값을 지나는 선을 후보로 두고, 위치가 더 넓게 퍼진 축(같으면 x)의 선으로 자른다.
-    /// 가운데 두 값의 가운데에 선을 두므로 두 조각의 entity 수는 많아야 하나 차이 난다.
+    /// 선은 가운데 두 값 lo 초과 hi 이하이고 선 위의 entity는 큰 쪽 조각에 들어, 두 조각의 entity 수는 많아야 하나 차이 난다.
     pub fn split(
         &mut self,
         zone: u32,
@@ -309,7 +310,8 @@ impl Zones {
         let line = |v: &mut Vec<f32>, [a, b]: [f32; 2]| {
             v.sort_by(f32::total_cmp);
             let (lo, hi) = (v[n / 2 - 1], v[n / 2]);
-            let at = (lo + hi) / 2.0;
+            // 이웃한 두 f32의 가운데는 lo로 반올림될 수 있다. 그러면 lo의 entity가 큰 쪽으로 가므로 선을 lo 위로 올린다.
+            let at = ((lo + hi) / 2.0).max(lo.next_up());
             (lo < hi && a < at && at < b).then_some((v[n - 1] - v[0], at))
         };
         let (axis, at, sorted) = match (line(&mut xs, range.x), line(&mut ys, range.y)) {
@@ -459,9 +461,11 @@ impl Zones {
             .iter()
             .map(|&z| (z as u32, self.slots[z].owner.node))
             .collect();
+        let mut gone = Vec::new();
         for &z in &p.old {
             if !p.new.iter().any(|n| n.zone == z) {
                 self.slots[z].dies = Some(from_tick);
+                gone.push(z as u32);
             }
         }
         let new = p
@@ -484,6 +488,7 @@ impl Zones {
         Handoff {
             old,
             new,
+            gone,
             from_tick,
             rtt,
         }
@@ -687,6 +692,18 @@ mod tests {
         (0..6)
             .map(|i| (100.0 + 10.0 * i as f32, 300.0 + (i % 3) as f32))
             .collect()
+    }
+
+    #[test]
+    fn split_halves_two_entities_at_neighbouring_floats() {
+        let (mut zones, now) = owned_grid();
+        // 두 x의 가운데가 f32로 반올림되면 작은 쪽 값이 된다.
+        let positions = [(1.0, 300.0), (1.0f32.next_up(), 300.0)];
+
+        let cut = zones.split(0, positions, now).unwrap();
+
+        assert_eq!(cut.axis, Axis::X);
+        assert_eq!(cut.counts, [1, 1]);
     }
 
     #[test]

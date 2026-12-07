@@ -250,11 +250,7 @@ fn zone_owner_changed(
         "handoff"
     );
     let owned = new.iter().map(|&(&zone, node)| (zone, Some(node)));
-    let gone = h
-        .old
-        .iter()
-        .filter(|(zone, _)| !h.new.iter().any(|(z, _)| z == zone))
-        .map(|&(zone, _)| (zone, None));
+    let gone = h.gone.iter().map(|&zone| (zone, None));
     for (zone, node) in owned.chain(gone) {
         let owner = Bytes::from(
             Packet {
