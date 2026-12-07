@@ -174,7 +174,7 @@ fn spec(kind: TileKind) -> TileSpec {
         width,
         height,
         ground: ground as i32,
-        blocks: matches!(kind, Water | Tree | BigTree | House),
+        blocks: matches!(kind, Water | Tree | BigTree | House | Shop),
     }
 }
 
@@ -505,9 +505,17 @@ mod tests {
         }
     }
 
-    /// 물과, 나무와 집의 그림이 덮는 칸이 모두 막힌 칸이고, 그 밖의 칸은 막히지 않는다. 꽃과 시작 지점은 막히지 않는다.
+    /// spawn 목록의 모든 자리는 막힌 칸이 아니다.
     #[test]
-    fn water_and_the_tiles_under_trees_and_houses_block_and_nothing_else_does() {
+    fn nothing_spawns_on_a_blocked_tile() {
+        for s in spawns().spawns {
+            assert!(!blocked(s.x, s.y), "({}, {})", s.x, s.y);
+        }
+    }
+
+    /// 물과, 나무와 집과 가게의 그림이 덮는 칸이 모두 막힌 칸이고, 그 밖의 칸은 막히지 않는다. 꽃과 시작 지점은 막히지 않는다.
+    #[test]
+    fn water_and_the_tiles_under_trees_houses_and_shops_block_and_nothing_else_does() {
         let mut blocking = 0;
         for y in 0..SIZE {
             for x in 0..SIZE {
@@ -515,7 +523,7 @@ mod tests {
                 let spec = kind_spec(at(x, y));
                 assert_eq!(
                     spec.blocks,
-                    matches!(kind, Water | Tree | BigTree | House),
+                    matches!(kind, Water | Tree | BigTree | House | Shop),
                     "{kind:?}"
                 );
                 if !spec.blocks {
