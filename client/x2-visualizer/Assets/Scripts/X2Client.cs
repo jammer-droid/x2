@@ -321,7 +321,9 @@ public class X2Client : MonoBehaviour
                     loading.gameObject.SetActive(false);
                     break;
                 case Packet.BodyOneofCase.EntityState:
-                    Receive(packet.EntityState);
+                    // 맵을 받기 전에는 게임 화면이 없다(docs/adr/0017). node가 tick마다 모든 entity의 상태를 보내니 버려도 다음 것이 채운다.
+                    if (view != null)
+                        Receive(packet.EntityState);
                     break;
                 case Packet.BodyOneofCase.Spawned:
                     mine = packet.Spawned.Id;
