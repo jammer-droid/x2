@@ -391,9 +391,9 @@ public class X2Client : MonoBehaviour
                 renderer.sprite = monsterSprite;
             entities.Add(u.Id, e);
         }
-        e.received.Receive(u.Tick, u.X, u.Y, state.Zone, player, Time.time);
+        e.received.Receive(state, player, Time.time);
         if (u.Id == mine)
-            prediction.Receive(u.Tick, u.X, u.Y, player);
+            prediction.Receive(u, player);
     }
 
     /// Space를 누르면 내 플레이어에게 공격 메시지를 Unordered로 보내고, 그 로직 tick부터 공격하는 그림을 그린다(docs/adr/0023).

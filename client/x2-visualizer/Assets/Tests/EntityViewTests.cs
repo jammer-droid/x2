@@ -3,19 +3,18 @@ using X2.Visualizer;
 
 public class EntityViewTests
 {
-    /// 한 sim tick이 0.1초이고 공격이 3 tick 이어지는 맵
-    static EntityView Start() =>
-        new(new MapView(new MapContent { Width = 1000, Height = 1000, Speed = 10, SimTick = 0.1f, AttackTicks = 3, MaxHp = 100 }));
+    /// tick에 (x, y)에 있다는 구역 0의 EntityState
+    static X2.EntityState State(ulong tick, float x, float y) => new() { Update = new X2.Update { Tick = tick, X = x, Y = y } };
 
     [Test]
     public void AnOlderWalkArrivingAfterAnAttackKeepsThePositionAndFacing()
     {
-        var entity = Start();
+        var entity = new EntityView(TestMap.Create());
         // tick 11에 (5, 5)에 서서 오른쪽을 친다.
-        entity.Receive(11, 5, 5, 0, new Player { Facing = Direction.Right, AttackUntil = 13, Hp = 100 }, 0);
+        entity.Receive(State(11, 5, 5), new Player { Facing = Direction.Right, AttackUntil = 13, Hp = 100 }, 0);
 
         // 한 tick 앞선 왼쪽 걸음이 늦게 온다.
-        entity.Receive(10, 4, 5, 0, new Player { Direction = Direction.Left, Facing = Direction.Left, Hp = 100 }, 0.05f);
+        entity.Receive(State(10, 4, 5), new Player { Direction = Direction.Left, Facing = Direction.Left, Hp = 100 }, 0.05f);
 
         Assert.AreEqual((5f, 5f), entity.At(0.2f));
         Assert.AreEqual(Direction.Right, entity.Facing.Look);

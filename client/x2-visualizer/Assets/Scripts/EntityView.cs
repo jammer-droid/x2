@@ -21,17 +21,18 @@ public class EntityView
     public uint Hp { get; private set; }
     public uint Exp { get; private set; }
 
-    /// now(초)에 받은 tick의 EntityState. 받아들인 것보다 tick이 작으면 버린다.
+    /// now(초)에 받은 EntityState. player는 그 게임 상태를 푼 것이다. 받아들인 것보다 tick이 작으면 버린다.
     /// 되살아나면 죽은 자리에서 이어 그리지 않고 되살아난 자리에 바로 놓는다.
-    public void Receive(ulong tick, float x, float y, uint zone, Player player, float now)
+    public void Receive(X2.EntityState state, Player player, float now)
     {
-        if (tick < this.tick)
+        var u = state.Update;
+        if (u.Tick < tick)
             return;
-        from = Hp == 0 && player.Hp > 0 ? (x, y) : At(now);
-        to = (x, y);
+        from = Hp == 0 && player.Hp > 0 ? (u.X, u.Y) : At(now);
+        to = (u.X, u.Y);
         at = now;
-        this.tick = tick;
-        Zone = zone;
+        tick = u.Tick;
+        Zone = state.Zone;
         // 게임 상태의 방향으로 걷는지와 보는 쪽을 정한다. 서 있으면 게임 상태의 보는 쪽을 본다.
         Facing = Facing.Face(player.Direction);
         if (player.Facing != Direction.None)
