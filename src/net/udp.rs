@@ -1059,6 +1059,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn serve_ignores_unpadded_request() {
+        let (server_addr, _events_rx, shutdown_tx, handle) =
+            spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
+        let client = client_socket(server_addr).await;
+
+        // crc32 + type + client_salt만 있는 13B request에는 그보다 큰 challenge로 답하지 않는다.
+        let mut unpadded = Control::Request { client_salt: 1 }.encode()[..13].to_vec();
+        packet::write_crc(&mut unpadded);
+        client.send(&unpadded).await.unwrap();
+        let challenge = recv_packet(&client, Duration::from_millis(100), |p, _| {
+            matches!(p, Packet::Control(Control::Challenge { .. }))
+        });
+        assert!(challenge.await.is_none());
+
+        // 패딩한 request에는 답한다.
+        request(&client, 1).await;
+
+        let _ = shutdown_tx.send(());
+        handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
     async fn serve_resends_accept_for_repeated_response() {
         let (server_addr, mut events_rx, shutdown_tx, handle) =
             spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;

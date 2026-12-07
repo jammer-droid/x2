@@ -12,4 +12,5 @@
 - 연결은 token(`client_salt ^ server_salt`)이 가리킨다. 연결 뒤의 모든 패킷이 token을 싣고, token이 다른 패킷은 같은 주소에서 와도 버린다. 같은 주소에서 다른 token의 response가 오면 이전 연결을 `Replaced`로 끊는다. `PeerSender`도 token을 들어, 이전 연결의 sender로 보낸 메시지가 새 연결로 나가지 않는다.
 - 모든 datagram 맨 앞에 crc32가 붙는다. crc32는 `PROTOCOL_ID`를 먼저 넣고 계산하고, `PROTOCOL_ID`는 싣지 않는다. 받는 쪽은 type을 읽기 전에 우리 패킷인지부터 가린다. 손상과 다른 프로토콜은 거르지만 위조는 막지 않는다.
 - `Connected`는 서버가 response를 검증했을 때, 클라이언트가 accept를 받았을 때 낸다. 클라이언트만 tick마다 다시 보내고 서버는 받은 패킷에 답만 한다. 상태가 바뀌어도 다음 tick에 보내서 연결에 tick 하나가 더 든다.
-- 요청 패딩, challenge 만료, disconnect 반복 전송, 슬롯 상한, 암호화는 X2-2에 있다.
+- request와 response는 datagram 전체를 1024B로 0을 채워 보내고, 서버는 길이가 1024B가 아니면 버린다. 패딩 내용은 보지 않는다. 주소를 위조한 request가 그보다 큰 challenge(21B)를 끌어내지 못해 서버가 증폭기로 쓰이지 않는다. 대신 핸드셰이크 동안 클라이언트가 tick마다 다시 보내는 패킷이 1024B다.
+- challenge 만료, disconnect 반복 전송, 슬롯 상한, 암호화는 X2-2에 있다.
