@@ -16,7 +16,7 @@ message Player {
   Direction direction = 1;
   Npc npc = 2; // 있으면 NPC다
   Monster monster = 3; // 있으면 몬스터다
-  Direction facing = 4; // 보는 쪽. 플레이어가 마지막으로 걸은 쪽이고, 걷기 전에는 아래다. 공격은 이쪽 앞을 친다
+  Direction facing = 4; // 보는 쪽. 마지막으로 걸은 쪽이고 쫓는 몬스터는 대상 쪽이다. 플레이어는 걷기 전에 아래다. 공격은 이쪽 앞을 친다
   uint64 attack_until = 5; // 공격이 끝나는 tick 번호. 이 tick 전까지 공격하고, 그 전에 닿은 공격 메시지는 무시한다
   uint32 hp = 6; // 0이면 죽어 있다. 죽은 entity는 움직이지 않고 맞지 않는다
   uint64 respawn_at = 7; // 죽었으면 되살아나는 tick 번호

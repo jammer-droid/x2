@@ -123,8 +123,7 @@ public class X2Client : MonoBehaviour
         public float at; // to를 받은 시각
         public uint zone; // to를 담은 구역 번호
         public Sprite[] walk; // 캐릭터의 걷는 그림. 열 × 4 + 프레임 순서다.
-        public int facing; // 보는 쪽의 열
-        public Direction look = Direction.Down; // 보는 쪽. 공격하는 그림을 이쪽 앞에 그린다.
+        public Direction look = Direction.Down; // 보는 쪽. 걷는 그림은 이쪽 열이고, 공격하는 그림을 이쪽 앞에 그린다.
         public bool walking;
         public bool monster; // 게임 상태에 몬스터가 있다. 몬스터 그림 한 장을 left대로 좌우로 뒤집어 그린다.
         public bool left; // 마지막으로 왼쪽이나 오른쪽으로 걸은 쪽이 왼쪽이다.
@@ -147,7 +146,6 @@ public class X2Client : MonoBehaviour
         public void Look(Direction direction)
         {
             look = direction;
-            facing = columns[(int)direction];
             if (direction is Direction.Left or Direction.Right)
                 left = direction == Direction.Left;
         }
@@ -584,19 +582,19 @@ public class X2Client : MonoBehaviour
                 var (_, direction, at) = history[t % History];
                 p = Vector2.Lerp(history[(t - 1) % History].at, at, progress);
                 e.Face(direction);
-                attacked = (long)t - ((long)attackUntil - view.AttackTicks) + progress;
+                attacked = view.SinceAttack(t, attackUntil, progress);
             }
             else
             {
                 var since = (Time.time - e.at) / view.SimTick;
                 p = Vector2.Lerp(e.from, e.to, since);
-                attacked = (long)e.tick - ((long)e.attackUntil - view.AttackTicks) + since;
+                attacked = view.SinceAttack(e.tick, e.attackUntil, since);
             }
             e.renderer.transform.position = p;
             if (e.monster)
                 e.renderer.flipX = e.left;
             else
-                e.renderer.sprite = e.walk[e.facing * 4 + (e.walking ? (int)(Time.time * WalkRate) % 4 : 0)];
+                e.renderer.sprite = e.walk[columns[(int)e.look] * 4 + (e.walking ? (int)(Time.time * WalkRate) % 4 : 0)];
             DrawSlash(e, attacked);
             var alive = e.hp > 0;
             e.renderer.enabled = e.marker.enabled = alive;
@@ -626,15 +624,9 @@ public class X2Client : MonoBehaviour
         if (!e.slash.enabled)
             return;
         e.slash.sprite = slashes[frame];
-        var (dx, dy, angle) = e.look switch
-        {
-            Direction.Up => (0, 1, 90),
-            Direction.Down => (0, -1, -90),
-            Direction.Left => (-1, 0, 180),
-            _ => (1, 0, 0),
-        };
+        var (dx, dy) = MapView.Toward(e.look);
         e.slash.transform.localPosition = new Vector3(dx, dy, -0.1f);
-        e.slash.transform.localRotation = Quaternion.Euler(0, 0, angle);
+        e.slash.transform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(dy, dx) * Mathf.Rad2Deg);
     }
 
     /// 화면에 걸친 조각 가운데 아직 채우지 않은 것을 채운다. 월드 전체는 타일 백만 칸이라 한 번에 채우지 않는다.

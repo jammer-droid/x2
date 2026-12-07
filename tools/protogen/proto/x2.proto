@@ -104,6 +104,9 @@ message Input {
 message EntityMessage {
   uint32 id = 1;
   bytes content = 2;
+  // 클라이언트가 보낸 것인가. hub가 클라이언트의 것을 넘길 때 켜고, 클라이언트가 적은 값은 덮어쓴다.
+  // node가 보낸 것과 되돌린 것은 그대로 둔다. 게임은 이것으로 클라이언트가 보낼 수 있는 내용만 받는다.
+  bool from_client = 3;
 }
 
 // gw→hub. 클라이언트가 보낸 채널 그대로. client는 gw가 매긴 클라이언트 번호다.

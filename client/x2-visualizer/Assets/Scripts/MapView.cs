@@ -66,20 +66,26 @@ public class MapView
     /// 맵에 실려 온 서버의 가득 찬 HP. HP 막대가 이것에 대한 비율이다.
     public uint MaxHp { get; }
 
+    /// direction 쪽으로 한 칸 가는 (x, y)의 변화. 서버의 toward(game/src/visualizer.rs)를 옮긴 것이고, None이면 가지 않는다.
+    public static (float dx, float dy) Toward(Direction direction) => direction switch
+    {
+        Direction.Up => (0f, 1f),
+        Direction.Down => (0f, -1f),
+        Direction.Left => (-1f, 0f),
+        Direction.Right => (1f, 0f),
+        _ => (0f, 0f),
+    };
+
     /// 서버의 걸음(game/src/visualizer.rs의 step)을 옮긴 것: 한 sim tick에 네 방향 가운데 하나로 맵에 실려 온 속도 × sim tick칸 가고,
     /// 월드 끝(맵 크기)에서 멈춘다. 장애물이 생기면 서버와 같은 맵으로 같은 검사를 여기서 한다.
     public (float x, float y) Step(float x, float y, Direction direction)
     {
-        var (dx, dy) = direction switch
-        {
-            Direction.Up => (0f, 1f),
-            Direction.Down => (0f, -1f),
-            Direction.Left => (-1f, 0f),
-            Direction.Right => (1f, 0f),
-            _ => (0f, 0f),
-        };
+        var (dx, dy) = Toward(direction);
         return (Math.Clamp(x + dx * speed * SimTick, 0, Width), Math.Clamp(y + dy * speed * SimTick, 0, Height));
     }
+
+    /// attackUntil에 끝나는 공격이 시작된 뒤, tick에서 since tick이 더 지난 때까지 지난 tick 수. 공격이 시작되기 전이면 음수다.
+    public float SinceAttack(ulong tick, ulong attackUntil, float since) => (long)tick - ((long)attackUntil - AttackTicks) + since;
 
     /// tick from에 (x, y)에 있던 것이 from 다음 tick부터 until까지 tick마다 direction으로 한 걸음씩 간 자리.
     /// 걸음 수를 tick을 빼서 구하지 않고 한 tick씩 세어, from이 until 이상이면 0걸음이고 부호 없는 tick이 넘치지 않는다.

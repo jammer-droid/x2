@@ -119,6 +119,19 @@ fn client_route(
         .and_then(|e| authority_of(zones, e, tick))
 }
 
+/// 클라이언트가 보낸 entity 메시지 m을 node에 넘길 패킷. 클라이언트가 from_client에 무엇을 적었든 켠다(docs/adr/0023).
+fn marked(m: EntityMessage) -> Bytes {
+    let m = EntityMessage {
+        from_client: true,
+        ..m
+    };
+    Packet {
+        body: Some(Body::EntityMessage(m)),
+    }
+    .encode_to_vec()
+    .into()
+}
+
 /// gone이 고른 entity를 table에서 지우고 Despawn을 모든 node와 gw에 보낸다.
 fn despawn(
     entities: &mut HashMap<u32, Entity>,
@@ -546,12 +559,13 @@ async fn run(
                                     warn!(peer = ?node, error = %e, "send to node failed");
                                 }
                             }
-                            // entity 메시지도 입력처럼 그 entity를 spawn한 클라이언트의 것만, 지금 tick의 권한 node에 받은 바이트 그대로 넘긴다(docs/adr/0023).
+                            // entity 메시지도 입력처럼 그 entity를 spawn한 클라이언트의 것만, 지금 tick의 권한 node에 넘긴다.
+                            // 클라이언트의 것으로 표시해 게임이 클라이언트가 보낼 수 있는 내용만 받게 한다(docs/adr/0023).
                             Ok(Packet {
-                                body: Some(Body::EntityMessage(EntityMessage { id, .. })),
+                                body: Some(Body::EntityMessage(m)),
                             }) => {
-                                if let Some(node) = client_route(&entities, &zones, (peer, client), id, now_tick())
-                                    && let Err(e) = nodes[&node].1.send(Channel::Unordered, payload)
+                                if let Some(node) = client_route(&entities, &zones, (peer, client), m.id, now_tick())
+                                    && let Err(e) = nodes[&node].1.send(Channel::Unordered, marked(m))
                                 {
                                     warn!(peer = ?node, error = %e, "send to node failed");
                                 }
@@ -690,5 +704,31 @@ mod tests {
         );
         assert_eq!(client_route(&entities, &zones, mine, 9, tick), None);
         assert_eq!(client_route(&entities, &zones, mine, 10, tick), None);
+    }
+
+    /// 클라이언트가 보낸 entity 메시지는 클라이언트가 무엇을 적었든 클라이언트의 것으로 표시해 node에 넘긴다. id와 내용은 그대로다.
+    #[test]
+    fn a_client_entity_message_is_marked_as_from_a_client() {
+        for from_client in [false, true] {
+            let sent = EntityMessage {
+                id: 7,
+                content: Bytes::from_static(b"hit"),
+                from_client,
+            };
+            let Packet {
+                body: Some(Body::EntityMessage(forwarded)),
+            } = Packet::decode(marked(sent)).unwrap()
+            else {
+                panic!("not an entity message")
+            };
+            assert_eq!(
+                forwarded,
+                EntityMessage {
+                    id: 7,
+                    content: Bytes::from_static(b"hit"),
+                    from_client: true,
+                }
+            );
+        }
     }
 }
