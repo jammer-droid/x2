@@ -128,9 +128,30 @@ impl Disconnects {
     }
 }
 
-// challenge 패킷에 담을 server salt를 계산한다.
-fn server_salt(secret: &RandomState, addr: SocketAddr, client_salt: u64) -> u64 {
-    secret.hash_one((addr, client_salt))
+/// challenge가 유효한 구간의 길이. response는 지금 구간이나 바로 앞 구간에 만든 challenge만 받으므로 challenge는 만든 뒤 5~10초 동안 쓸 수 있다.
+const CHALLENGE_EPOCH: Duration = Duration::from_secs(5);
+
+// challenge 패킷에 담을 server salt를 계산한다. epoch는 started 뒤 지난 CHALLENGE_EPOCH 수다.
+fn server_salt(secret: &RandomState, epoch: u64, addr: SocketAddr, client_salt: u64) -> u64 {
+    secret.hash_one((epoch, addr, client_salt))
+}
+
+// response에 실려 온 server_salt가 지금 epoch나 바로 앞 epoch로 만든 것인지 본다.
+fn server_salt_matches(
+    secret: &RandomState,
+    epoch: u64,
+    addr: SocketAddr,
+    client_salt: u64,
+    echoed: u64,
+) -> bool {
+    echoed == server_salt(secret, epoch, addr, client_salt)
+        || epoch
+            .checked_sub(1)
+            .is_some_and(|prev| echoed == server_salt(secret, prev, addr, client_salt))
+}
+
+fn challenge_epoch(started: Instant, now: Instant) -> u64 {
+    now.duration_since(started).as_secs() / CHALLENGE_EPOCH.as_secs()
 }
 
 /// shutdown이 끝날 때까지 연결을 받고 연결된 peer와 패킷을 주고받는다.
@@ -158,6 +179,7 @@ pub async fn serve<F: Future>(
 
     let socket = Socket::new(socket, peer_kind);
     let secret = RandomState::new(); // server secret key
+    let started = Instant::now(); // challenge epoch의 기준
     let mut table = PeerTable::new(timeout, Retransmits::new(peer_kind));
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Out)>();
     let mut recv_buf = BytesMut::with_capacity(CHUNK);
@@ -190,15 +212,16 @@ pub async fn serve<F: Future>(
                 let now = Instant::now();
                 match packet {
                     // 1. Client: Request -> Server: Challenge
-                    // 상태를 남기지 않고 challenge로 답만 한다. 같은 request에는 같은 challenge가 간다.
+                    // 상태를 남기지 않고 challenge로 답만 한다. 같은 epoch 안에서는 같은 request에 같은 challenge가 간다.
                     Packet::Control(Control::Request { client_salt }) => {
-                        let challenge = Control::Challenge { client_salt, server_salt: server_salt(&secret, addr, client_salt) };
+                        let epoch = challenge_epoch(started, now);
+                        let challenge = Control::Challenge { client_salt, server_salt: server_salt(&secret, epoch, addr, client_salt) };
                         socket.send(addr, [challenge.encode()]).await;
                     }
                     // 2. Client: Response -> Server: Connected
                     Packet::Control(Control::Response { client_salt, server_salt: echoed }) => {
-                        // 이 주소로 보낸 challenge를 받은 상대만 맞는 server_salt를 싣는다.
-                        if echoed != server_salt(&secret, addr, client_salt) {
+                        // 이 주소로 보낸 challenge를 받은 상대만 맞는 server_salt를 싣는다. 앞 epoch보다 오래된 challenge는 버린다.
+                        if !server_salt_matches(&secret, challenge_epoch(started, now), addr, client_salt, echoed) {
                             continue;
                         }
                         let token = client_salt ^ echoed;   // 서버 <-> 클라이언트 사이 서명용 토큰
@@ -1045,14 +1068,43 @@ mod tests {
         handle.await.unwrap().unwrap();
     }
 
+    #[test]
+    fn server_salt_matches_current_and_previous_epoch_only() {
+        let secret = RandomState::new();
+        let addr: SocketAddr = "127.0.0.1:9".parse().unwrap();
+        let salt = server_salt(&secret, 7, addr, 1);
+
+        assert!(server_salt_matches(&secret, 7, addr, 1, salt));
+        assert!(server_salt_matches(&secret, 8, addr, 1, salt));
+        assert!(!server_salt_matches(&secret, 9, addr, 1, salt));
+    }
+
     #[tokio::test]
-    async fn serve_answers_same_request_with_same_challenge() {
-        let (server_addr, _events_rx, shutdown_tx, handle) =
+    async fn serve_accepts_response_to_earlier_duplicate_challenge() {
+        let (server_addr, mut events_rx, shutdown_tx, handle) =
             spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
         let client = client_socket(server_addr).await;
 
-        // 서버가 기억하지 않아도 다시 계산한 값이 같다. 늦게 온 중복 challenge로 만든 response도 맞는다.
-        assert_eq!(request(&client, 1).await, request(&client, 1).await);
+        // 서버는 challenge를 기억하지 않는다. 같은 request를 다시 보낸 뒤에도 앞 challenge로 만든 response가 맞는다.
+        let server_salt = request(&client, 1).await;
+        request(&client, 1).await;
+        client
+            .send(
+                &Control::Response {
+                    client_salt: 1,
+                    server_salt,
+                }
+                .encode(),
+            )
+            .await
+            .unwrap();
+        let accept = Packet::Control(Control::Accept {
+            token: 1 ^ server_salt,
+        });
+        recv_packet(&client, Duration::from_secs(1), |p, _| *p == accept)
+            .await
+            .expect("timed out waiting for accept");
+        expect_connected(&mut events_rx).await;
 
         let _ = shutdown_tx.send(());
         handle.await.unwrap().unwrap();
