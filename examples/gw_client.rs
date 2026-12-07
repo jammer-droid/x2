@@ -1,3 +1,4 @@
+use std::io::BufRead;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -6,14 +7,18 @@ use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 use x2::error::Result;
-use x2::net::{Channel, Event, udp};
+use x2::net::{Channel, Event, PeerSender, udp};
 use x2::proto::packet::Body;
-use x2::proto::{EntityState, Packet, Spawn};
+use x2::proto::{EntityState, Merge, Packet, Spawn, Split, ZoneInfo, ZoneLayout};
 
 const GW_TIMEOUT: Duration = Duration::from_secs(10);
 const GW_NET_TICK: Duration = Duration::from_millis(50);
 
-/// gw에 붙어 (250, 500)에 entity 하나를 spawn하고, 받은 메시지를 출력한다. Unity 화면이 비었을 때 서버 쪽 경로를 따로 확인한다.
+/// gw에 붙어 표준 입력의 명령을 한 줄씩 보내고, 받은 메시지를 출력한다. Unity 없이 서버 쪽 경로를 따로 확인한다.
+/// 명령:
+///   spawn x y [n]  (x, y)부터 1 간격 격자에 entity n개(기본 1)를 spawn한다
+///   split zone     구역 zone의 분할을 요청한다
+///   merge a b      구역 a와 b의 병합을 요청한다
 /// 사용: cargo run --example gw_client [gw 주소, 기본 127.0.0.1:9003]
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -41,14 +46,8 @@ async fn main() -> Result<()> {
         match event {
             Event::Connected { peer, tx } => {
                 info!(?peer, "connected to gw");
-                let spawn = Packet {
-                    body: Some(Body::Spawn(Spawn {
-                        id: 0,
-                        x: 250.0,
-                        y: 500.0,
-                    })),
-                };
-                tx.send_now(Channel::Ordered, spawn.encode_to_vec().into())?;
+                // 표준 입력은 막히는 읽기라 런타임 밖 스레드에서 읽는다. main이 끝나면 함께 끝난다.
+                std::thread::spawn(move || commands(tx));
             }
             Event::Message {
                 channel, payload, ..
@@ -59,13 +58,37 @@ async fn main() -> Result<()> {
                             update: Some(u),
                             zone,
                         })),
-                }) => info!(?channel, id = u.id, x = u.x, y = u.y, zone, "state"),
+                }) => info!(
+                    ?channel,
+                    id = u.id,
+                    tick = u.tick,
+                    x = u.x,
+                    y = u.y,
+                    zone,
+                    "state"
+                ),
                 Ok(Packet {
                     body: Some(Body::Spawned(s)),
                 }) => info!(id = s.id, "spawned"),
                 Ok(Packet {
                     body: Some(Body::Despawn(d)),
                 }) => info!(id = d.id, "despawn"),
+                Ok(Packet {
+                    body: Some(Body::ZoneLayout(ZoneLayout { zones, pending })),
+                }) => {
+                    let show = |zones: Vec<ZoneInfo>| {
+                        zones
+                            .iter()
+                            .map(|z| {
+                                format!(
+                                    "{} x={}..{} y={}..{} node={:?}",
+                                    z.zone, z.x_min, z.x_max, z.y_min, z.y_max, z.node
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                    };
+                    info!(zones = ?show(zones), pending = ?show(pending), "zone layout");
+                }
                 Ok(packet) => warn!(?packet, "unexpected packet"),
                 Err(e) => warn!(error = %e, "bad packet"),
             },
@@ -74,4 +97,48 @@ async fn main() -> Result<()> {
         }
     }
     net.await.expect("udp::connect panicked")
+}
+
+/// 표준 입력의 명령을 Packet으로 바꿔 gw에 보낸다. 풀지 못한 줄은 버린다.
+fn commands(tx: PeerSender) {
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { return };
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let arg = |i: usize| words.get(i).copied().unwrap_or("");
+        let packets: Vec<Body> = match words.first() {
+            Some(&"spawn")
+                if let (Ok(x), Ok(y)) = (arg(1).parse::<f32>(), arg(2).parse::<f32>()) =>
+            {
+                let n: usize = arg(3).parse().unwrap_or(1);
+                let side = (n as f32).sqrt().ceil() as usize;
+                (0..n)
+                    .map(|i| {
+                        Body::Spawn(Spawn {
+                            id: 0,
+                            x: x + (i % side) as f32,
+                            y: y + (i / side) as f32,
+                        })
+                    })
+                    .collect()
+            }
+            Some(&"split") if let Ok(zone) = arg(1).parse() => vec![Body::Split(Split { zone })],
+            Some(&"merge") if let (Ok(a), Ok(b)) = (arg(1).parse(), arg(2).parse()) => {
+                vec![Body::Merge(Merge { a, b })]
+            }
+            _ => {
+                warn!(line, "unknown command");
+                continue;
+            }
+        };
+        info!(line, "sent");
+        for body in packets {
+            let packet = Packet { body: Some(body) };
+            if tx
+                .send_now(Channel::Ordered, packet.encode_to_vec().into())
+                .is_err()
+            {
+                return;
+            }
+        }
+    }
 }
