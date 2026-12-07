@@ -19,7 +19,7 @@ flowchart LR
 
 - `x2-game`: 게임 계층. `x2`의 `Game`을 구현하고, `node`를 실행한다.
 - 맵은 `cargo run --bin map`을 호출해 `config/map.bin`으로 만든다. gw가 그 파일을 로드하고 클라이언트에게 보낸다.
-- 같은 명령이 NPC의 spawn 목록을 `config/spawns.bin`으로 만든다. hub가 시작할 때 그 파일을 읽어 spawn한다.
+- 같은 명령이 NPC와 몬스터의 spawn 목록을 `config/spawns.bin`으로 만든다. hub가 시작할 때 그 파일을 읽어 spawn한다.
 
 ### 클라이언트(`client/`)
 
@@ -30,6 +30,7 @@ cargo rustc --lib --release --crate-type cdylib && cp target/release/libx2.dylib
 ```
 
 - 스프라이트(`Assets/Tiles`, `Assets/Characters`)는 [Ninja Adventure pack](https://pixel-boy.itch.io/ninja-adventure-asset-pack)(CC0)을 사용한다.
+- 몬스터 스프라이트(`Assets/Creatures`)는 Clint Bellanger의 [Tiny Creatures](https://opengameart.org/content/tiny-creatures)(CC0)를 사용한다.
 
 ### 툴(`tools/`)
 

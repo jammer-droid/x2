@@ -486,6 +486,7 @@ MonoBehaviour:
   - {fileID: 2800000, guid: 39dc291d0b23f8d3f28877def9f2933c, type: 3}
   - {fileID: 2800000, guid: 7127d2df6ed7db82fc98d86455a79b65, type: 3}
   - {fileID: 2800000, guid: b55387ac49226f2786a1b7e0ee615a90, type: 3}
+  monster: {fileID: 2800000, guid: 7d5d51b647f341cd863ee819c0746867, type: 3}
 --- !u!4 &1940297242
 Transform:
   m_ObjectHideFlags: 0

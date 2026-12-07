@@ -1,4 +1,4 @@
-//! visualizer 게임의 맵을 만든다. 바닥을 깔고, 마을을 놓고, 남은 풀밭에 자연을 놓는다. 마을에 둘 NPC의 spawn 목록도 만든다.
+//! visualizer 게임의 맵을 만든다. 바닥을 깔고, 마을을 놓고, 남은 풀밭에 자연을 놓는다. 마을의 NPC와 사냥터의 몬스터를 두는 spawn 목록도 만든다.
 
 use prost::Message;
 use x2::SIM_TICK;
@@ -6,8 +6,8 @@ use x2::proto::{Spawn, Spawns};
 use x2::world::WORLD_MAX;
 
 use crate::proto::TileKind::{self, *};
-use crate::proto::{MapContent, Npc, Player, TileSpec};
-use crate::visualizer::SPEED;
+use crate::proto::{MapContent, Monster, Npc, Player, TileSpec};
+use crate::visualizer::{GROUNDS, SPEED};
 
 /// 맵 한 변의 타일 수
 const SIZE: i32 = WORLD_MAX as i32;
@@ -34,6 +34,8 @@ const VILLAGES: [(i32, i32); 9] = {
 const VILLAGE: i32 = 26;
 /// 마을 한가운데에서 광장 끝까지의 칸 수
 const PLAZA: i32 = 6;
+/// 사냥터마다 두는 몬스터 수
+const MONSTERS: i32 = 6;
 
 /// 맵 하나를 만든다. 같은 코드는 늘 같은 맵을 만든다.
 pub fn generate() -> MapContent {
@@ -61,31 +63,63 @@ pub fn generate() -> MapContent {
     }
 }
 
-/// 마을마다 한가운데 둘레에 NPC 셋을 두는 spawn 목록. spawn되는 자리가 그 NPC의 집이다.
-pub fn npcs() -> Spawns {
-    let spawns = VILLAGES.iter().flat_map(|&(cx, cy)| {
+/// 마을마다 한가운데 둘레에 NPC 셋을, 사냥터마다 그 안에 흩어 몬스터 MONSTERS마리를 두는 spawn 목록.
+/// NPC는 spawn되는 자리가 집이다.
+pub fn spawns() -> Spawns {
+    let npcs = VILLAGES.iter().flat_map(|&(cx, cy)| {
         [(-3, 0), (3, 0), (0, 3)].map(|(dx, dy)| {
-            let (x, y) = ((cx + dx) as f32, (cy + dy) as f32);
+            let (x, y) = (cx + dx, cy + dy);
             let npc = Npc {
-                home_x: x,
-                home_y: y,
+                home_x: x as f32,
+                home_y: y as f32,
                 ticks: 0,
-                seed: hash(cx + dx, cy + dy) | 1,
+                seed: hash(x, y) | 1,
             };
-            let content = Player {
-                direction: 0,
-                npc: Some(npc),
-            };
-            Spawn {
-                id: 0,
+            spawn(
                 x,
                 y,
-                content: content.encode_to_vec().into(),
-            }
+                Player {
+                    npc: Some(npc),
+                    ..Default::default()
+                },
+            )
         })
     });
+    let monsters = GROUNDS
+        .iter()
+        .enumerate()
+        .flat_map(|(ground, &(x0, y0, x1, y1))| {
+            (0..MONSTERS).map(move |i| {
+                let h = hash(ground as i32, i);
+                let x = x0 as i32 + (h % (x1 - x0) as u32) as i32;
+                let y = y0 as i32 + ((h >> 16) % (y1 - y0) as u32) as i32;
+                let monster = Monster {
+                    ground: ground as u32,
+                    ticks: 0,
+                    seed: h | 1,
+                };
+                spawn(
+                    x,
+                    y,
+                    Player {
+                        monster: Some(monster),
+                        ..Default::default()
+                    },
+                )
+            })
+        });
     Spawns {
-        spawns: spawns.collect(),
+        spawns: npcs.chain(monsters).collect(),
+    }
+}
+
+/// (x, y)에 content로 만드는 spawn 요청. id는 hub가 매긴다.
+fn spawn(x: i32, y: i32, content: Player) -> Spawn {
+    Spawn {
+        id: 0,
+        x: x as f32,
+        y: y as f32,
+        content: content.encode_to_vec().into(),
     }
 }
 
@@ -336,6 +370,20 @@ mod tests {
         let (x, y) = (MAP.start_x, MAP.start_y);
         assert!(x < MAP.width && y < MAP.height, "({x}, {y})가 맵 밖이다");
         assert_eq!(MAP.tiles[(y * MAP.width + x) as usize], Road as u8);
+    }
+
+    #[test]
+    fn hunting_grounds_are_outside_villages() {
+        for (x0, y0, x1, y1) in GROUNDS {
+            for (cx, cy) in VILLAGES {
+                let (vx0, vy0) = ((cx - VILLAGE) as f32, (cy - VILLAGE) as f32);
+                let (vx1, vy1) = ((cx + VILLAGE) as f32, (cy + VILLAGE) as f32);
+                assert!(
+                    x1 < vx0 || vx1 < x0 || y1 < vy0 || vy1 < y0,
+                    "사냥터 ({x0}, {y0})-({x1}, {y1})가 ({cx}, {cy})의 마을과 겹친다"
+                );
+            }
+        }
     }
 
     #[test]

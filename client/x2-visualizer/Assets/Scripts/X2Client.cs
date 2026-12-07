@@ -18,11 +18,13 @@ using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.Player
 public class X2Client : MonoBehaviour
 {
     [SerializeField] string gwAddress = "127.0.0.1:9003";
-    // 그림은 모두 Ninja Adventure pack(CC0)의 것이다. 칸은 16px이고 칸 사이에 틈이 없다.
+    // 몬스터 말고는 그림이 모두 Ninja Adventure pack(CC0)의 것이다. 칸은 16px이고 칸 사이에 틈이 없다.
     [SerializeField] Texture2D floor, water, nature, house; // 타일 시트: 풀과 길, 물, 나무와 풀꽃, 건물
     [SerializeField] Texture2D plant, ripples, flag; // 움직이는 그림: 꽃, 물결, 깃발. 프레임 4장이 옆으로 놓여 있다.
     // 캐릭터들의 걷는 그림. 칸이 4×4이고, 열은 아래·위·왼쪽·오른쪽을 보는 그림, 행은 걷는 프레임이다.
     [SerializeField] Texture2D[] characters;
+    // 몬스터 그림. Tiny Creatures(CC0)의 16×16 한 장이고 오른쪽을 본다. 걷는 프레임과 방향별 그림이 없다.
+    [SerializeField] Texture2D monster;
 
     [DllImport("x2")] static extern IntPtr x2_connect(string addr);
     [DllImport("x2")] static extern int x2_poll(IntPtr c, byte[] buf, UIntPtr cap);
@@ -115,13 +117,18 @@ public class X2Client : MonoBehaviour
         public Sprite[] walk; // 캐릭터의 걷는 그림. 열 × 4 + 프레임 순서다.
         public int facing; // 보는 쪽의 열
         public bool walking;
+        public bool monster; // 게임 상태에 몬스터가 있다. 몬스터 그림 한 장을 left대로 좌우로 뒤집어 그린다.
+        public bool left; // 마지막으로 왼쪽이나 오른쪽으로 걸은 쪽이 왼쪽이다.
 
         /// 걷는지와 보는 쪽을 direction으로 정한다. 서 있으면 보던 쪽을 그대로 본다.
+        /// 좌우를 보는 쪽은 왼쪽이나 오른쪽으로 걸을 때만 바뀌어, 위아래로 걸어도 그대로다.
         public void Face(Direction direction)
         {
             walking = direction != Direction.None;
             if (walking)
                 facing = columns[(int)direction];
+            if (direction is Direction.Left or Direction.Right)
+                left = direction == Direction.Left;
         }
     }
 
@@ -168,6 +175,7 @@ public class X2Client : MonoBehaviour
     Image mapScreen; // 전체 맵 화면. 화면을 어둡게 덮는 바탕이고 M으로 켜고 끈다.
     RawImage fullMap; // 전체 맵 화면 안의 맵 그림. 처음 켤 때 그린다.
     Sprite[][] walks; // 캐릭터마다 걷는 그림 16장. 열 × 4 + 프레임 순서다.
+    Sprite monsterSprite; // 몬스터 그림 한 장을 다 덮는 그림
     Tilemap ground, decor;
     TileBase[] grass; // 풀 바닥의 그림들. 칸마다 하나를 고른다.
     TileBase[] road, lake; // 길과 물의 그림. 이웃의 비트(Neighbors)마다 하나다.
@@ -184,6 +192,7 @@ public class X2Client : MonoBehaviour
             for (int k = 0; k < 16; k++)
                 walks[i][k] = Cell(characters[i], k / 4, k % 4);
         }
+        monsterSprite = Cell(monster, 0, 0);
         var grid = new GameObject("Map").AddComponent<Grid>();
         ground = Layer(grid, "Ground", 0);
         decor = Layer(grid, "Decor", 1);
@@ -350,6 +359,7 @@ public class X2Client : MonoBehaviour
     {
         var u = state.Update;
         var to = new Vector2(u.X, u.Y);
+        var player = Player.Parser.ParseFrom(u.State);
         if (!entities.TryGetValue(u.Id, out var e))
         {
             var renderer = new GameObject($"entity {u.Id}").AddComponent<SpriteRenderer>();
@@ -358,8 +368,10 @@ public class X2Client : MonoBehaviour
             var marker = new GameObject($"marker {u.Id}").AddComponent<Image>();
             marker.transform.SetParent(fullMap.transform, false);
             marker.rectTransform.sizeDelta = new Vector2(8, 8);
-            // entity마다 id로 캐릭터 하나를 고른다.
-            e = new Entity { renderer = renderer, marker = marker, walk = walks[u.Id % walks.Length] };
+            // 몬스터는 몬스터 그림이고, 다른 entity는 id로 캐릭터 하나를 고른다.
+            e = new Entity { renderer = renderer, marker = marker, walk = walks[u.Id % walks.Length], monster = player.Monster != null };
+            if (e.monster)
+                renderer.sprite = monsterSprite;
             entities.Add(u.Id, e);
         }
         e.from = e.renderer.transform.position;
@@ -367,7 +379,7 @@ public class X2Client : MonoBehaviour
         e.at = Time.time;
         e.zone = state.Zone;
         // 게임 상태의 방향으로 걷는지와 보는 쪽을 정한다. 예측하는 내 플레이어는 로컬 입력의 방향을 따른다(Draw).
-        var direction = Player.Parser.ParseFrom(u.State).Direction;
+        var direction = player.Direction;
         if (u.Id != mine || logicTick == null)
             e.Face(direction);
         if (u.Id == mine)
@@ -470,7 +482,7 @@ public class X2Client : MonoBehaviour
     /// entity마다 from에서 to로 이어 그리고, 카메라를 내 플레이어에 맞춘다. 다음 위치가 늦게 오면 to에 멈춰 있다.
     /// 로직 tick을 시작한 뒤의 내 플레이어는 기록[T−1]과 기록[T]의 예측 위치 사이를 지금 hub tick 안에서 지난 비율만큼 이어 그리고,
     /// 보는 쪽과 걷는 그림을 로컬 입력의 방향으로 정한다.
-    /// 걷는 동안 보는 쪽의 걷는 프레임을 돌리고, 서 있으면 첫 프레임이다.
+    /// 걷는 동안 보는 쪽의 걷는 프레임을 돌리고, 서 있으면 첫 프레임이다. 몬스터는 한 장을 보는 쪽으로 뒤집기만 한다.
     /// 전체 맵이 켜져 있으면 그 위의 점도 옮긴다. 내 플레이어의 점은 빨갛다.
     void Draw()
     {
@@ -486,7 +498,10 @@ public class X2Client : MonoBehaviour
             else
                 p = Vector2.Lerp(e.from, e.to, (Time.time - e.at) / view.SimTick);
             e.renderer.transform.position = p;
-            e.renderer.sprite = e.walk[e.facing * 4 + (e.walking ? (int)(Time.time * WalkRate) % 4 : 0)];
+            if (e.monster)
+                e.renderer.flipX = e.left;
+            else
+                e.renderer.sprite = e.walk[e.facing * 4 + (e.walking ? (int)(Time.time * WalkRate) % 4 : 0)];
             if (mapScreen.gameObject.activeSelf)
             {
                 // 점의 anchor를 맵 그림 안의 비율로 둔다. 화면 크기가 바뀌어도 제자리다.

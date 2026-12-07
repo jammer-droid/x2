@@ -1,4 +1,4 @@
-//! visualizer 게임: 플레이어가 입력이 가리킨 방향으로 걷고, NPC가 집 둘레를 돌아다닌다.
+//! visualizer 게임: 플레이어가 입력이 가리킨 방향으로 걷고, NPC가 집 둘레를, 몬스터가 사냥터 안을 돌아다닌다.
 
 use prost::Message;
 use prost::bytes::Bytes;
@@ -12,6 +12,16 @@ pub(crate) const SPEED: f32 = 5.0;
 const NPC_SPEED: f32 = 2.0;
 /// NPC는 집에서 가로나 세로로 이 칸 수를 넘게 벗어나면 집 쪽으로 돌아선다.
 const NPC_ROAM: f32 = 8.0;
+/// 몬스터가 걷는 속도
+const MONSTER_SPEED: f32 = 1.5;
+/// 사냥터들. (x0, y0, x1, y1)이고 몬스터는 x0 이상 x1 이하, y0 이상 y1 이하에 있다.
+/// 마을과 겹치지 않는다. 처음 둘은 기본 구역 배치(2×2)의 경계 x = 500과 y = 500에 걸친다.
+pub(crate) const GROUNDS: [(f32, f32, f32, f32); 4] = [
+    (470.0, 370.0, 530.0, 420.0),
+    (560.0, 470.0, 640.0, 530.0),
+    (300.0, 300.0, 360.0, 360.0),
+    (630.0, 630.0, 690.0, 690.0),
+];
 
 pub struct Visualizer;
 
@@ -30,16 +40,14 @@ impl Game for Visualizer {
         }
     }
 
-    /// 적힌 방향으로 걷고 월드 끝(0, WORLD_MAX)에서 멈춘다.
-    /// NPC는 걸음이나 서 있기가 끝나면 다음 것을 고른다. 걸은 뒤에는 서고, 선 뒤에는 한 방향으로 걷는다.
+    /// 적힌 방향으로 걷고 월드 끝(0, WORLD_MAX)에서 멈춘다. 몬스터는 자기 사냥터의 끝에서 멈춘다.
+    /// NPC와 몬스터는 걸음이나 서 있기가 끝나면 다음 것을 고른다. 걸은 뒤에는 서고, 선 뒤에는 한 방향으로 걷는다.
     fn step(&mut self, x: &mut f32, y: &mut f32, player: &mut Player, dt: f32) {
         let mut speed = SPEED;
         if let Some(npc) = &mut player.npc {
             speed = NPC_SPEED;
             if npc.ticks == 0 {
-                npc.seed ^= npc.seed << 13;
-                npc.seed ^= npc.seed >> 17;
-                npc.seed ^= npc.seed << 5;
+                xorshift(&mut npc.seed);
                 let (hx, hy) = (npc.home_x - *x, npc.home_y - *y);
                 (player.direction, npc.ticks) = if player.direction != Direction::None as i32 {
                     (Direction::None as i32, 20 + npc.seed % 61)
@@ -62,6 +70,20 @@ impl Game for Visualizer {
             }
             npc.ticks -= 1;
         }
+        let (mut x0, mut y0, mut x1, mut y1) = (0.0, 0.0, WORLD_MAX, WORLD_MAX);
+        if let Some(monster) = &mut player.monster {
+            speed = MONSTER_SPEED;
+            (x0, y0, x1, y1) = GROUNDS[monster.ground as usize];
+            if monster.ticks == 0 {
+                xorshift(&mut monster.seed);
+                (player.direction, monster.ticks) = if player.direction != Direction::None as i32 {
+                    (Direction::None as i32, 20 + monster.seed % 61)
+                } else {
+                    (1 + (monster.seed >> 8) as i32 % 4, 20 + monster.seed % 41)
+                };
+            }
+            monster.ticks -= 1;
+        }
         let (dx, dy) = match player.direction() {
             Direction::None => (0.0, 0.0),
             Direction::Up => (0.0, 1.0),
@@ -69,7 +91,117 @@ impl Game for Visualizer {
             Direction::Left => (-1.0, 0.0),
             Direction::Right => (1.0, 0.0),
         };
-        *x = (*x + dx * speed * dt).clamp(0.0, WORLD_MAX);
-        *y = (*y + dy * speed * dt).clamp(0.0, WORLD_MAX);
+        *x = (*x + dx * speed * dt).clamp(x0, x1);
+        *y = (*y + dy * speed * dt).clamp(y0, y1);
+    }
+}
+
+/// 난수의 상태 seed를 다음 것으로 바꾼다(xorshift).
+fn xorshift(seed: &mut u32) {
+    *seed ^= *seed << 13;
+    *seed ^= *seed >> 17;
+    *seed ^= *seed << 5;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map;
+    use crate::proto::Npc;
+    use x2::SIM_TICK;
+
+    /// spawn 목록에서 content가 고른 entity들의 위치와 게임 상태
+    fn spawned(pick: impl Fn(&Player) -> bool) -> Vec<(f32, f32, Player)> {
+        map::spawns()
+            .spawns
+            .into_iter()
+            .map(|s| (s.x, s.y, Visualizer.spawn(s.x, s.y, s.content)))
+            .filter(|(_, _, p)| pick(p))
+            .collect()
+    }
+
+    fn step(game: &mut Visualizer, (x, y, player): &mut (f32, f32, Player)) {
+        game.step(x, y, player, SIM_TICK.as_secs_f32());
+    }
+
+    /// 몬스터를 더하기 전의 코드가 첫 마을의 NPC 셋을 5000 tick 걸린 결과다.
+    #[test]
+    fn npcs_walk_as_before() {
+        let npc = |home_x, home_y, direction: Direction, ticks, seed| Player {
+            direction: direction as i32,
+            npc: Some(Npc {
+                home_x,
+                home_y,
+                ticks,
+                seed,
+            }),
+            ..Default::default()
+        };
+        let expected = [
+            (
+                498.5004,
+                500.80035,
+                npc(492.0, 495.0, Direction::Up, 18, 151009368),
+            ),
+            (
+                490.29953,
+                501.4004,
+                npc(498.0, 495.0, Direction::None, 36, 782046555),
+            ),
+            (
+                487.79956,
+                490.59955,
+                npc(495.0, 498.0, Direction::Down, 26, 3831769430),
+            ),
+        ];
+        let mut game = Visualizer;
+        let mut npcs = spawned(|p| p.npc.is_some());
+        for npc in &mut npcs[..3] {
+            for _ in 0..5000 {
+                step(&mut game, npc);
+            }
+        }
+        assert_eq!(npcs[..3], expected);
+    }
+
+    /// 어느 tick에도 몬스터는 자기 사냥터 안에 있고, 사냥터 안을 돌아다닌다.
+    #[test]
+    fn monsters_never_leave_their_hunting_ground() {
+        let mut game = Visualizer;
+        let monsters = spawned(|p| p.monster.is_some());
+        assert!(!monsters.is_empty());
+        for mut monster in monsters {
+            let (x0, y0, x1, y1) = GROUNDS[monster.2.monster.unwrap().ground as usize];
+            let start = (monster.0, monster.1);
+            let mut moved = false;
+            for tick in 0..20000 {
+                let (x, y) = (monster.0, monster.1);
+                assert!(
+                    (x0..=x1).contains(&x) && (y0..=y1).contains(&y),
+                    "tick {tick}: ({x}, {y})가 사냥터 ({x0}, {y0})-({x1}, {y1}) 밖이다"
+                );
+                moved |= (x, y) != start;
+                step(&mut game, &mut monster);
+            }
+            assert!(moved, "{start:?}의 몬스터가 움직이지 않았다");
+        }
+    }
+
+    /// 권한 node가 바뀌면 새 node는 Update로 받은 위치와 게임 상태에서 이어 간다.
+    #[test]
+    fn monster_walk_continues_from_a_copied_game_state() {
+        let mut old = Visualizer;
+        let mut monster = spawned(|p| p.monster.is_some()).remove(0);
+        for _ in 0..300 {
+            step(&mut old, &mut monster);
+        }
+        let mut new = Visualizer;
+        let state = monster.2.encode_to_vec();
+        let mut copy = (monster.0, monster.1, Player::decode(&state[..]).unwrap());
+        for _ in 0..3000 {
+            step(&mut old, &mut monster);
+            step(&mut new, &mut copy);
+            assert_eq!(copy, monster);
+        }
     }
 }
