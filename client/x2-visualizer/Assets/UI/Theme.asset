@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aeb5b8e4cb1f348dcb855afcf2becef8, type: 3}
+  m_Name: Theme
+  m_EditorClassIdentifier: X2Visualizer::Theme
+  panel: {fileID: 21300000, guid: 28f83453d265d4f7a903a2751ce28691, type: 3}
+  button: {fileID: 21300000, guid: 48b17d830ce5a4692befe0c4744ede8d, type: 3}
+  buttonHover: {fileID: 21300000, guid: ea12c8e6c0d474438a4a312e33d10447, type: 3}
+  buttonPressed: {fileID: 21300000, guid: 64613700c759f46c38a5085be9f9d745, type: 3}
+  buttonDisabled: {fileID: 21300000, guid: 148ed9f6b4e994f528ad2304ba964f2a, type: 3}
+  field: {fileID: 21300000, guid: 7bd9394b7e1b44ee292dae4521d82236, type: 3}
+  fieldFocus: {fileID: 21300000, guid: 2ef6c2fddb14b433caf3459adda8a36e, type: 3}
+  font: {fileID: 12800000, guid: 2ad5b8f76349741dbb9b37c8dbd77aa0, type: 3}
+  fontSize: 12
+  scale: 2
+  text: {r: 1, g: 1, b: 1, a: 1}
+  shadow: {r: 0.07450981, g: 0.105882354, b: 0.105882354, a: 1}
+  padding: 8
+  spacing: 4
+  buttonPadding: {x: 6, y: 3}
+  fieldPadding: {x: 6, y: 4}
