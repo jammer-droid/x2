@@ -278,9 +278,16 @@ impl Entities {
     }
 
     /// node의 step이 보낸 entity 메시지와, 권한 node가 아니라서 node가 되돌린 것. payload는 entity id에게 가는 그 메시지를 담아 받은 Packet 바이트다.
-    /// hub가 아는 최신 위치를 tick에 맡은 권한 node에 받은 바이트 그대로 넘긴다. despawn된 entity에게 가는 것은 버린다(docs/adr/0023).
-    pub fn node_message(&self, zones: &Zones, id: u32, tick: u64, payload: Bytes) -> Option<Out> {
-        let node = Self::authority(zones, self.entities.get(&id)?, tick)?;
+    /// hub가 아는 최신 위치를 hub tick now_tick의 다음 tick에 맡은 권한 node에 받은 바이트 그대로 넘긴다. despawn된 entity에게 가는 것은 버린다(docs/adr/0023).
+    /// 받는 node는 다음 tick 시작에 적용하고, 조금 앞선 node가 이양 tick에 되돌린 것은 hub tick 이양 tick−1에 닿는다(docs/adr/0006).
+    pub fn node_message(
+        &self,
+        zones: &Zones,
+        id: u32,
+        now_tick: u64,
+        payload: Bytes,
+    ) -> Option<Out> {
+        let node = Self::authority(zones, self.entities.get(&id)?, now_tick + 1)?;
         Some(Out {
             to: To::Node(node),
             channel: Channel::Unordered,
@@ -467,7 +474,7 @@ impl Entities {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::zones::tests::{owned_grid, peer};
+    use crate::zones::tests::{all_replied, owned_grid, peer};
     use x2::SIM_TICK;
 
     /// run처럼 (x, y)를 담은 구역의 소유 node에 client의 spawn을 넘긴다. node id는 0으로 둔다.
@@ -542,6 +549,25 @@ mod tests {
                 }
             );
         }
+    }
+
+    /// node가 보낸 entity 메시지는 hub tick의 다음 tick에 권한 node인 곳으로 간다. 이양 tick 하나 앞이면 새 권한 node, 둘 앞이면 옛 권한 node다.
+    #[test]
+    fn a_node_entity_message_goes_to_the_authority_of_the_next_tick() {
+        let (mut zones, now) = owned_grid();
+        let mut entities = Entities::new(Vec::new());
+        spawn(&mut entities, &zones, (peer(100), 1), 100.0, 100.0); // id 0, 구역 0
+        let new = peer(5);
+        zones.join(new, 0, now).unwrap();
+        let h = all_replied(&mut zones, new, now);
+        let to = |now_tick| {
+            entities
+                .node_message(&zones, 0, now_tick, Bytes::new())
+                .map(|out| out.to)
+        };
+
+        assert_eq!(to(h.from_tick - 1), Some(To::Node(new)));
+        assert_eq!(to(h.from_tick - 2), Some(To::Node(peer(1))));
     }
 
     /// 보낼 것 하나의 곳과 head와 body를 이은 Packet의 body
