@@ -6,8 +6,8 @@ use x2::world::{Game, WORLD_MAX};
 
 use crate::proto::{Direction, Player, PlayerInput};
 
-/// 걷는 속도. 1초에 가는 타일 수다.
-const SPEED: f32 = 5.0;
+/// 걷는 속도. 1초에 가는 타일 수다. 맵 파일에 실어 클라이언트도 이 값으로 예측한다.
+pub(crate) const SPEED: f32 = 5.0;
 
 pub struct Visualizer;
 

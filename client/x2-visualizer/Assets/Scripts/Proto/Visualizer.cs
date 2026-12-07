@@ -30,27 +30,28 @@ namespace X2.Visualizer {
             "emVyLkRpcmVjdGlvbiJ5CghUaWxlU3BlYxIlCgRraW5kGAEgASgOMhcueDIu",
             "dmlzdWFsaXplci5UaWxlS2luZBINCgV3aWR0aBgCIAEoDRIOCgZoZWlnaHQY",
             "AyABKA0SJwoGZ3JvdW5kGAQgASgOMhcueDIudmlzdWFsaXplci5UaWxlS2lu",
-            "ZCKEAQoKTWFwQ29udGVudBImCgVraW5kcxgBIAMoCzIXLngyLnZpc3VhbGl6",
+            "ZCKlAQoKTWFwQ29udGVudBImCgVraW5kcxgBIAMoCzIXLngyLnZpc3VhbGl6",
             "ZXIuVGlsZVNwZWMSDQoFdGlsZXMYAiABKAwSDQoFd2lkdGgYAyABKA0SDgoG",
             "aGVpZ2h0GAQgASgNEg8KB3N0YXJ0X3gYBSABKA0SDwoHc3RhcnRfeRgGIAEo",
-            "DSpuCglEaXJlY3Rpb24SEgoORElSRUNUSU9OX05PTkUQABIQCgxESVJFQ1RJ",
-            "T05fVVAQARISCg5ESVJFQ1RJT05fRE9XThACEhIKDkRJUkVDVElPTl9MRUZU",
-            "EAMSEwoPRElSRUNUSU9OX1JJR0hUEAQq2AIKCFRpbGVLaW5kEhMKD1RJTEVf",
-            "S0lORF9HUkFTUxAAEhIKDlRJTEVfS0lORF9ST0FEEAESEwoPVElMRV9LSU5E",
-            "X1dBVEVSEAISFAoQVElMRV9LSU5EX0ZMT1dFUhADEhIKDlRJTEVfS0lORF9U",
-            "VUZUEAQSEgoOVElMRV9LSU5EX0JVU0gQBRISCg5USUxFX0tJTkRfUk9DSxAG",
-            "EhIKDlRJTEVfS0lORF9UUkVFEAcSFgoSVElMRV9LSU5EX0JJR19UUkVFEAgS",
-            "EwoPVElMRV9LSU5EX0hPVVNFEAkSEgoOVElMRV9LSU5EX1NIT1AQChITCg9U",
-            "SUxFX0tJTkRfU1RBTEwQCxIUChBUSUxFX0tJTkRfQkFSUkVMEAwSEgoOVElM",
-            "RV9LSU5EX0ZMQUcQDRIUChBUSUxFX0tJTkRfU1RBVFVFEA4SEgoOVElMRV9L",
-            "SU5EX0dBVEUQD2IGcHJvdG8z"));
+            "DRINCgVzcGVlZBgHIAEoAhIQCghzaW1fdGljaxgIIAEoAipuCglEaXJlY3Rp",
+            "b24SEgoORElSRUNUSU9OX05PTkUQABIQCgxESVJFQ1RJT05fVVAQARISCg5E",
+            "SVJFQ1RJT05fRE9XThACEhIKDkRJUkVDVElPTl9MRUZUEAMSEwoPRElSRUNU",
+            "SU9OX1JJR0hUEAQq2AIKCFRpbGVLaW5kEhMKD1RJTEVfS0lORF9HUkFTUxAA",
+            "EhIKDlRJTEVfS0lORF9ST0FEEAESEwoPVElMRV9LSU5EX1dBVEVSEAISFAoQ",
+            "VElMRV9LSU5EX0ZMT1dFUhADEhIKDlRJTEVfS0lORF9UVUZUEAQSEgoOVElM",
+            "RV9LSU5EX0JVU0gQBRISCg5USUxFX0tJTkRfUk9DSxAGEhIKDlRJTEVfS0lO",
+            "RF9UUkVFEAcSFgoSVElMRV9LSU5EX0JJR19UUkVFEAgSEwoPVElMRV9LSU5E",
+            "X0hPVVNFEAkSEgoOVElMRV9LSU5EX1NIT1AQChITCg9USUxFX0tJTkRfU1RB",
+            "TEwQCxIUChBUSUxFX0tJTkRfQkFSUkVMEAwSEgoOVElMRV9LSU5EX0ZMQUcQ",
+            "DRIUChBUSUxFX0tJTkRfU1RBVFVFEA4SEgoOVElMRV9LSU5EX0dBVEUQD2IG",
+            "cHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::X2.Visualizer.Direction), typeof(global::X2.Visualizer.TileKind), }, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Player), global::X2.Visualizer.Player.Parser, new[]{ "Direction" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.PlayerInput), global::X2.Visualizer.PlayerInput.Parser, new[]{ "Direction" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.TileSpec), global::X2.Visualizer.TileSpec.Parser, new[]{ "Kind", "Width", "Height", "Ground" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.MapContent), global::X2.Visualizer.MapContent.Parser, new[]{ "Kinds", "Tiles", "Width", "Height", "StartX", "StartY" }, null, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.MapContent), global::X2.Visualizer.MapContent.Parser, new[]{ "Kinds", "Tiles", "Width", "Height", "StartX", "StartY", "Speed", "SimTick" }, null, null, null, null)
           }));
     }
     #endregion
@@ -820,7 +821,8 @@ namespace X2.Visualizer {
   /// 맵. Map.content에 싣는 맵 파일의 내용이다(0017).
   /// kinds에는 타일 종류마다 항목이 하나씩 있다. 맵 생성(game/src/map.rs)의 표가 원본이다.
   /// tiles는 width × height 바이트이고, (x, y) 칸의 타일 종류가 y × width + x번째 바이트다.
-  /// 크기와 시작 지점도 맵 생성의 값이 원본이다.
+  /// 크기와 시작 지점도 맵 생성의 값이 원본이다. 크기는 월드 크기라 클라이언트가 월드 끝으로 쓴다.
+  /// 걸음 속도와 sim tick은 맵 생성이 서버 코드에서 읽어 싣는다. 클라이언트가 예측에 서버와 같은 값을 쓴다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class MapContent : pb::IMessage<MapContent>
@@ -863,6 +865,8 @@ namespace X2.Visualizer {
       height_ = other.height_;
       startX_ = other.startX_;
       startY_ = other.startY_;
+      speed_ = other.speed_;
+      simTick_ = other.simTick_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -952,6 +956,36 @@ namespace X2.Visualizer {
       }
     }
 
+    /// <summary>Field number for the "speed" field.</summary>
+    public const int SpeedFieldNumber = 7;
+    private float speed_;
+    /// <summary>
+    /// 1초에 걷는 칸 수
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public float Speed {
+      get { return speed_; }
+      set {
+        speed_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "sim_tick" field.</summary>
+    public const int SimTickFieldNumber = 8;
+    private float simTick_;
+    /// <summary>
+    /// sim tick의 길이(초)
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public float SimTick {
+      get { return simTick_; }
+      set {
+        simTick_ = value;
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -973,6 +1007,8 @@ namespace X2.Visualizer {
       if (Height != other.Height) return false;
       if (StartX != other.StartX) return false;
       if (StartY != other.StartY) return false;
+      if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(Speed, other.Speed)) return false;
+      if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(SimTick, other.SimTick)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -986,6 +1022,8 @@ namespace X2.Visualizer {
       if (Height != 0) hash ^= Height.GetHashCode();
       if (StartX != 0) hash ^= StartX.GetHashCode();
       if (StartY != 0) hash ^= StartY.GetHashCode();
+      if (Speed != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(Speed);
+      if (SimTick != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(SimTick);
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -1025,6 +1063,14 @@ namespace X2.Visualizer {
         output.WriteRawTag(48);
         output.WriteUInt32(StartY);
       }
+      if (Speed != 0F) {
+        output.WriteRawTag(61);
+        output.WriteFloat(Speed);
+      }
+      if (SimTick != 0F) {
+        output.WriteRawTag(69);
+        output.WriteFloat(SimTick);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1056,6 +1102,14 @@ namespace X2.Visualizer {
         output.WriteRawTag(48);
         output.WriteUInt32(StartY);
       }
+      if (Speed != 0F) {
+        output.WriteRawTag(61);
+        output.WriteFloat(Speed);
+      }
+      if (SimTick != 0F) {
+        output.WriteRawTag(69);
+        output.WriteFloat(SimTick);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1081,6 +1135,12 @@ namespace X2.Visualizer {
       }
       if (StartY != 0) {
         size += 1 + pb::CodedOutputStream.ComputeUInt32Size(StartY);
+      }
+      if (Speed != 0F) {
+        size += 1 + 4;
+      }
+      if (SimTick != 0F) {
+        size += 1 + 4;
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -1109,6 +1169,12 @@ namespace X2.Visualizer {
       }
       if (other.StartY != 0) {
         StartY = other.StartY;
+      }
+      if (other.Speed != 0F) {
+        Speed = other.Speed;
+      }
+      if (other.SimTick != 0F) {
+        SimTick = other.SimTick;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -1153,6 +1219,14 @@ namespace X2.Visualizer {
             StartY = input.ReadUInt32();
             break;
           }
+          case 61: {
+            Speed = input.ReadFloat();
+            break;
+          }
+          case 69: {
+            SimTick = input.ReadFloat();
+            break;
+          }
         }
       }
     #endif
@@ -1194,6 +1268,14 @@ namespace X2.Visualizer {
           }
           case 48: {
             StartY = input.ReadUInt32();
+            break;
+          }
+          case 61: {
+            Speed = input.ReadFloat();
+            break;
+          }
+          case 69: {
+            SimTick = input.ReadFloat();
             break;
           }
         }

@@ -47,13 +47,18 @@ public class MapView
         Width = (int)content.Width;
         Height = (int)content.Height;
         Start = ((int)content.StartX, (int)content.StartY);
+        Speed = content.Speed;
+        SimTick = content.SimTick;
     }
 
-    /// 맵에 적힌 가로세로 칸 수
+    /// 맵에 적힌 가로세로 칸 수. 월드 끝이기도 하다.
     public int Width { get; }
     public int Height { get; }
     /// 맵에 적힌 시작 지점
     public (int x, int y) Start { get; }
+    /// 맵에 실려 온 서버의 걸음 속도(1초에 가는 칸 수)와 sim tick 길이(초)
+    public float Speed { get; }
+    public float SimTick { get; }
 
     public TileSpec Spec(TileKind kind) => specs[(int)kind];
 
