@@ -1,0 +1,31 @@
+# PROTOTYPE(X2-175): 가짜 지표로 로컬 대시보드 안(dashboards/x2-local.json)을 본다. 부하 테스트 환경과 포트가 겹치지 않는다.
+#   docker compose -f loadtest/prototype/compose.yaml up -d      # 끌 때는 down
+#   http://127.0.0.1:3001/d/x2-local                             # 녹화 화면처럼 보려면 끝에 ?kiosk
+name: x2-prototype
+services:
+  mock:
+    image: rust:1-bookworm # 이미 받아 둔 이미지 가운데 python3가 든 것
+    command: python3 -u /mock_exporter.py
+    volumes:
+      - ./mock_exporter.py:/mock_exporter.py:ro
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - 127.0.0.1:9091:9090
+
+  grafana:
+    image: grafana/grafana:13.0.14
+    environment:
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 1s
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_PLUGINS_PREINSTALL_SYNC: gapit-htmlgraphics-panel@2.2.3 # 구역 배치 패널. 쿼리 값으로 SVG를 그린다
+    volumes:
+      - ../../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - 127.0.0.1:3001:3000
