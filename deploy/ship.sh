@@ -41,7 +41,7 @@ for dir in deploy/hosts/*; do
     && install -D -m 644 -t ~/x2 /tmp/x2-ship/JOURNALD.md \
     && ln -sf /opt/x2/process-compose.yaml /etc/systemd/system/x2.service ~/x2/ \
     && sudo systemctl daemon-reload \
-    && sudo systemctl enable --quiet x2 \
+    && sudo systemctl enable --quiet x2 alloy \
     && sudo systemctl restart x2 alloy \
     && systemctl is-active x2 alloy"
 done
