@@ -109,8 +109,7 @@ public class X2Client : MonoBehaviour
         Array.Empty<(Sheet, int, int)>(), // 풀
         Array.Empty<(Sheet, int, int)>(), // 길
         Array.Empty<(Sheet, int, int)>(), // 물
-        // 꽃은 움직이는 흰 꽃이 절반이고 나머지는 해바라기와 붉은 꽃이다.
-        new[] { (Sheet.Plant, 0, 0), (Sheet.Plant, 0, 0), (Sheet.Plant, 0, 0), (Sheet.Nature, 0, 11), (Sheet.Nature, 1, 11), (Sheet.Nature, 3, 11) },
+        new[] { (Sheet.Plant, 0, 0) }, // 꽃
         new[] { (Sheet.Nature, 3, 10), (Sheet.Nature, 4, 10), (Sheet.Nature, 5, 10), (Sheet.Nature, 7, 10), (Sheet.Nature, 9, 10) }, // 풀포기
         new[] { (Sheet.Nature, 1, 10), (Sheet.Nature, 2, 10), (Sheet.Nature, 6, 10) }, // 덤불
         new[] { (Sheet.Nature, 15, 9), (Sheet.Nature, 18, 9) }, // 바위
@@ -119,7 +118,7 @@ public class X2Client : MonoBehaviour
         new[] { (Sheet.House, 0, 0), (Sheet.House, 4, 0), (Sheet.House, 8, 0), (Sheet.House, 12, 0) }, // 집
         new[] { (Sheet.House, 16, 0) }, // 가게
         new[] { (Sheet.House, 16, 16), (Sheet.House, 19, 16) }, // 좌판
-        new[] { (Sheet.House, 16, 15), (Sheet.House, 17, 15), (Sheet.House, 18, 15) }, // 통
+        new[] { (Sheet.House, 16, 14), (Sheet.House, 17, 14), (Sheet.House, 18, 14) }, // 통
         new[] { (Sheet.Flag, 0, 0) }, // 깃발
         new[] { (Sheet.House, 1, 15) }, // 조각상
         new[] { (Sheet.House, 0, 5) }, // 문
