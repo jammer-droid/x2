@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Net;
@@ -13,8 +14,7 @@ public partial class X2Client
 {
     [SerializeField] int controlPort = 9010;
     HttpListener control;
-    Direction moveDirection; // /move로 누른 방향. moveUntil(realtime)까지 누른 것으로 본다.
-    float moveUntil;
+    readonly LinkedList<Direction> movePresses = new();
     readonly float[] frameTimes = new float[120]; // 최근 frame 시간(초). frameCount로 돌려 쓴다.
     int frameCount;
 
@@ -36,13 +36,11 @@ public partial class X2Client
     async void Handle(HttpListenerContext c)
     {
         var q = c.Request.QueryString;
-        if (view == null)
-        {
-            Reply(c, 503, "맵을 받는 중");
-            return;
-        }
         switch (c.Request.HttpMethod, c.Request.Url.AbsolutePath)
         {
+            case ("POST", "/map" or "/spawn") when view == null:
+                Reply(c, 503, "맵을 받는 중");
+                break;
             case ("POST", "/map"):
                 ShowMap(q["on"] == "1");
                 Reply(c, 200, "ok");
@@ -69,10 +67,9 @@ public partial class X2Client
                 Reply(c, 200, ZonesJson(), "application/json");
                 break;
             case ("POST", "/move"):
-                moveDirection = Enum.Parse<Direction>(q["dir"], true);
-                var seconds = Number(q["ms"]) / 1000;
-                moveUntil = Time.realtimeSinceStartup + seconds;
-                await Awaitable.WaitForSecondsAsync(seconds);
+                var press = movePresses.AddLast(Enum.Parse<Direction>(q["dir"], true));
+                await System.Threading.Tasks.Task.Delay(TimeSpan.FromMilliseconds(Number(q["ms"])));
+                movePresses.Remove(press);
                 if (this) Reply(c, 200, State(), "application/json");
                 break;
             case ("POST", "/attack"):
@@ -90,7 +87,7 @@ public partial class X2Client
                 break;
             case ("GET", "/frame"):
                 int n = Math.Min(frameCount, frameTimes.Length);
-                var times = frameTimes.Take(n);
+                var times = frameTimes.Take(n).DefaultIfEmpty();
                 Reply(c, 200, Invariant($"{{\"frames\":{n},\"avg_ms\":{times.Average() * 1000:0.##},\"max_ms\":{times.Max() * 1000:0.##}}}"), "application/json");
                 break;
             default:
@@ -101,19 +98,21 @@ public partial class X2Client
 
     /// /move로 누른 방향. 누른 키가 있으면 키를 따른다.
     Direction Pressed() =>
-        held.Count > 0 ? held[^1] : Time.realtimeSinceStartup < moveUntil ? moveDirection : Direction.None;
+        held.Count > 0 ? held[^1] : movePresses.Last?.Value ?? Direction.None;
 
     void RecordFrame() => frameTimes[frameCount++ % frameTimes.Length] = Time.unscaledDeltaTime;
 
-    /// 내 id와, 받은 entity마다 그리는 위치와 종류, HP, 경험치
+    /// 받은 entity마다 그리는 위치와 종류, HP를 담고 내 플레이어만 경험치를 싣는다.
     string State()
     {
         var s = new StringBuilder(Invariant($"{{\"mine\":{(mine is uint m ? m.ToString() : "null")},\"entities\":["));
         foreach (var (id, e) in entities)
         {
             var r = e.Received;
-            var (x, y) = id == mine && prediction.Running ? prediction.At : r.At(Time.time);
-            s.Append(Invariant($"{{\"id\":{id},\"kind\":\"{e.Kind}\",\"x\":{x:0.##},\"y\":{y:0.##},\"hp\":{r.Hp},\"exp\":{r.Exp}}},"));
+            var (x, y) = DrawnPosition(id, r);
+            s.Append(Invariant($"{{\"id\":{id},\"kind\":\"{e.Kind}\",\"x\":{x:0.##},\"y\":{y:0.##},\"hp\":{r.Hp}"));
+            if (id == mine) s.Append(Invariant($",\"exp\":{r.Exp}"));
+            s.Append("},");
         }
         if (entities.Count > 0) s.Length--;
         return s.Append("]}").ToString();

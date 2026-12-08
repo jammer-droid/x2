@@ -405,7 +405,7 @@ public partial class X2Client : MonoBehaviour
 
     void Update()
     {
-        RecordFrame();
+        if (control?.IsListening == true) RecordFrame();
         if (client == IntPtr.Zero)
             return;
         int n;
@@ -693,6 +693,9 @@ public partial class X2Client : MonoBehaviour
         }
     }
 
+    (float x, float y) DrawnPosition(uint id, EntityView received) =>
+        id == mine && prediction.Running ? prediction.At : received.At(Time.time);
+
     /// entity마다 받은 위치로 이어 그리고(EntityView.At), 카메라를 내 플레이어에 맞춘다.
     /// 로직 tick을 시작한 뒤의 내 플레이어는 예측이 낸 위치에 그리고, 보는 쪽과 걷는 그림을 로컬 입력의 방향으로 정한다.
     void Draw()
@@ -700,20 +703,17 @@ public partial class X2Client : MonoBehaviour
         foreach (var (id, e) in entities)
         {
             var r = e.Received;
-            Vector2 p;
+            var (x, y) = DrawnPosition(id, r);
+            var p = new Vector2(x, y);
             Facing facing;
             float attacked; // 공격이 시작된 뒤 지난 tick 수
             if (id == mine && prediction.Running)
             {
-                var (x, y) = prediction.At;
-                p = new Vector2(x, y);
                 facing = myFacing.Face(prediction.Direction);
                 attacked = prediction.Attacked;
             }
             else
             {
-                var (x, y) = r.At(Time.time);
-                p = new Vector2(x, y);
                 facing = r.Facing;
                 attacked = r.Attacked(Time.time);
             }
