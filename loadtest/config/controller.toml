@@ -1,0 +1,7 @@
+operator_addr = "hub:9004"
+prometheus_addr = "http://prometheus:9090"
+interval_ms = 1000
+# 부하 시험의 임시 값. entity 수가 임계를 유지 시간 내내 넘거나 밑돌 때 요청한다.
+split_threshold = 256
+merge_threshold = 115
+hold_ms = 5000

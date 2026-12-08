@@ -1,6 +1,6 @@
 ## 부하 시험 환경
 
-hub, gw, node를 프로세스마다 Linux 컨테이너로 실행한다.
+hub, gw, node, 컨트롤러를 프로세스마다 Linux 컨테이너로 실행한다.
 
 - 바이너리는 `cargo zigbuild`로 만든 `target/aarch64-unknown-linux-gnu/release`를 컨테이너에 마운트한다. 처음 한 번 `rustup target add aarch64-unknown-linux-gnu`.
 - 설정은 `loadtest/config/`에 있다. bind는 `0.0.0.0`, 붙는 주소의 호스트 이름은 compose 서비스 이름이다.
@@ -9,6 +9,7 @@ hub, gw, node를 프로세스마다 Linux 컨테이너로 실행한다.
 - [분할]과 [병합]은 게임 주소 대신 hub의 TCP 운영자 입구를 쓴다. [병합]은 합칠 두 구역의 줄에서 차례로 누른다. compose는 이 포트를 루프백에만 열며, Unity의 Operator Host와 Operator Port 기본값은 `127.0.0.1`, `9004`다.
 - gw는 로컬 실행과 같은 맵(`config/map.bin`)을 보내고, hub는 같은 spawn 목록(`config/spawns.bin`)을 읽는다. `batch_check`가 세는 EntityState에는 그 NPC와 몬스터의 것도 들어간다.
 - hub는 Docker 소켓으로 미리 만든 node-0~7 가운데 멈춘 것을 시작한다. 처음에는 구역 넷의 소유 node와 대기 node 둘을 띄우고, 분할·병합 뒤에도 이 여덟 안에서 대기 node를 채운다(docs/adr/0025).
+- 컨트롤러는 구역별 `entities_held`가 분할 임계를 넘거나 한 변을 맞댄 두 구역의 합이 병합 임계를 밑도는 상태가 유지되면 자동으로 요청한다. 임계와 유지 시간은 `loadtest/config/controller.toml`에서 바꾼다. 수동 시험만 할 때는 컨트롤러를 시작하지 않는다.
 
 ```sh
 # zig를 링커로 사용해 aarch64 Linux용 release 바이너리 생성
@@ -16,7 +17,7 @@ cargo zigbuild --release --target aarch64-unknown-linux-gnu --bins --example bat
 
 # node까지 모두 만들되 시작하지 않는다. node를 시작하는 쪽은 hub뿐이다.
 docker compose -f loadtest/compose.yaml create
-docker compose -f loadtest/compose.yaml start hub gw prometheus grafana
+docker compose -f loadtest/compose.yaml start hub gw prometheus grafana controller
 
 # batch_check 컨테이너를 실행하고 끝나면 바로 지운다.
 docker compose -f loadtest/compose.yaml run --rm batch_check gw   # 또는 client
