@@ -8,7 +8,8 @@ using UnityEngine;
 using X2;
 using X2.Visualizer;
 
-/// Editor의 Play 모드에서 에이전트가 HTTP로 컨트롤 패널과 키를 대신 누르고, 화면과 상태를 읽는 입구.
+/// 에이전트가 HTTP로 로그인 화면과 컨트롤 패널, 키를 대신 누르고, 화면과 상태를 읽는 입구.
+/// Editor의 Play 모드에서는 controlPort에, 빌드에서는 실행 인자 `-control <포트>`를 받았을 때만 그 포트에 연다.
 /// await 뒤는 Unity의 SynchronizationContext로 메인 스레드에서 돌아, 요청은 Unity 객체를 그대로 만진다.
 public partial class X2Client
 {
@@ -20,7 +21,11 @@ public partial class X2Client
 
     async void OpenControl()
     {
-        if (!Application.isEditor)
+        var args = Environment.GetCommandLineArgs();
+        int at = Array.IndexOf(args, "-control");
+        if (at >= 0)
+            controlPort = int.Parse(args[at + 1]);
+        else if (!Application.isEditor)
             return;
         control = new HttpListener();
         control.Prefixes.Add($"http://127.0.0.1:{controlPort}/");
@@ -38,6 +43,13 @@ public partial class X2Client
         var q = c.Request.QueryString;
         switch (c.Request.HttpMethod, c.Request.Url.AbsolutePath)
         {
+            case ("POST", "/login") when client != IntPtr.Zero:
+                Reply(c, 409, "이미 접속함");
+                break;
+            case ("POST", "/login"):
+                if (Login(q["gw"] ?? "")) Reply(c, 200, "ok");
+                else Reply(c, 400, "주소를 읽지 못함");
+                break;
             case ("POST", "/map" or "/spawn") when view == null:
                 Reply(c, 503, "맵을 받는 중");
                 break;

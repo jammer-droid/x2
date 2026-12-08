@@ -29,6 +29,12 @@ flowchart LR
 cargo rustc --lib --release --crate-type cdylib && cp target/release/libx2.dylib client/x2-visualizer/Assets/Plugins/
 ```
 
+- macOS 클라이언트는 Editor를 연 채로 빌드한다. 플러그인 복사가 앞선다. 조작은 [agent control API](docs/guide/agent-control-api.md)를 본다.
+
+```sh
+(cd client/x2-visualizer && unity command build run --output-path Build/x2.app --confirm) # 끝났는지는 unity command build status
+```
+
 - 스프라이트(`Assets/Tiles`, `Assets/Characters`, `Assets/Creatures`, `Assets/Effects`)와 공격·피격 효과음(`Assets/Audio/Slash.wav`, `Assets/Audio/Hit1.wav`)은 Pixel-Boy와 AAA의 [Ninja Adventure pack](https://pixel-boy.itch.io/ninja-adventure-asset-pack)(CC0)을 사용한다.
 
 ### 툴(`tools/`)
