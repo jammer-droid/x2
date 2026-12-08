@@ -984,7 +984,7 @@ namespace X2.Visualizer {
 
   /// <summary>
   /// 몬스터가 돌아다니고 쫓는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
-  /// 사냥터는 게임 crate의 상수이고(game/src/visualizer.rs의 GROUNDS), 몬스터는 어느 tick에도 그 범위 안에 있다.
+  /// 몬스터는 사냥터 안에서 돌아다니지만 대상을 쫓으면 밖으로 나가고, 놓치면 사냥터로 돌아온다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class Monster : pb::IMessage<Monster>
@@ -1087,7 +1087,7 @@ namespace X2.Visualizer {
 
     private uint target_;
     /// <summary>
-    /// 쫓는 플레이어의 id. 마지막으로 때린 entity다. 없으면 돌아다닌다
+    /// 마지막으로 때려서 쫓고 있는 entity의 id
     /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
