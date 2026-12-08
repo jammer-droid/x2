@@ -230,7 +230,7 @@ pub async fn run<G: Game>(
     let mut despawned = Vec::new(); // Welcome 전에 받은 Despawn id. 스냅샷에서 되살리지 않는다.
     let mut entities: HashMap<u32, Entity<G::State>> = HashMap::new(); // 맡은 구역의 entity와 halo의 ghost의 최신 상태
     let mut sent_ticks: HashMap<u32, u64> = HashMap::new(); // entity id → hub가 이 node에 보낸 그 entity의 Update 가운데 가장 큰 tick. Despawn이 지운다.
-    let held = gauge!("entities_held");
+    let mut zone_metrics = None;
     let mut stepped = Vec::new(); // 이 tick에 움직인 entity의 id와 새 위치와 게임 상태. 모두 움직인 뒤에 적는다.
     let mut sent = Vec::new(); // 이 tick에 step이 내보낸 entity 메시지. 받는 id → 내용
     // 보낼 Update를 앞에서부터 잘라 쓴다. 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
@@ -246,6 +246,12 @@ pub async fn run<G: Game>(
                         Body::Welcome(w) => {
                             info!(node = w.node, zone = w.zone, x_min = w.x_min, x_max = w.x_max, y_min = w.y_min, y_max = w.y_max, halo = w.halo, entities = w.entities.len(), tick = n, "welcome");
                             zone = Some(w.zone);
+                            let labels = [("zone", w.zone.to_string())];
+                            zone_metrics = Some((
+                                gauge!("entities_held", &labels),
+                                histogram!(SIM_TICK_DURATION, &labels),
+                                histogram!(SIM_TICK_START_DELAY, &labels),
+                            ));
                             me = Some(w.node);
                             let (xs, ys, halo) = ([w.x_min, w.x_max], [w.y_min, w.y_max], w.halo);
                             range = Some((xs, ys, halo));
@@ -319,7 +325,6 @@ pub async fn run<G: Game>(
                         body => warn!(?body, "unexpected packet"),
                     }
                 }
-                held.set(entities.len() as f64);
                 // 이 tick에 이 node가 움직이는 entity: 위치가 맡은 구역 안이고 이 tick의 상태를 아직 받지 않았다. 구역을 넘는 tick에
                 // 옛 권한 node의 Update가 내 tick보다 먼저 닿으면, 움직였다간 그 tick에 두 번 걷는다. 입력과 entity 메시지도 움직이는 tick에만 적용한다.
                 // hub는 Welcome을 모두 받은 node에만 소유를 넘기므로, 움직이는 tick에는 range가 정해져 있다.
@@ -391,8 +396,11 @@ pub async fn run<G: Game>(
                 }
                 // tick을 마치며 flush해 net tick을 기다리지 않고 보낸다.
                 let _ = hub.flush();
-                histogram!(SIM_TICK_DURATION).record(woke.elapsed());
-                histogram!(SIM_TICK_START_DELAY).record(woke.duration_since(due));
+                if let Some((held, duration, start_delay)) = &zone_metrics {
+                    duration.record(woke.elapsed());
+                    start_delay.record(woke.duration_since(due));
+                    held.set(entities.len() as f64);
+                }
                 n += 1;
             }
             _ = sleep_until(clock.due()) => if let Some(sample) = clock.close(&hub)
@@ -560,6 +568,36 @@ mod tests {
                 Ok([welcome, owner].into_iter().chain(spawns).collect())
             }
             body => Err(body),
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn zone_metrics_appear_only_after_welcome() {
+        let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
+        let _guard = metrics::set_default_local_recorder(&recorder);
+        let (mut hub, to_node) = start(Greeter);
+        loop {
+            let body = next(&mut hub).await;
+            if matches!(body, Body::Join(_)) {
+                let scrape = recorder.handle().render();
+                for name in ["entities_held", SIM_TICK_DURATION, SIM_TICK_START_DELAY] {
+                    assert!(!scrape.contains(name), "{scrape}");
+                }
+            }
+            if matches!(body, Body::Update(_)) {
+                break;
+            }
+            for reply in handshake(body, WORLD_MAX, &[(1, 10.0, 10.0)]).unwrap() {
+                to_node.send(from_hub(reply)).unwrap();
+            }
+        }
+        let scrape = recorder.handle().render();
+        assert!(scrape.contains("entities_held{zone=\"17\"} 1"), "{scrape}");
+        for name in [SIM_TICK_DURATION, SIM_TICK_START_DELAY] {
+            assert!(
+                scrape.contains(&format!("{name}_count{{zone=\"17\"}}")),
+                "{scrape}"
+            );
         }
     }
 
