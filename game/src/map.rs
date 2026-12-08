@@ -160,7 +160,8 @@ fn street(x: i32, y: i32) -> bool {
 /// 이 표가 원본이다. 맵 파일에 실어 클라이언트도 이것을 읽는다. 종류를 더하면 여기에 적어야 빌드된다.
 fn spec(kind: TileKind) -> TileSpec {
     let (width, height, ground) = match kind {
-        Grass | Flower | Tuft | Bush | Rock | Barrel | Flag => (1, 1, Grass),
+        Grass | Flower | Tuft | Bush | Rock | Flag => (1, 1, Grass),
+        Barrel => (1, 2, Grass),
         Road => (1, 1, Road),
         Water => (1, 1, Water),
         Tree => (2, 2, Grass),
@@ -527,6 +528,9 @@ mod tests {
                 let kind = at(x, y);
                 if kind == Flower as u8 {
                     assert!(!blocked(x as f32, y as f32), "꽃 ({x}, {y})");
+                }
+                if kind == Barrel as u8 {
+                    assert!(blocked(x as f32, (y + 1) as f32), "통 위 ({x}, {})", y + 1);
                 }
                 let spec = kind_spec(kind);
                 if !spec.blocks {
