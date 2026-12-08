@@ -25,7 +25,7 @@ using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.Player
 /// 다친 entity 위에는 HP 막대를 그리고, 죽은 entity는 되살아날 때까지 숨긴다. 내 플레이어가 되살아나면 그 자리에서 예측을 다시 시작한다.
 /// 서버 좌표 (x, y)를 Unity (x, y)에 그대로 놓는다. 서버 좌표 1이 타일 한 칸이다.
 /// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다. 전체 맵 옆에는 컨트롤 패널이 함께 켜진다.
-/// 전체 맵을 누르면 그 자리를 찍고, 패널의 [spawn]으로 찍은 지점 둘레에 정한 수만큼 NPC를 spawn한다.
+/// 패널의 [균등]은 맵 전체에 고르게, 전체 맵을 눌러 찍은 뒤의 [집중]은 찍은 지점 둘레 반경 안에, 정한 수만큼 NPC를 spawn한다.
 /// 전체 맵 위에는 받은 구역 배치의 구역마다 범위의 테두리와 소유 node를, 패널에는 구역마다 소유 node와 entity 수를 적는다. 평소 화면에는 구역을 그리지 않는다.
 public partial class X2Client : MonoBehaviour
 {
@@ -68,7 +68,7 @@ public partial class X2Client : MonoBehaviour
     const uint Unreliable = 2;
     // 움직이는 타일의 프레임이 1초에 넘어가는 장 수
     const float TileRate = 4;
-    // 컨트롤 패널이 NPC를 흩는 반경(칸). 전체 맵에서 NPC 50의 표시가 덩어리로 뭉치지 않고 찍은 지점 둘레로 보이는 넓이다.
+    // [집중]의 기본 반경(칸). 전체 맵에서 NPC 50의 표시가 덩어리로 뭉치지 않고 찍은 지점 둘레로 보이는 넓이다.
     const float SpawnRadius = 40;
     // 화면 가장자리와 컨트롤 패널, 전체 맵 사이의 여백(화면 픽셀)
     const float Margin = 16;
@@ -171,8 +171,9 @@ public partial class X2Client : MonoBehaviour
     Image picked; // 전체 맵 위의 찍은 지점. 찍기 전에는 끈다.
     Vector2 pickedAt; // 찍은 지점의 서버 좌표
     Text pickedLabel; // 패널에 적는 찍은 지점
-    InputField count; // spawn할 NPC 수
-    Button spawnButton; // 찍은 지점이 있고 내 플레이어의 Spawned를 받았으면 누를 수 있다.
+    InputField count, radius; // spawn할 NPC 수, [집중]의 반경
+    Button mapButton; // 내 플레이어의 Spawned를 받았으면 누를 수 있다.
+    Button pointButton; // 찍은 지점이 있고 내 플레이어의 Spawned를 받았으면 누를 수 있다.
     readonly ZoneView zones = new(); // 받은 구역 배치
     // 그리고 있는 구역과 이번 frame에 그릴 구역. 구역 번호 순이다.
     List<(ZoneInfo info, bool pending)> drawnZones = new(), shownZones = new();
@@ -314,25 +315,42 @@ public partial class X2Client : MonoBehaviour
         return true;
     }
 
-    /// parent의 왼쪽 위에 놓는 컨트롤 패널. spawn 줄은 개수 입력칸(숫자만 받는다), 찍은 지점, [spawn] 버튼이다. 그 아래에 구역 줄을 늘어놓는다.
+    /// parent의 왼쪽 위에 놓는 컨트롤 패널. 첫 줄은 개수 입력칸과 [균등], 둘째 줄은 반경 입력칸, 찍은 지점, [집중]이다. 입력칸은 숫자만 받는다. 그 아래에 구역 줄을 늘어놓는다.
     /// 구역 줄은 너비가 정해져 있어 늘어도 패널 너비가 그대로다.
     void ControlPanel(Transform parent)
     {
         var panel = theme.Panel(parent);
         panel.anchorMin = panel.anchorMax = panel.pivot = Vector2.up;
         panel.anchoredPosition = new Vector2(Margin, -Margin);
-        var spawn = theme.Row(panel);
-        theme.Label(spawn, "NPC");
-        count = theme.Field(spawn, 36);
-        count.characterLimit = 4;
-        count.onValidateInput = (_, _, c) => c is >= '0' and <= '9' ? c : '\0';
-        count.text = "10";
-        pickedLabel = theme.Label(spawn, "(-, -)", 80);
-        spawnButton = theme.Button(spawn, "spawn", SpawnNpcs);
-        spawnButton.interactable = false;
+        var spread = theme.Row(panel);
+        theme.Label(spread, "NPC");
+        count = NumberField(spread, "10");
+        mapButton = theme.Button(spread, "균등", () => {
+            if (int.TryParse(count.text, out var n))
+                SpawnNpcs(view.Spread(n));
+        });
+        mapButton.interactable = false;
+        var point = theme.Row(panel);
+        theme.Label(point, "반경");
+        radius = NumberField(point, SpawnRadius.ToString());
+        pickedLabel = theme.Label(point, "(-, -)", 80);
+        pointButton = theme.Button(point, "집중", () => {
+            if (int.TryParse(count.text, out var n) && int.TryParse(radius.text, out var r) && r > 0)
+                SpawnNpcs(view.Scatter(pickedAt.x, pickedAt.y, n, r));
+        });
+        pointButton.interactable = false;
         standbyLabel = theme.Label(panel, "대기 node: -");
         zoneList = theme.Column(panel);
         zoneList.gameObject.AddComponent<LayoutElement>().minWidth = ZoneRowWidth * theme.scale;
+    }
+
+    InputField NumberField(Transform parent, string value)
+    {
+        var field = theme.Field(parent, 36);
+        field.characterLimit = 4;
+        field.onValidateInput = (_, _, c) => c is >= '0' and <= '9' ? c : '\0';
+        field.text = value;
+        return field;
     }
 
     /// 전체 맵에서 누른 자리를 찍는다.
@@ -344,27 +362,21 @@ public partial class X2Client : MonoBehaviour
         Pick(new Vector2(at.x * view.Width, at.y * view.Height));
     }
 
-    /// 서버 좌표 at을 찍은 지점으로 삼아 전체 맵과 패널에 표시하고, 내 플레이어의 Spawned를 받았으면 [spawn]을 누를 수 있게 한다.
+    /// 서버 좌표 at을 찍은 지점으로 삼아 전체 맵과 패널에 표시하고, 내 플레이어의 Spawned를 받았으면 [집중]을 누를 수 있게 한다.
     void Pick(Vector2 at)
     {
         pickedAt = at;
         picked.rectTransform.anchorMin = picked.rectTransform.anchorMax = new Vector2(at.x / view.Width, at.y / view.Height);
         picked.enabled = true;
         pickedLabel.text = $"({pickedAt.x:0}, {pickedAt.y:0})";
-        spawnButton.interactable = mine != null;
+        pointButton.interactable = mine != null;
     }
 
-    void SpawnNpcs()
-    {
-        if (int.TryParse(count.text, out var n))
-            SpawnNpcs(n);
-    }
-
-    /// n개의 NPC를 찍은 지점 둘레에 흩어 spawn 요청한다. 내용에는 종류만 적고 게임 상태는 게임이 만든다(docs/adr/0021).
-    void SpawnNpcs(int n)
+    /// 자리마다 NPC 하나를 spawn 요청한다. 내용에는 종류만 적고 게임 상태는 게임이 만든다(docs/adr/0021).
+    void SpawnNpcs((float x, float y)[] at)
     {
         var npc = new Player { Npc = new Npc() }.ToByteString();
-        foreach (var (x, y) in view.Scatter(pickedAt.x, pickedAt.y, n, SpawnRadius))
+        foreach (var (x, y) in at)
         {
             var packet = new Packet { Spawn = new Spawn { X = x, Y = y, Content = npc, Nickname = $"주민{UnityEngine.Random.Range(10000, 100000)}" } }.ToByteArray();
             x2_send(client, Ordered, packet, (UIntPtr)packet.Length);
@@ -479,7 +491,7 @@ public partial class X2Client : MonoBehaviour
                     break;
                 case Packet.BodyOneofCase.Spawned:
                     // hub는 소유 node가 없는 구역의 spawn을 쥐었다가 소유 node가 생기면 Spawned를 보내므로(docs/adr/0012) Spawned는 요청 순서로 오지 않는다.
-                    // 그래서 내 플레이어의 Spawned를 받기 전에는 [spawn]을 누르지 못하게 해 NPC의 Spawn을 보내지 않는다. 첫 Spawned가 내 플레이어다.
+                    // 그래서 내 플레이어의 Spawned를 받기 전에는 [균등]과 [집중]을 누르지 못하게 해 NPC의 Spawn을 보내지 않는다. 첫 Spawned가 내 플레이어다.
                     if (mine == null)
                     {
                         mine = packet.Spawned.Id;
@@ -489,7 +501,8 @@ public partial class X2Client : MonoBehaviour
                         // Unreliable인 첫 상태가 Spawned보다 먼저 왔어도 곧바로 내 HUD를 보인다.
                         if (entities.TryGetValue(packet.Spawned.Id, out var existing))
                             hpHud.Show(existing.Received, view);
-                        spawnButton.interactable = picked.enabled;
+                        mapButton.interactable = true;
+                        pointButton.interactable = picked.enabled;
                     }
                     break;
                 case Packet.BodyOneofCase.SpawnRejected:

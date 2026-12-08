@@ -82,8 +82,13 @@ public partial class X2Client
                     Reply(c, 409, "내 플레이어의 Spawned를 받기 전");
                     return;
                 }
-                Pick(new Vector2(Number(q["x"]), Number(q["y"])));
-                SpawnNpcs(int.Parse(q["n"]));
+                if (q["x"] == null)
+                    SpawnNpcs(view.Spread(int.Parse(q["n"])));
+                else
+                {
+                    Pick(new Vector2(Number(q["x"]), Number(q["y"])));
+                    SpawnNpcs(view.Scatter(pickedAt.x, pickedAt.y, int.Parse(q["n"]), q["r"] is string r ? Number(r) : SpawnRadius));
+                }
                 Reply(c, 200, "ok");
                 break;
             case ("POST", "/split"):

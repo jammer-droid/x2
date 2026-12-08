@@ -128,9 +128,25 @@ public class MapView
 
     /// (x, y)에서 radius 안에 고르게 흩은 count개의 서로 다른 자리. 해바라기 씨처럼 안에서부터 황금각만큼 돌며 놓는다.
     /// 월드 밖으로 나간 자리는 월드 끝에 비춰 안으로 들인다. 비춘 자리는 (x, y)에 더 가까워 radius 안에 남는다.
-    /// 시작 지점에서 걸어 닿는 칸의 자리만 고른다. 걸러서 모자라면 같은 radius 안에 더 촘촘히 흩어 count개를 채운다.
-    /// 닿는 칸이 드물어 count의 64배를 흩고도 모자라면 찾은 만큼만 준다.
-    public (float x, float y)[] Scatter(float x, float y, int count, float radius)
+    public (float x, float y)[] Scatter(float x, float y, int count, float radius) =>
+        Fill(count, (i, seeds) =>
+        {
+            double r = radius * Math.Sqrt((i + 0.5) / seeds), angle = i * Math.PI * (3 - Math.Sqrt(5));
+            return (Fold(x + (float)(r * Math.Cos(angle)), Width), Fold(y + (float)(r * Math.Sin(angle)), Height));
+        });
+
+    /// 월드 전체에 고르게 흩은 count개의 서로 다른 자리. R2 수열(황금비를 2차원으로 넓힌 저불일치 수열)의 앞에서부터 놓아, 어느 앞부분도 월드를 고르게 덮는다.
+    public (float x, float y)[] Spread(int count) =>
+        Fill(count, (i, _) => ((float)(Width * Frac(0.5 + i * R2X)), (float)(Height * Frac(0.5 + i * R2Y))));
+
+    // R2 수열의 두 축 걸음. 1.3247…은 x³ = x + 1의 실근(plastic number)이다.
+    const double R2X = 1 / 1.32471795724474602596, R2Y = R2X * R2X;
+
+    static double Frac(double v) => v - Math.Floor(v);
+
+    /// seed(i, seeds)가 seeds개 가운데 i번째로 놓는 자리 중 시작 지점에서 걸어 닿는 칸의 자리로 count개를 채운다.
+    /// 걸러서 모자라면 seeds를 늘려 다시 놓는다. 닿는 칸이 드물어 count의 64배를 놓고도 모자라면 찾은 만큼만 준다.
+    (float x, float y)[] Fill(int count, Func<long, long, (float x, float y)> seed)
     {
         reachable ??= Reachable();
         var at = new List<(float, float)>(count);
@@ -139,8 +155,7 @@ public class MapView
             at.Clear();
             for (long i = 0; i < seeds && at.Count < count; i++)
             {
-                double r = radius * Math.Sqrt((i + 0.5) / seeds), angle = i * Math.PI * (3 - Math.Sqrt(5));
-                float px = Fold(x + (float)(r * Math.Cos(angle)), Width), py = Fold(y + (float)(r * Math.Sin(angle)), Height);
+                var (px, py) = seed(i, seeds);
                 if (reachable[Cell(px, py)])
                     at.Add((px, py));
             }

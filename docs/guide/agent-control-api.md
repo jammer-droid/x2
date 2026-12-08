@@ -22,7 +22,8 @@ curl -d '' '127.0.0.1:9010/attack'                    # Space. attacked 또는 i
 
 # 운영
 curl -d '' '127.0.0.1:9010/map?on=1'                  # 전체 맵 화면을 켠다(M 키). on=0은 끈다
-curl -d '' '127.0.0.1:9010/spawn?n=5&x=520&y=520'     # (x, y) 둘레에 NPC n개를 spawn한다
+curl -d '' '127.0.0.1:9010/spawn?n=500'               # 맵 전체에 NPC n개를 고르게 spawn한다(패널의 [균등])
+curl -d '' '127.0.0.1:9010/spawn?n=5&x=520&y=520&r=40' # (x, y) 둘레 반경 r 안에 NPC n개를 spawn한다(패널의 [집중]). r의 기본은 40
 curl -d '' '127.0.0.1:9010/split?zone=0'              # 구역 분할
 curl -d '' '127.0.0.1:9010/merge?a=0&b=1'             # 구역 병합
 

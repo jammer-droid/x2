@@ -312,4 +312,32 @@ public class MapViewTests
         // 반경 안이 모두 빈틈이면 놓을 자리가 없다.
         Assert.IsEmpty(map.Scatter(6.5f, 3, 10, 1));
     }
+
+    [Test]
+    public void SpreadCoversTheWholeWorldEvenly()
+    {
+        var map = Field(100, 100);
+        var at = map.Spread(400);
+        Assert.AreEqual(400, at.Distinct().Count());
+        // 4×4로 나눈 칸마다 400 / 16 = 25개 언저리가 든다.
+        foreach (var cell in at.GroupBy(p => ((int)(p.x / 25), (int)(p.y / 25))))
+            Assert.That(cell.Count(), Is.InRange(20, 30), $"{cell.Key}");
+        Assert.AreEqual(16, at.Select(p => ((int)(p.x / 25), (int)(p.y / 25))).Distinct().Count());
+    }
+
+    [Test]
+    public void SpreadFillsTheCountFromTilesReachableFromTheStart()
+    {
+        var map = Map(
+            "............",
+            "....~~~~~...",
+            "....~...~...",
+            "....~...~...",
+            "....~~~~~...",
+            "............");
+        var at = map.Spread(100);
+        Assert.AreEqual(100, at.Distinct().Count());
+        foreach (var (px, py) in at)
+            Assert.IsFalse(px >= 4 && px < 9 && py >= 1 && py < 5, $"({px}, {py})");
+    }
 }
