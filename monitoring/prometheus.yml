@@ -17,3 +17,11 @@ scrape_configs:
         labels: { process: node-2 }
       - targets: [host.docker.internal:9113]
         labels: { process: node-3 }
+      - targets: [host.docker.internal:9114]
+        labels: { process: node-4 }
+      - targets: [host.docker.internal:9115]
+        labels: { process: node-5 }
+      - targets: [host.docker.internal:9116]
+        labels: { process: node-6 }
+      - targets: [host.docker.internal:9117]
+        labels: { process: node-7 }
