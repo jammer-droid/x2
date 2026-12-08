@@ -9,9 +9,9 @@
 ## 요청
 
 ```bash
-# 클라이언트를 띄운다: Play 모드, 또는 빌드한 클라이언트(빌드 명령은 README)
+# 클라이언트를 띄운다: Play 모드, 또는 빌드한 클라이언트(빌드는 client-build.md)
 unity command editor.playmode start
-client/x2-visualizer/Build/x2.app/Contents/MacOS/x2-visualizer -control 9011
+client/x2-visualizer/Build/x2.app/Contents/MacOS/x2-visualizer -control 9010
 
 # 로그인 화면의 [접속]. gw는 IP:포트다
 curl -d '' '127.0.0.1:9010/login?gw=127.0.0.1:9003&nickname=Spring&sprite=0'
@@ -58,7 +58,7 @@ curl '127.0.0.1:9010/screenshot' -o shot.png          # Game 뷰
 - 주소는 `127.0.0.1`로 적는다. `localhost`로 보내면 400(Invalid host)이다.
 - POST는 `-d ''`로 보낸다. 본문 길이가 없으면 411로 거절된다.
 - `/login`은 접속을 시작하면 바로 200이다. 닉네임은 앞뒤 공백을 빼고 1~12자이며, 한글 등은 URL 인코딩한다. `sprite`의 기본은 0이다. spawn 요청을 보내고 답을 기다리는 동안에는 409 `접속 중`이다. 거절되면 로그인 화면에 머물며, 새 닉네임과 스프라이트로 다시 요청하면 같은 연결과 맵을 써서 200을 돌려준다. 주소나 번호를 읽지 못하면 400, 내 플레이어가 받아들여진 뒤에는 409 `이미 접속함`이다.
-- `/split`, `/merge`의 `ok`는 요청을 보냈다는 뜻이다. 결과는 `/zones`로 확인한다. 요청은 운영자 입구(`operatorHost:operatorPort`)로 가고 로그인한 주소를 따르지 않는다.
+- `/split`, `/merge`의 `ok`는 요청을 보냈다는 뜻이다. 결과는 `/zones`로 확인한다. 요청은 관리자용 경로(`operatorHost:operatorPort`)로 가고 로그인한 주소를 따르지 않는다.
 - `/zones`의 구역 줄은 전체 맵을 켠 동안만 바뀐다. `/map?on=1`을 먼저 보낸다.
 - `/map`, `/spawn`은 맵을 받기 전이면 503, `/spawn`은 내 플레이어가 spawn되기 전이면 409다.
 - `/move`가 겹치면 마지막 요청의 방향을 따르고, 실제 키가 눌려 있으면 키를 따른다.

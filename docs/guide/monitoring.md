@@ -37,6 +37,14 @@ x2 VM ── Alloy ──▶ Grafana Cloud ─┬─ Loki       (로그)
   - 사용량: `grafanacloud-usage`
 - 로그나 지표가 들어오지 않으면 x2에서 `alloy` 서비스의 상태와 로그를 본다.
 
+## 대시보드 올리기
+
+운영 대시보드는 `deploy/grafana/*.json`이 원본이다. 배포와 따로 올리며, 같은 uid의 대시보드를 덮어쓴다. 화면에서 고쳤다면 JSON Model을 이 디렉터리에 다시 저장하고 커밋한 뒤 올린다.
+
+```sh
+deploy/grafana/push.sh   # 전제는 스크립트 머리 주석
+```
+
 ## Free 한도
 
 - 지표: 동시에 값이 들어오는 시계열 1만 개. 시계열마다 1분에 값 1개가 기준이라, 대략 1분에 1만 개까지 보낼 수 있다.
