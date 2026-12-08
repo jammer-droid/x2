@@ -106,7 +106,7 @@ impl Game for Visualizer {
     }
 
     /// 죽은 entity는 되살아나는 tick까지 서 있고, 그 tick에 HP를 채운다. 몬스터는 자기 사냥터 안의 아무 데서나 쫓는 대상 없이,
-    /// 플레이어는 맵의 시작 지점에서 되살아난다. 몬스터는 죽은 tick에 마지막으로 때린 entity에게 KILL_EXP를 실은 결과 메시지를 보낸다.
+    /// NPC는 집 둘레의 막히지 않은 자리에서, 플레이어는 맵의 시작 지점에서 되살아난다. 몬스터는 죽은 tick에 마지막으로 때린 entity에게 결과 메시지를 보낸다.
     /// 공격을 시작한 tick에는 보는 쪽 앞의 REACH 안에서 살아 있는 몬스터마다 피해 메시지를 보낸다.
     /// 적힌 방향으로 걷고 월드 끝(0, WORLD_MAX)에서 멈춘다. 한 걸음이 닿을 자리가 막힌 칸이면 걷지 않는다.
     /// NPC는 다른 NPC와 겹칠 걸음을 걷지 않지만, 이미 겹친 상대에게서 멀어질 수 있다. 걷는 동안은 걷는 쪽을 본다.
@@ -139,6 +139,21 @@ impl Game for Visualizer {
                     *x = x0 + (monster.seed % 1001) as f32 / 1000.0 * (x1 - x0);
                     xorshift(&mut monster.seed);
                     *y = y0 + (monster.seed % 1001) as f32 / 1000.0 * (y1 - y0);
+                } else if let Some(npc) = &mut player.npc {
+                    const SIDE: u32 = 2 * NPC_ROAM as u32 + 1;
+                    xorshift(&mut npc.seed);
+                    let start = npc.seed % (SIDE * SIDE);
+                    for offset in 0..SIDE * SIDE {
+                        let cell = (start + offset) % (SIDE * SIDE);
+                        let nx =
+                            (npc.home_x + ((cell % SIDE) as f32 - NPC_ROAM)).clamp(0.0, WORLD_MAX);
+                        let ny =
+                            (npc.home_y + ((cell / SIDE) as f32 - NPC_ROAM)).clamp(0.0, WORLD_MAX);
+                        if (nx, ny) != (*x, *y) && !blocked(nx, ny) {
+                            (*x, *y) = (nx, ny);
+                            break;
+                        }
+                    }
                 } else {
                     (*x, *y) = (START.0 as f32, START.1 as f32);
                 }
@@ -718,11 +733,48 @@ mod tests {
                 } else {
                     assert_eq!(prey.2.hp, 0);
                     assert_eq!(sent, [(2, kill())]);
+                    step(&mut game, &mut prey, tick + 1 + RESPAWN_TICKS);
+                    let (x0, y0, x1, y1) = GROUNDS[0];
+                    assert_eq!(prey.2.hp, MAX_HP);
+                    assert!((x0..=x1).contains(&prey.0) && (y0..=y1).contains(&prey.1));
                     return;
                 }
             }
         }
         panic!("NPC did not finish the fight");
+    }
+
+    #[test]
+    fn a_dead_npc_respawns_on_open_ground_near_home_after_handoff() {
+        let (hx, hy) = (506.5, 500.5);
+        let request = Player {
+            npc: Some(Npc::default()),
+            ..Default::default()
+        };
+        let mut npc = (
+            hx,
+            hy,
+            Visualizer.spawn(hx, hy, request.encode_to_vec().into(), true),
+        );
+        for death in (100..).step_by(RESPAWN_TICKS as usize + 1).take(24) {
+            for _ in 0..MAX_HP.div_ceil(DAMAGE) {
+                Visualizer.message(&mut npc.2, damage(3), false, death);
+            }
+            let corpse = (npc.0, npc.1);
+            for tick in death..death + RESPAWN_TICKS {
+                step(&mut Visualizer, &mut npc, tick);
+                assert_eq!((npc.0, npc.1, npc.2.hp), (corpse.0, corpse.1, 0));
+            }
+            let state = npc.2.encode_to_vec();
+            let mut copy = (npc.0, npc.1, Player::decode(&state[..]).unwrap());
+            step(&mut Visualizer, &mut npc, death + RESPAWN_TICKS);
+            step(&mut Visualizer, &mut copy, death + RESPAWN_TICKS);
+            assert_eq!(copy, npc);
+            assert_eq!(npc.2.hp, MAX_HP);
+            assert!((npc.0 - hx).abs().max((npc.1 - hy).abs()) <= NPC_ROAM);
+            assert!(!blocked(npc.0, npc.1));
+            assert_ne!((npc.0, npc.1), corpse);
+        }
     }
 
     /// 마을에서 걷는 NPC는 막힌 칸에 들어가지 않는다.
