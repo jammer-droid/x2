@@ -21,13 +21,14 @@ public sealed class EntityPictures
         this.bar = bar;
     }
 
-    public Sprite Preview(uint sprite) => ninjas[sprite % ninjas.Length][0];
+    Sprite[] NinjaSheet(uint sprite) => ninjas[sprite % ninjas.Length];
+    public Sprite Preview(uint sprite) => NinjaSheet(sprite)[0];
 
     public Picture Create(uint id, Player player, MapView view, Transform map) => player switch
     {
         { Monster: not null } => new Picture(id, player, Kind.Monster, view, map, monster, null, bar, nameFont),
         { Npc: not null } => new Picture(id, player, Kind.Npc, view, map, characters[id % characters.Length], slashes, bar, nameFont),
-        _ => new Picture(id, player, Kind.Player, view, map, ninjas[player.Sprite % ninjas.Length], slashes, bar, nameFont),
+        _ => new Picture(id, player, Kind.Player, view, map, NinjaSheet(player.Sprite), slashes, bar, nameFont),
     };
 
     /// 월드의 본체와 그 자식들, 전체 맵 위의 점은 함께 생기고 사라진다.
