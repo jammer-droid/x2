@@ -11,6 +11,8 @@ pub(crate) const RESPAWN_TICKS: u64 = 60;
 pub(crate) const ATTACK_TICKS: u64 = 8;
 
 pub(crate) const MONSTER_PREPARE_TICKS: u64 = 10;
+/// 몬스터가 공격 준비를 마치고 반격할 수 있도록 NPC는 다음 공격까지 더 오래 기다린다.
+const NPC_ATTACK_INTERVAL: u64 = 20;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum AttackPhase {
@@ -21,10 +23,15 @@ pub(crate) enum AttackPhase {
 }
 
 pub(crate) fn attack_phase(player: &Player, tick: u64) -> AttackPhase {
+    let repeat_after = if player.npc.is_some() {
+        NPC_ATTACK_INTERVAL
+    } else {
+        ATTACK_TICKS
+    };
     match player.attack_hit_at {
         Some(hit) if tick < hit => AttackPhase::Preparing,
         Some(hit) if tick == hit => AttackPhase::Hit,
-        Some(hit) if tick - hit < ATTACK_TICKS => AttackPhase::Recovering,
+        Some(hit) if tick - hit < repeat_after => AttackPhase::Recovering,
         _ => AttackPhase::Idle,
     }
 }
@@ -43,11 +50,15 @@ pub(crate) fn apply_damage(player: &mut Player, damage: Damage, tick: u64) {
     player.hp = player.hp.saturating_sub(DAMAGE);
     let preparing = attack_phase(player, tick) == AttackPhase::Preparing;
     if let Some(monster) = &mut player.monster {
-        monster.target = Some(damage.from);
-        if preparing {
-            player.attack_hit_at = None;
-            monster.attack_target = None;
-            monster.knockback = damage.facing;
+        // 같은 tick의 취소는 메시지 순서가 아니라 공격자 id로 밀릴 쪽을 정한다.
+        let pending = monster.knockback() != Direction::None;
+        if player.hp == 0 || !pending || Some(damage.from) < monster.target {
+            monster.target = Some(damage.from);
+            if preparing || pending {
+                player.attack_hit_at = None;
+                monster.attack_target = None;
+                monster.knockback = damage.facing;
+            }
         }
         if player.hp == 0 {
             monster.knockback = Direction::None as i32;

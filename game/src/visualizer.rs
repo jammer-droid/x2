@@ -245,7 +245,7 @@ impl Game for Visualizer {
                 {
                     let (fx, fy) = toward(player.facing());
                     if view.near(*x, *y, MONSTER_REACH).any(|(id, tx, ty, p)| {
-                        id == target && p.hp > 0 && (tx - *x) * fx + (ty - *y) * fy >= 0.0
+                        id == target && p.hp > 0 && (tx - *x) * fx + (ty - *y) * fy > 0.0
                     }) {
                         out.push((target, damage(id, player.facing())));
                     }
@@ -769,6 +769,38 @@ mod tests {
     }
 
     #[test]
+    fn a_lone_monster_can_hit_back_between_npc_attacks() {
+        let mut game = Visualizer;
+        let request = Player {
+            npc: Some(Npc::default()),
+            ..Default::default()
+        };
+        let mut npc = (
+            500.0,
+            400.0,
+            game.spawn(500.0, 400.0, request.encode_to_vec().into(), true),
+        );
+        let mut prey = (501.0, 400.0, monster(&mut game));
+        for tick in 1..60 {
+            let seen = [(2, npc.0, npc.1, npc.2), (3, prey.0, prey.1, prey.2)];
+            let attacks = step_among(&mut game, 2, &mut npc, &seen, tick);
+            let replies = step_among(&mut game, 3, &mut prey, &seen, tick);
+            for (target, hit) in attacks {
+                assert_eq!(target, 3);
+                game.message(&mut prey.2, hit, false, tick + 1);
+            }
+            for (target, hit) in replies {
+                assert_eq!(target, 2);
+                game.message(&mut npc.2, hit, false, tick + 1);
+            }
+            if npc.2.hp < MAX_HP {
+                return;
+            }
+        }
+        panic!("monster never damaged its attacker");
+    }
+
+    #[test]
     fn a_dead_npc_respawns_on_open_ground_near_home_after_handoff() {
         let (hx, hy) = (506.5, 500.5);
         let request = Player {
@@ -1003,6 +1035,29 @@ mod tests {
     }
 
     #[test]
+    fn simultaneous_interrupts_push_in_the_lowest_attackers_direction() {
+        let mut game = Visualizer;
+        let target = (
+            7,
+            501.0,
+            400.0,
+            game.spawn(501.0, 400.0, Bytes::new(), true),
+        );
+        let low = (2, Direction::Right);
+        let high = (5, Direction::Left);
+        for hits in [[low, high], [high, low]] {
+            let mut prey = (500.0, 400.0, monster(&mut game));
+            prey.2.monster.as_mut().unwrap().target = Some(7);
+            step_among(&mut game, 3, &mut prey, &[target], 100);
+            for (id, facing) in hits {
+                game.message(&mut prey.2, damage(id, facing), false, 101);
+            }
+            step_among(&mut game, 3, &mut prey, &[target], 101);
+            assert_eq!((prey.0, prey.1), (501.0, 400.0));
+        }
+    }
+
+    #[test]
     fn a_wall_stops_knockback_but_does_not_restore_the_attack() {
         let mut game = Visualizer;
         let map = &*map::MAP;
@@ -1163,17 +1218,19 @@ mod tests {
     }
 
     #[test]
-    fn monster_cannot_hit_a_dead_target_or_one_that_dodged_behind_it() {
+    fn monster_hits_only_a_living_target_strictly_in_front() {
         let mut game = Visualizer;
         let alive = game.spawn(501.0, 400.0, Bytes::new(), true);
         let dead = Player { hp: 0, ..alive };
-        for (x, state) in [(501.0, dead), (499.0, alive)] {
+        for (x, y, state) in [
+            (501.0, 400.0, dead),
+            (499.0, 400.0, alive),
+            (500.0, 401.0, alive),
+        ] {
             let mut monster = (500.0, 400.0, monster(&mut game));
             game.message(&mut monster.2, damage(7, Direction::Left), false, 100);
             step_among(&mut game, 3, &mut monster, &[(7, 501.0, 400.0, alive)], 100);
-            assert!(
-                step_among(&mut game, 3, &mut monster, &[(7, x, 400.0, state)], 110).is_empty()
-            );
+            assert!(step_among(&mut game, 3, &mut monster, &[(7, x, y, state)], 110).is_empty());
         }
     }
 
