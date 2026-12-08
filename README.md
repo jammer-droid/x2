@@ -28,6 +28,18 @@ flowchart LR
 | `tools/protogen/` | 메시지 스키마와 Rust·C# 코드 생성기 |
 | `config/`, `deploy/`, `loadtest/`, `monitoring/` | 로컬 설정, 배포, 부하 테스트, 로컬 지표 |
 
+## 기술 스택
+
+| 영역 | 사용 기술 |
+|---|---|
+| 서버(gw·hub·node·컨트롤러) | Rust 2024, tokio |
+| 통신 | 자체 UDP 링크([ADR 0001](docs/adr/0001-udp-only-game-links.md)), Protobuf(prost, `tools/protogen`이 Rust·C# 코드 생성) |
+| 클라이언트 | Unity 6(URP, Input System), C#에서 Rust 네이티브 플러그인(`src/ffi.rs`) 호출 |
+| 설정 | TOML |
+| 실행·배포 | process-compose, systemd, GitHub Actions, Tailscale |
+| 관측 | tracing, metrics(Prometheus exporter), Grafana Alloy → Grafana Cloud(Loki·Prometheus) |
+| 부하 테스트 | Docker Compose, Nomad, Python(`loadtest/lt.py`) |
+
 ## 배포 전 확인
 
 `release` 브랜치에 push하면 `deploy/hosts/`의 모든 호스트에 서버가 배포되고 `x2`·`alloy` 서비스가 재시작된다. Unity 클라이언트는 배포되지 않는다.
