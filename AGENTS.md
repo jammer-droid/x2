@@ -47,3 +47,4 @@ When the user builds ahead of need (a refactor, a common layer, a plan they dire
 - Issues: Linear team `X2` via the Linear MCP tools. See `docs/agents/issue-tracker.md`.
 - Triage labels: see `docs/agents/triage-labels.md`.
 - Domain docs: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
+- Running, building, deploying, observing: follow the matching guide in the `README.md` task table (`작업별 문서`).

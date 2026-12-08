@@ -9,9 +9,9 @@
 ## 요청
 
 ```bash
-# 클라이언트를 띄운다: Play 모드, 또는 빌드한 클라이언트(빌드 명령은 README)
+# 클라이언트를 띄운다: Play 모드, 또는 빌드한 클라이언트(빌드는 client-build.md)
 unity command editor.playmode start
-client/x2-visualizer/Build/x2.app/Contents/MacOS/x2-visualizer -control 9011
+client/x2-visualizer/Build/x2.app/Contents/MacOS/x2-visualizer -control 9010
 
 # 로그인 화면의 [접속]. gw는 IP:포트다
 curl -d '' '127.0.0.1:9010/login?gw=127.0.0.1:9003&nickname=Spring&sprite=0'

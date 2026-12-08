@@ -1,7 +1,7 @@
 # x2 로그 보기 (journald)
 
-hub·gw·node는 process-compose가 띄우고, process-compose는 systemd 유닛 `x2`가 띄운다.
-네 프로세스의 출력은 모두 `x2` 유닛 하나의 journald 로그로 모이고, 줄 앞의 `[hub   ]`, `[gw   ]`, `[node-0   ]`로 구분한다.
+process-compose는 systemd 유닛 `x2`가 띄우고, 게임 프로세스는 process-compose가 띄운다. x2 호스트는 hub·gw·node를, x2-gw 호스트는 gw만 띄운다.
+프로세스의 출력은 모두 `x2` 유닛 하나의 journald 로그로 모이고, 줄 앞의 `[hub   ]`, `[gw   ]`, `[node-0   ]`로 구분한다.
 
 ## 자주 쓰는 명령
 
