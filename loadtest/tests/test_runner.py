@@ -194,6 +194,22 @@ class RunTest(unittest.TestCase):
         d, _ = self.summary(SCENARIO.replace("[run]\n", '[run]\ncommit = "적은 커밋"\nvm = "적은 VM"\n'))
         self.assertEqual((d["run"]["commit"], d["run"]["vm"]), ("abc1234", "4 CPU, 2 GiB"))
 
+    def test_capacity_run_puts_the_boundary_around_the_first_violation(self):
+        self.env.series["entities"] = [224]
+        capacity = SCENARIO.replace('kind = "verify"', 'kind = "capacity"')
+        two = '[criteria."구역 둘"]\nmetric = "구역 수"\nop = "="\nthreshold = 2\nsteps = [{}]\n\n[criteria."시간 제한"]'
+        for case, scenario, boundary, headline in [
+            ("2단계에서 어김", capacity.replace('[criteria."시간 제한"]', two.format(2)), (1, 2), "최대 수량 224"),
+            ("1단계에서 어김", capacity.replace('[criteria."시간 제한"]', two.format(1)), (None, 1), "최대 수량 판정 불가"),
+            ("어기지 않음", capacity, (2, None), "224까지 통과, 최대 수량 미확정"),
+        ]:
+            with self.subTest(case):
+                directory, _ = self.env.run(scenario)
+                lt.report(directory)
+                answer = json.loads((directory / "run.json").read_text())["answer"]
+                self.assertEqual((answer["last_pass"], answer["first_failure"]), boundary)
+                self.assertIn(headline, (directory / "report.html").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

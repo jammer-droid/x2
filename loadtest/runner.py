@@ -2,6 +2,8 @@
 
 시나리오 파일의 꼴 · 예는 scenarios/*.toml이다. 실행기는 부하 시험 환경을 건드리기 전에 이 꼴을 검사한다(check).
 • name, question, kind, terms, [run]의 limits·initial·spawn은 실행 요약에 그대로 싣는다. [run]의 다른 키는 실행이 잰 값이 덮는다.
+• kind가 capacity면 실행한 단계마다 quantity(단계가 끝난 때의 전체 entity 수)를, answer에 last_pass와 first_failure를 더한다.
+  실행은 처음 어긴 단계에서 멈추니 그 단계가 첫 위반이고 바로 앞 단계가 마지막 통과다.
 • [metrics.지표명]의 expr은 시계열 하나를 내는 PromQL이다. 대기 조건은 expr을 그때의 값으로 읽고, 측정값은
   $window를 측정 구간의 길이(요청 직전의 표본이 들도록 2초 더한 값)로 바꿔 구간의 끝에서 읽는다. expr이 "elapsed > limit"이면
   Prometheus가 아니라 실행기가 그 단계의 대기 조건이 시간 제한을 넘겼는지(0 또는 1)를 넣는다.
@@ -309,6 +311,8 @@ def run(args):
                 if v is not None and not math.isnan(v):
                     values[m] = v
             step.update(elapsed=round(elapsed, 1), window=[at(begin), at(end)], values=values)
+            if scenario["kind"] == "capacity":
+                step["quantity"] = int(instant("entities", end))
             event = EVENTS.get(words[0]) if words and met else None
             if event:
                 happened.add(event)
@@ -379,8 +383,11 @@ def run(args):
     for c, criterion in criteria.items():
         judged = results[c].values()
         criterion.update(results=results[c], verdict="실패" if "실패" in judged else "통과" if judged else "판정 불가")
-    verdict = "실패" if failed else "통과"
     reasons = failed or [(c, int(max(r, key=int))) for c, r in results.items() if r]
+    answer = {"verdict": "실패" if failed else "통과", "reasons": [{"criterion": c, "step": n} for c, n in reasons]}
+    if scenario["kind"] == "capacity":
+        first = failed[0][1] if failed else None
+        answer.update(last_pass=(first or len(steps) + 1) - 1 or None, first_failure=first)
     commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
     summary = {
         "run": {
@@ -396,7 +403,7 @@ def run(args):
         "metrics": metrics,
         "criteria": criteria,
         "steps": steps,
-        "answer": {"verdict": verdict, "reasons": [{"criterion": c, "step": n} for c, n in reasons]},
+        "answer": answer,
         "evidence": evidence,
         "files": ["run.json", "steps.jsonl", "metrics.json", "logs/compose.log", *(["recording.mp4"] if recording else [])],
         "terms": scenario["terms"],
