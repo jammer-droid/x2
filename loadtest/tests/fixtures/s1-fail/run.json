@@ -2,7 +2,7 @@
   "run": {
     "name": "시나리오 1: 분할과 병합",
     "start": "2026-12-08T14:02:00+09:00",
-    "duration": 74,
+    "duration": 75,
     "commit": "a1b2c3d",
     "vm": "4 CPU, 2 GiB",
     "limits": "node마다 CPU 1, 메모리 32 MiB",
@@ -14,9 +14,9 @@
   "metrics": {
     "대기 조건 초과": {"expr": "elapsed > limit", "aggregation": "합계", "unit": "회", "target": "단계"},
     "2를 넘은 tick 공백": {"expr": "sum(increase(update_tick_gaps_total[$window]))", "aggregation": "증가", "unit": "회", "target": "hub"},
-    "전체 entity 수": {"expr": "sum(zone_entities)", "aggregation": "마지막", "unit": "개", "target": "월드"},
-    "예산을 넘긴 tick": {"expr": "(1 - sum(rate(sim_tick_duration_seconds_bucket{le=\"0.05\"}[$window])) / sum(rate(sim_tick_duration_seconds_count[$window]))) * 100", "aggregation": "평균", "unit": "%", "target": "구역 0"},
-    "받아들인 Update의 비율": {"expr": "(sum(rate(updates_received_total[$window])) - sum(rate(updates_dropped_total[$window]))) / (sum(zone_entities) * 20)", "aggregation": "최저", "unit": "비율", "target": "hub"},
+    "전체 entity 수": {"expr": "entities", "aggregation": "마지막", "unit": "개", "target": "월드"},
+    "예산을 넘긴 tick": {"expr": "max(1 - sum by (zone) (rate(sim_tick_duration_seconds_bucket{le=\"0.05\"}[$window])) / sum by (zone) (rate(sim_tick_duration_seconds_count[$window]))) * 100", "aggregation": "평균", "unit": "%", "target": "구역별 최댓값"},
+    "받아들인 Update의 비율": {"expr": "(sum(rate(updates_received_total[$window])) - sum(rate(updates_dropped_total[$window]))) / (sum(entities) * 20)", "aggregation": "최저", "unit": "", "target": "hub"},
     "sim tick 처리 시간": {"expr": "histogram_quantile(0.99, sum by(le)(rate(sim_tick_duration_seconds_bucket[$window]))) * 1000", "aggregation": "p99", "unit": "ms", "target": "node"}
   },
   "criteria": {
@@ -50,8 +50,8 @@
       "wait": "구역 수 = 2",
       "limit": 60,
       "measure": "단계 전체",
-      "elapsed": 60,
-      "window": [14, 74],
+      "elapsed": 61,
+      "window": [14, 75],
       "values": {"대기 조건 초과": 1, "전체 entity 수": 224, "sim tick 처리 시간": 8.2, "예산을 넘긴 tick": 0, "받아들인 Update의 비율": 0.996},
       "verdict": "실패"
     },
@@ -59,7 +59,7 @@
     {"request": "구역 1과 2 병합", "wait": "구역 수 = 1", "limit": 60, "measure": "단계 전체", "elapsed": null, "window": null, "values": {}, "verdict": "실행 안 됨"}
   ],
   "answer": {"verdict": "실패", "reasons": [{"criterion": "시간 제한", "step": 3}]},
-  "evidence": [{"kind": "timeout", "criterion": "시간 제한", "step": 3, "at": 74, "log": "14.02 hub: split zone 0 requested\n14.02 hub: request rejected: standby nodes 1, need 2"}],
+  "evidence": [{"kind": "timeout", "criterion": "시간 제한", "step": 3, "at": 75, "log": "14.02 hub: split zone 0 requested\n14.02 hub: request rejected: standby nodes 1, need 2"}],
   "files": ["run.json"],
   "terms": ["분할", "병합", "tick 공백", "구역별 entity 수", "측정 조건", "판정 기준"]
 }
