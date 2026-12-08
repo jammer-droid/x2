@@ -119,6 +119,7 @@ fn want_nodes(launcher: &Option<Launcher>, zones: &Zones, nodes: &HashMap<PeerId
         l.want(
             nodes.values().filter(|n| n.assigned).count() as u32,
             zones.vacancies(),
+            nodes.len() as u32,
         );
     }
 }

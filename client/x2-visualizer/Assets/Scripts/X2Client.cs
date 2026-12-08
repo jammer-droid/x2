@@ -298,7 +298,7 @@ public class X2Client : MonoBehaviour
         pickedLabel = theme.Label(spawn, "(-, -)", 80);
         spawnButton = theme.Button(spawn, "spawn", SpawnNpcs);
         spawnButton.interactable = false;
-        standbyLabel = theme.Label(theme.Row(panel), "대기 node: -");
+        standbyLabel = theme.Label(panel, "대기 node: -");
         zoneList = theme.Column(panel);
         zoneList.gameObject.AddComponent<LayoutElement>().minWidth = ZoneRowWidth * theme.scale;
         LayoutRebuilder.ForceRebuildLayoutImmediate(panel);
