@@ -26,6 +26,11 @@ services:
       - ../config/spawns.bin:/spawns.bin:ro
       - /var/run/docker.sock:/var/run/docker.sock
 
+  controller:
+    <<: *x2
+    command: /x2/controller --config /config/controller.toml
+    depends_on: [hub, prometheus]
+
   # 호스트의 클라이언트는 colima VM의 주소로 붙는다(<VM 주소>:9003, X2-58). 맵은 로컬 실행과 같은 파일을 보낸다.
   gw:
     <<: *x2
