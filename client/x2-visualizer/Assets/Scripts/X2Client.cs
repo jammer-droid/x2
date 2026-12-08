@@ -18,7 +18,7 @@ using X2;
 using X2.Visualizer;
 using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.PlayerInput과 이름이 겹친다.
 
-/// gw에 붙어 맵을 받고, 맵을 그린 뒤에 내 플레이어를 spawn한다. 맵이 올 때까지는 로딩 화면이다.
+/// 로그인 화면에서 받은 주소의 gw에 붙어 맵을 받고, 맵을 그린 뒤에 내 플레이어를 spawn한다. 맵이 올 때까지는 로딩 화면이다.
 /// hub 시계에 맞춘 로직 tick마다 WASD로 누르고 있는 방향을 입력으로 보내고, 내 플레이어는 서버 답을 기다리지 않고 예측해 그린다.
 /// Space를 누르면 내 플레이어에게 공격 메시지를 보내고 서버 답을 기다리지 않고 공격하는 그림을 그린다.
 /// 다른 entity는 받은 EntityState로 그린다. 플레이어는 닌자 캐릭터로 그린다.
@@ -159,6 +159,7 @@ public partial class X2Client : MonoBehaviour
     Facing myFacing = Facing.Down; // 내 플레이어를 그린 보는 쪽. 예측하는 동안 로컬 입력의 방향으로 바꾼다.
     Camera cam;
     Image loading; // 로딩 화면. 맵을 받으면 끈다.
+    Image login; // 로그인 화면. gw에 붙으면 끈다.
     Image mapScreen; // 전체 맵 화면. 화면을 어둡게 덮는 바탕이고 M으로 켜고 끈다.
     RawImage fullMap; // 전체 맵 화면 안의 맵 그림. 처음 켤 때 그린다.
     PlayerHpHud hpHud;
@@ -256,11 +257,29 @@ public partial class X2Client : MonoBehaviour
         loading = Cover<Image>("Loading", canvas.transform);
         loading.color = Color.black;
         theme.Label(loading.transform, "맵을 받는 중").alignment = TextAnchor.MiddleCenter;
-
-        client = x2_connect(gwAddress);
-        if (client == IntPtr.Zero)
-            Debug.LogError($"x2_connect failed: {gwAddress}");
+        // 로그인 화면은 화면을 덮는 검은 바탕과 가운데의 서버 주소 입력칸, [접속]이다. 로딩 화면보다 뒤에 만들어 그 위에 그린다.
+        login = Cover<Image>("Login", canvas.transform);
+        login.color = Color.black;
+        var form = theme.Row(theme.Panel(login.transform));
+        theme.Label(form, "서버");
+        var address = theme.Field(form, 200);
+        address.text = gwAddress;
+        theme.Button(form, "접속", () => Login(address.text));
         OpenControl();
+    }
+
+    /// 로그인 화면의 [접속]. 주소 gw에 붙고 로딩 화면으로 넘어간다. 주소를 읽지 못하면 로그인 화면에 남고 false다.
+    bool Login(string gw)
+    {
+        client = x2_connect(gw);
+        if (client == IntPtr.Zero)
+        {
+            Debug.LogError($"x2_connect failed: {gw}");
+            return false;
+        }
+        gwAddress = gw;
+        login.gameObject.SetActive(false);
+        return true;
     }
 
     /// parent의 왼쪽 위에 놓는 컨트롤 패널. spawn 줄은 개수 입력칸(숫자만 받는다), 찍은 지점, [spawn] 버튼이다. 그 아래에 구역 줄을 늘어놓는다.
