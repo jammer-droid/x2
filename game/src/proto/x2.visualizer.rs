@@ -64,6 +64,9 @@ pub struct Monster {
     /// 준비를 시작할 때의 대상. 쫓는 대상이 바뀌어도 같은 대상을 친다
     #[prost(uint32, optional, tag = "5")]
     pub attack_target: ::core::option::Option<u32>,
+    /// 피해를 받은 tick의 step에서 한 번 밀릴 쪽
+    #[prost(enumeration = "Direction", tag = "6")]
+    pub knockback: i32,
 }
 /// 플레이어 입력의 내용 하나. Input.contents에 싣는다. 클라이언트가 그 tick에 누르고 있던 방향이다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -101,6 +104,9 @@ pub struct Damage {
     /// 때린 entity의 id
     #[prost(uint32, tag = "1")]
     pub from: u32,
+    /// 때린 entity가 보던 쪽
+    #[prost(enumeration = "Direction", tag = "2")]
+    pub facing: i32,
 }
 /// 몬스터를 잡은 결과. 받는 플레이어가 자기 경험치에 더한다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
