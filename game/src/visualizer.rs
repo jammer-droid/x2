@@ -52,12 +52,20 @@ pub struct Visualizer;
 impl Game for Visualizer {
     type State = Player;
 
-    /// 클라이언트가 요청하면 내용에서 종류만 읽어, NPC면 spawn 위치가 집인 NPC를, 아니면 아래를 보고 서 있는 플레이어를 만든다.
+    /// 클라이언트가 요청하면 내용에서 종류와 캐릭터 스프라이트 번호를 읽어, NPC면 spawn 위치가 집인 NPC를, 아니면 아래를 보고 서 있는 플레이어를 만든다.
     /// NPC의 난수는 위치에서 정해 자리가 다른 NPC는 다르게 돌아다닌다. spawn 목록이 요청하면 내용에 적힌 entity를 만든다. 모두 HP가 찬 채로 생긴다.
-    fn spawn(&mut self, x: f32, y: f32, content: Bytes, from_client: bool) -> Player {
+    fn spawn(
+        &mut self,
+        x: f32,
+        y: f32,
+        content: Bytes,
+        from_client: bool,
+        nickname: String,
+    ) -> Player {
+        let request = Player::decode(content).unwrap_or_default();
         let mut player = if !from_client {
-            Player::decode(content).unwrap_or_default()
-        } else if Player::decode(content).is_ok_and(|p| p.npc.is_some()) {
+            request
+        } else if request.npc.is_some() {
             Player {
                 npc: Some(Npc {
                     home_x: x,
@@ -70,9 +78,11 @@ impl Game for Visualizer {
         } else {
             Player {
                 facing: Direction::Down as i32,
+                sprite: request.sprite,
                 ..Default::default()
             }
         };
+        player.nickname = nickname;
         player.hp = MAX_HP;
         player
     }
@@ -397,7 +407,7 @@ mod tests {
     #[test]
     fn a_standing_player_faces_where_it_last_walked() {
         let mut game = Visualizer;
-        let mut player = game.spawn(0.0, 0.0, Bytes::new(), true);
+        let mut player = game.spawn(0.0, 0.0, Bytes::new(), true, String::new());
         assert_eq!(player.facing(), Direction::Down);
 
         walk(&mut game, &mut player, Direction::Left);
@@ -442,7 +452,7 @@ mod tests {
             let start = (cx + 0.5, cy - stride / 2.0);
             let (mut x, mut y) = start;
             let mut game = Visualizer;
-            let mut player = game.spawn(x, y, Bytes::new(), true);
+            let mut player = game.spawn(x, y, Bytes::new(), true, String::new());
             player.direction = Direction::Up as i32;
             for tick in 0..=(height / stride).ceil() as u64 {
                 step_alone(&mut game, &mut x, &mut y, &mut player, tick);
@@ -463,7 +473,13 @@ mod tests {
         map::spawns()
             .spawns
             .into_iter()
-            .map(|s| (s.x, s.y, Visualizer.spawn(s.x, s.y, s.content, false)))
+            .map(|s| {
+                (
+                    s.x,
+                    s.y,
+                    Visualizer.spawn(s.x, s.y, s.content, false, s.nickname),
+                )
+            })
             .filter(|(_, _, p)| pick(p))
             .collect()
     }
@@ -487,13 +503,48 @@ mod tests {
             monster: Some(Monster::default()),
             ..Default::default()
         };
-        game.spawn(0.0, 0.0, content.encode_to_vec().into(), false)
+        game.spawn(
+            0.0,
+            0.0,
+            content.encode_to_vec().into(),
+            false,
+            String::new(),
+        )
+    }
+
+    #[test]
+    fn handoff_keeps_the_accepted_nickname_and_selected_sprite() {
+        let content = Player {
+            nickname: "untrusted".into(),
+            sprite: u32::MAX,
+            ..Default::default()
+        };
+        let player = Visualizer.spawn(
+            495.,
+            495.,
+            content.encode_to_vec().into(),
+            true,
+            "새봄".into(),
+        );
+        let mut next = (
+            495.,
+            495.,
+            Player::decode(player.encode_to_vec().as_slice()).unwrap(),
+        );
+        step(&mut Visualizer, &mut next, 2);
+        assert_eq!(next.2.nickname, "새봄");
+        assert_eq!(next.2.sprite, u32::MAX);
     }
 
     /// 플레이어, NPC, 몬스터 모두 HP가 찬 채로 생긴다.
     #[test]
     fn every_entity_spawns_with_full_hp() {
-        assert_eq!(Visualizer.spawn(0.0, 0.0, Bytes::new(), true).hp, MAX_HP);
+        assert_eq!(
+            Visualizer
+                .spawn(0.0, 0.0, Bytes::new(), true, String::new())
+                .hp,
+            MAX_HP
+        );
         for (x, y, p) in spawned(|_| true) {
             assert_eq!(p.hp, MAX_HP, "({x}, {y})");
         }
@@ -508,7 +559,7 @@ mod tests {
             ..Default::default()
         };
         for content in [Bytes::new(), content.encode_to_vec().into()] {
-            let player = Visualizer.spawn(0.0, 0.0, content, true);
+            let player = Visualizer.spawn(0.0, 0.0, content, true, String::new());
             assert_eq!(player.exp, 0);
             assert_eq!(player.monster, None);
             assert_eq!(player.npc, None);
@@ -532,7 +583,7 @@ mod tests {
             monster: Some(Monster::default()),
             ..Default::default()
         };
-        let at = |x, y| Visualizer.spawn(x, y, content.encode_to_vec().into(), true);
+        let at = |x, y| Visualizer.spawn(x, y, content.encode_to_vec().into(), true, String::new());
         let (a, b) = (at(400.5, 600.0), at(401.0, 600.0));
         let npc = a.npc.expect("NPC");
         assert_eq!((npc.home_x, npc.home_y, npc.ticks), (400.5, 600.0, 0));
@@ -547,7 +598,7 @@ mod tests {
     #[test]
     fn an_attack_damages_living_monsters_in_front_within_reach() {
         let mut game = Visualizer;
-        let mut player = game.spawn(500.0, 400.0, Bytes::new(), true);
+        let mut player = game.spawn(500.0, 400.0, Bytes::new(), true, String::new());
         walk(&mut game, &mut player, Direction::Right);
         walk(&mut game, &mut player, Direction::None);
         game.message(&mut player, attack(), true, 100);
@@ -559,7 +610,7 @@ mod tests {
             ..Default::default()
         };
         let world = HashMap::from([
-            (1, Entity::new(500.0, 400.0, player)),
+            (1, Entity::new(500.0, 400.0, player.clone())),
             (2, Entity::new(501.5, 400.5, monster(&mut game))),
             (3, Entity::new(499.0, 400.0, monster(&mut game))),
             (
@@ -589,7 +640,7 @@ mod tests {
     #[test]
     fn a_hit_player_takes_no_more_damage_until_the_end_tick() {
         let mut game = Visualizer;
-        let mut player = game.spawn(0.0, 0.0, Bytes::new(), true);
+        let mut player = game.spawn(0.0, 0.0, Bytes::new(), true, String::new());
         game.message(&mut player, damage(1, Direction::Right), false, 100);
         assert_eq!(player.hp, MAX_HP - DAMAGE);
 
@@ -608,7 +659,7 @@ mod tests {
             npc: Some(Npc::default()),
             ..Default::default()
         };
-        let npc = game.spawn(0.0, 0.0, npc.encode_to_vec().into(), true);
+        let npc = game.spawn(0.0, 0.0, npc.encode_to_vec().into(), true, String::new());
         for mut target in [monster(&mut game), npc] {
             game.message(&mut target, damage(1, Direction::Right), false, 100);
             game.message(&mut target, damage(2, Direction::Right), false, 100);
@@ -625,7 +676,7 @@ mod tests {
             game.message(&mut monster.2, damage(1, Direction::Right), false, 100);
         }
         game.message(&mut monster.2, damage(1, Direction::Right), false, 101);
-        let dead = monster;
+        let dead = monster.clone();
         for tick in 100..100 + RESPAWN_TICKS {
             step(&mut game, &mut monster, tick);
             assert_eq!(monster, dead, "tick {tick}");
@@ -642,7 +693,7 @@ mod tests {
     #[test]
     fn attack_messages_before_the_attack_ends_are_ignored() {
         let mut game = Visualizer;
-        let mut player = game.spawn(0.0, 0.0, Bytes::new(), true);
+        let mut player = game.spawn(0.0, 0.0, Bytes::new(), true, String::new());
 
         game.message(&mut player, attack(), true, 100);
         assert_eq!(player.attack_hit_at, Some(100));
@@ -658,7 +709,7 @@ mod tests {
     #[test]
     fn a_client_can_send_only_attacks() {
         let mut game = Visualizer;
-        let mut player = game.spawn(0.0, 0.0, Bytes::new(), true);
+        let mut player = game.spawn(0.0, 0.0, Bytes::new(), true, String::new());
         game.message(&mut player, damage(7, Direction::Right), true, 100);
         game.message(&mut player, kill(), true, 100);
         assert_eq!((player.hp, player.exp), (MAX_HP, 0));
@@ -684,7 +735,11 @@ mod tests {
         let (to, content) = sent.remove(0);
         assert_eq!(to, 8);
 
-        let mut player = (520.0, 400.0, game.spawn(520.0, 400.0, Bytes::new(), true));
+        let mut player = (
+            520.0,
+            400.0,
+            game.spawn(520.0, 400.0, Bytes::new(), true, String::new()),
+        );
         game.message(&mut player.2, content, false, 102);
         assert_eq!(player.2.exp, KILL_EXP);
         player.2.hp = DAMAGE;
@@ -706,7 +761,13 @@ mod tests {
         let mut npc = (
             509.0,
             400.0,
-            game.spawn(500.0, 400.0, request.encode_to_vec().into(), true),
+            game.spawn(
+                500.0,
+                400.0,
+                request.encode_to_vec().into(),
+                true,
+                String::new(),
+            ),
         );
         let nearby = [(3, 510.0, 400.0, monster(&mut game))];
         let sent = step_among(&mut game, 2, &mut npc, &nearby, 100);
@@ -724,18 +785,27 @@ mod tests {
         let mut npc = (
             500.0,
             400.0,
-            game.spawn(500.0, 400.0, request.encode_to_vec().into(), true),
+            game.spawn(
+                500.0,
+                400.0,
+                request.encode_to_vec().into(),
+                true,
+                String::new(),
+            ),
         );
         let mut prey = (504.0, 400.0, monster(&mut game));
-        let other = prey.2;
-        let dead = Player { hp: 0, ..other };
+        let other = prey.2.clone();
+        let dead = Player {
+            hp: 0,
+            ..other.clone()
+        };
         game.message(&mut prey.2, damage(7, Direction::Right), false, 1);
         let mut hits = 0;
         for tick in 2..100 {
             let seen = [
-                (8, 495.0, 400.0, other),
-                (9, 499.0, 400.0, dead),
-                (3, prey.0, prey.1, prey.2),
+                (8, 495.0, 400.0, other.clone()),
+                (9, 499.0, 400.0, dead.clone()),
+                (3, prey.0, prey.1, prey.2.clone()),
             ];
             for (target, hit) in step_among(&mut game, 2, &mut npc, &seen, tick) {
                 assert_eq!(target, 3);
@@ -748,7 +818,7 @@ mod tests {
                     &mut game,
                     3,
                     &mut prey,
-                    &[(2, npc.0, npc.1, npc.2)],
+                    &[(2, npc.0, npc.1, npc.2.clone())],
                     tick + 1,
                 );
                 if hits == 1 {
@@ -778,11 +848,20 @@ mod tests {
         let mut npc = (
             500.0,
             400.0,
-            game.spawn(500.0, 400.0, request.encode_to_vec().into(), true),
+            game.spawn(
+                500.0,
+                400.0,
+                request.encode_to_vec().into(),
+                true,
+                String::new(),
+            ),
         );
         let mut prey = (501.0, 400.0, monster(&mut game));
         for tick in 1..60 {
-            let seen = [(2, npc.0, npc.1, npc.2), (3, prey.0, prey.1, prey.2)];
+            let seen = [
+                (2, npc.0, npc.1, npc.2.clone()),
+                (3, prey.0, prey.1, prey.2.clone()),
+            ];
             let attacks = step_among(&mut game, 2, &mut npc, &seen, tick);
             let replies = step_among(&mut game, 3, &mut prey, &seen, tick);
             for (target, hit) in attacks {
@@ -810,7 +889,7 @@ mod tests {
         let mut npc = (
             hx,
             hy,
-            Visualizer.spawn(hx, hy, request.encode_to_vec().into(), true),
+            Visualizer.spawn(hx, hy, request.encode_to_vec().into(), true, String::new()),
         );
         for death in (100..).step_by(RESPAWN_TICKS as usize + 1).take(24) {
             for _ in 0..MAX_HP.div_ceil(DAMAGE) {
@@ -903,9 +982,9 @@ mod tests {
     ) -> Vec<(u32, Bytes)> {
         let mut world: HashMap<u32, Entity<Player>> = others
             .iter()
-            .map(|&(id, x, y, p)| (id, Entity::new(x, y, p)))
+            .map(|&(id, x, y, ref p)| (id, Entity::new(x, y, p.clone())))
             .collect();
-        world.insert(id, Entity::new(*x, *y, *player));
+        world.insert(id, Entity::new(*x, *y, player.clone()));
         let mut out = Vec::new();
         game.step(id, x, y, player, &View::new(&world, tick), &mut out);
         out
@@ -980,7 +1059,7 @@ mod tests {
         let world = pair
             .iter()
             .enumerate()
-            .map(|(id, &(x, y, p))| (id as u32, Entity::new(x, y, p)))
+            .map(|(id, &(x, y, ref p))| (id as u32, Entity::new(x, y, p.clone())))
             .collect();
         let view = View::new(&world, tick);
         for (id, (x, y, p)) in pair.iter_mut().enumerate() {
@@ -994,8 +1073,14 @@ mod tests {
             npc: Some(Npc::default()),
             ..Default::default()
         };
-        let npc = Visualizer.spawn(500.0, 400.0, request.encode_to_vec().into(), true);
-        let mut pair = [(500.0, 400.0, npc); 2];
+        let npc = Visualizer.spawn(
+            500.0,
+            400.0,
+            request.encode_to_vec().into(),
+            true,
+            String::new(),
+        );
+        let mut pair = [(500.0, 400.0, npc.clone()), (500.0, 400.0, npc)];
         for tick in 1..=1000 {
             step_npc_pair(&mut pair, tick);
             if (pair[0].0 - pair[1].0).hypot(pair[0].1 - pair[1].1) >= 1.0 {
@@ -1041,18 +1126,18 @@ mod tests {
             7,
             501.0,
             400.0,
-            game.spawn(501.0, 400.0, Bytes::new(), true),
+            game.spawn(501.0, 400.0, Bytes::new(), true, String::new()),
         );
         let low = (2, Direction::Right);
         let high = (5, Direction::Left);
         for hits in [[low, high], [high, low]] {
             let mut prey = (500.0, 400.0, monster(&mut game));
             prey.2.monster.as_mut().unwrap().target = Some(7);
-            step_among(&mut game, 3, &mut prey, &[target], 100);
+            step_among(&mut game, 3, &mut prey, std::slice::from_ref(&target), 100);
             for (id, facing) in hits {
                 game.message(&mut prey.2, damage(id, facing), false, 101);
             }
-            step_among(&mut game, 3, &mut prey, &[target], 101);
+            step_among(&mut game, 3, &mut prey, std::slice::from_ref(&target), 101);
             assert_eq!((prey.0, prey.1), (501.0, 400.0));
         }
     }
@@ -1066,14 +1151,19 @@ mod tests {
             .find(|&(x, y)| !blocked(x, y) && blocked(x - 1.0, y))
             .unwrap();
         let mut prey = (x, y, monster(&mut game));
-        let target = (7, x + 1.0, y, game.spawn(x + 1.0, y, Bytes::new(), true));
+        let target = (
+            7,
+            x + 1.0,
+            y,
+            game.spawn(x + 1.0, y, Bytes::new(), true, String::new()),
+        );
         game.message(&mut prey.2, damage(7, Direction::Left), false, 100);
-        step_among(&mut game, 3, &mut prey, &[target], 100);
+        step_among(&mut game, 3, &mut prey, std::slice::from_ref(&target), 100);
         game.message(&mut prey.2, damage(7, Direction::Left), false, 109);
-        step_among(&mut game, 3, &mut prey, &[target], 109);
+        step_among(&mut game, 3, &mut prey, std::slice::from_ref(&target), 109);
         assert_eq!((prey.0, prey.1), (x, y));
         assert_eq!(prey.2.attack_hit_at, None);
-        assert!(step_among(&mut game, 3, &mut prey, &[target], 110).is_empty());
+        assert!(step_among(&mut game, 3, &mut prey, std::slice::from_ref(&target), 110).is_empty());
         assert!(prey.2.attack_hit_at.is_some_and(|hit| hit > 110));
     }
 
@@ -1085,15 +1175,15 @@ mod tests {
             7,
             500.0,
             399.0,
-            game.spawn(500.0, 399.0, Bytes::new(), true),
+            game.spawn(500.0, 399.0, Bytes::new(), true, String::new()),
         );
         game.message(&mut prey.2, damage(7, Direction::Up), false, 99);
         game.message(&mut prey.2, damage(7, Direction::Up), false, 100);
-        step_among(&mut game, 3, &mut prey, &[target], 100);
+        step_among(&mut game, 3, &mut prey, std::slice::from_ref(&target), 100);
         assert_eq!(prey.2.attack_hit_at, Some(110));
         game.message(&mut prey.2, damage(7, Direction::Up), false, 109);
         assert_eq!(
-            step_among(&mut game, 3, &mut prey, &[target], 109),
+            step_among(&mut game, 3, &mut prey, std::slice::from_ref(&target), 109),
             [(7, kill())]
         );
         assert_eq!((prey.0, prey.1), (500.0, 400.0));
@@ -1111,12 +1201,18 @@ mod tests {
             let mut attacker = (
                 edge - 1.0,
                 400.0,
-                game.spawn(edge - 1.0, 400.0, request.encode_to_vec().into(), true),
+                game.spawn(
+                    edge - 1.0,
+                    400.0,
+                    request.encode_to_vec().into(),
+                    true,
+                    String::new(),
+                ),
             );
             let mut prey = (edge, 400.0, monster(&mut game));
             game.message(&mut prey.2, damage(7, Direction::Right), false, 100);
-            let target = (7, attacker.0, attacker.1, attacker.2);
-            step_among(&mut game, 3, &mut prey, &[target], 100);
+            let target = (7, attacker.0, attacker.1, attacker.2.clone());
+            step_among(&mut game, 3, &mut prey, std::slice::from_ref(&target), 100);
             assert_eq!((prey.0, prey.1), (edge, 400.0));
             assert_eq!(prey.2.attack_hit_at, Some(110));
             if npc.is_none() {
@@ -1128,18 +1224,21 @@ mod tests {
                 &mut game,
                 7,
                 &mut attacker,
-                &[(3, prey.0, prey.1, prey.2)],
+                &[(3, prey.0, prey.1, prey.2.clone())],
                 108,
             );
             let [(3, hit)] = sent.as_slice() else {
                 panic!("expected a hit: {sent:?}")
             };
             game.message(&mut prey.2, hit.clone(), false, 109);
-            step_among(&mut game, 3, &mut prey, &[target], 109);
+            step_among(&mut game, 3, &mut prey, std::slice::from_ref(&target), 109);
             assert_eq!((prey.0, prey.1), (edge + 1.0, 400.0));
             assert_eq!(prey.2.attack_hit_at, None);
             for tick in 110..150 {
-                assert!(step_among(&mut game, 3, &mut prey, &[target], tick).is_empty());
+                assert!(
+                    step_among(&mut game, 3, &mut prey, std::slice::from_ref(&target), tick)
+                        .is_empty()
+                );
                 if prey.2.attack_hit_at.is_some() {
                     break;
                 }
@@ -1153,15 +1252,30 @@ mod tests {
     fn monster_attacks_when_the_final_stride_rounds_to_its_current_position() {
         let mut game = Visualizer;
         let mut monster = (513.0, 400.0, monster(&mut game));
-        let player = game.spawn(511.99997, 400.0, Bytes::new(), true);
+        let player = game.spawn(511.99997, 400.0, Bytes::new(), true, String::new());
         let target = (7, 511.99997, 400.0, player);
         game.message(&mut monster.2, damage(7, Direction::Right), false, 100);
         for tick in 100..110 {
-            assert!(step_among(&mut game, 3, &mut monster, &[target], tick).is_empty());
+            assert!(
+                step_among(
+                    &mut game,
+                    3,
+                    &mut monster,
+                    std::slice::from_ref(&target),
+                    tick
+                )
+                .is_empty()
+            );
             assert_eq!((monster.0, monster.1), (513.0, 400.0));
         }
         assert_eq!(
-            step_among(&mut game, 3, &mut monster, &[target], 110),
+            step_among(
+                &mut game,
+                3,
+                &mut monster,
+                std::slice::from_ref(&target),
+                110
+            ),
             vec![(7, damage(3, Direction::Left))]
         );
         assert_eq!((monster.0, monster.1), (513.0, 400.0));
@@ -1175,14 +1289,20 @@ mod tests {
             7,
             504.0,
             400.0,
-            game.spawn(504.0, 400.0, Bytes::new(), true),
+            game.spawn(504.0, 400.0, Bytes::new(), true, String::new()),
         );
         let mut monster = (500.0, 400.0, monster(&mut game));
         game.message(&mut monster.2, damage(7, Direction::Left), false, 100);
 
         let mut hits = Vec::new();
         for tick in 100..200 {
-            let out = step_among(&mut game, 3, &mut monster, &[player], tick);
+            let out = step_among(
+                &mut game,
+                3,
+                &mut monster,
+                std::slice::from_ref(&player),
+                tick,
+            );
             if !out.is_empty() {
                 assert_eq!(out, vec![(7, damage(3, Direction::Right))], "tick {tick}");
                 assert_eq!((monster.0, monster.1), (503.0, 400.0), "tick {tick}");
@@ -1202,34 +1322,54 @@ mod tests {
     fn a_monster_waits_for_its_attack_to_end_before_following_a_fleeing_target() {
         let mut game = Visualizer;
         let mut monster = (500.0, 400.0, monster(&mut game));
-        let player = game.spawn(500.5, 400.0, Bytes::new(), true);
+        let player = game.spawn(500.5, 400.0, Bytes::new(), true, String::new());
         game.message(&mut monster.2, damage(7, Direction::Left), false, 100);
-        let nearby = (7, 500.5, 400.0, player);
+        let nearby = (7, 500.5, 400.0, player.clone());
         assert!(step_among(&mut game, 3, &mut monster, &[nearby], 100).is_empty());
         assert_eq!((monster.0, monster.1), (500.0, 400.0));
         let fled = (7, 504.0, 400.0, player);
         let end = monster.2.attack_hit_at.unwrap() + ATTACK_TICKS;
         for tick in 101..end {
-            assert!(step_among(&mut game, 3, &mut monster, &[fled], tick).is_empty());
+            assert!(
+                step_among(
+                    &mut game,
+                    3,
+                    &mut monster,
+                    std::slice::from_ref(&fled),
+                    tick
+                )
+                .is_empty()
+            );
             assert_eq!((monster.0, monster.1), (500.0, 400.0), "tick {tick}");
         }
-        assert!(step_among(&mut game, 3, &mut monster, &[fled], end).is_empty());
+        assert!(
+            step_among(&mut game, 3, &mut monster, std::slice::from_ref(&fled), end).is_empty()
+        );
         assert!(monster.0 > 500.0);
     }
 
     #[test]
     fn monster_hits_only_a_living_target_strictly_in_front() {
         let mut game = Visualizer;
-        let alive = game.spawn(501.0, 400.0, Bytes::new(), true);
-        let dead = Player { hp: 0, ..alive };
+        let alive = game.spawn(501.0, 400.0, Bytes::new(), true, String::new());
+        let dead = Player {
+            hp: 0,
+            ..alive.clone()
+        };
         for (x, y, state) in [
             (501.0, 400.0, dead),
-            (499.0, 400.0, alive),
-            (500.0, 401.0, alive),
+            (499.0, 400.0, alive.clone()),
+            (500.0, 401.0, alive.clone()),
         ] {
             let mut monster = (500.0, 400.0, monster(&mut game));
             game.message(&mut monster.2, damage(7, Direction::Left), false, 100);
-            step_among(&mut game, 3, &mut monster, &[(7, 501.0, 400.0, alive)], 100);
+            step_among(
+                &mut game,
+                3,
+                &mut monster,
+                &[(7, 501.0, 400.0, alive.clone())],
+                100,
+            );
             assert!(step_among(&mut game, 3, &mut monster, &[(7, x, y, state)], 110).is_empty());
         }
     }
@@ -1244,9 +1384,15 @@ mod tests {
             7,
             monster.0 + 1.0,
             monster.1,
-            game.spawn(0.0, 0.0, Bytes::new(), true),
+            game.spawn(0.0, 0.0, Bytes::new(), true, String::new()),
         );
-        step_among(&mut game, 3, &mut monster, &[player], 100);
+        step_among(
+            &mut game,
+            3,
+            &mut monster,
+            std::slice::from_ref(&player),
+            100,
+        );
         let chased = monster.2.facing();
 
         let mut walked = Vec::new();
@@ -1267,20 +1413,41 @@ mod tests {
         let edge = GROUNDS[0].2;
         let mut monster = (edge, 400.0, monster(&mut game));
         game.message(&mut monster.2, damage(7, Direction::Left), false, 100);
-        let player = game.spawn(edge + 4.0, 400.0, Bytes::new(), true);
-        let target = (7, edge + 4.0, 400.0, player);
+        let player = game.spawn(edge + 4.0, 400.0, Bytes::new(), true, String::new());
+        let target = (7, edge + 4.0, 400.0, player.clone());
         for tick in 100..120 {
-            step_among(&mut game, 3, &mut monster, &[target], tick);
+            step_among(
+                &mut game,
+                3,
+                &mut monster,
+                std::slice::from_ref(&target),
+                tick,
+            );
         }
         assert!(monster.0 > edge + 0.5);
-        let dead = Player { hp: 0, ..player };
+        let dead = Player {
+            hp: 0,
+            ..player.clone()
+        };
         for lost in [(7, edge + 20.0, 400.0, player), (7, target.1, 400.0, dead)] {
-            let mut returning = monster;
-            step_among(&mut game, 3, &mut returning, &[lost], 120);
+            let mut returning = monster.clone();
+            step_among(
+                &mut game,
+                3,
+                &mut returning,
+                std::slice::from_ref(&lost),
+                120,
+            );
             assert_eq!(returning.2.monster.unwrap().target, None);
             assert!(edge < returning.0 && returning.0 < monster.0);
             for tick in 121..160 {
-                step_among(&mut game, 3, &mut returning, &[lost], tick);
+                step_among(
+                    &mut game,
+                    3,
+                    &mut returning,
+                    std::slice::from_ref(&lost),
+                    tick,
+                );
             }
             assert!(returning.0 <= edge);
         }
@@ -1291,11 +1458,11 @@ mod tests {
     fn a_monster_not_hit_ignores_players_next_to_it() {
         let mut game = Visualizer;
         let mut alone = spawned(|p| p.monster.is_some()).remove(0);
-        let mut beside = alone;
-        let player = game.spawn(0.0, 0.0, Bytes::new(), true);
+        let mut beside = alone.clone();
+        let player = game.spawn(0.0, 0.0, Bytes::new(), true, String::new());
         for tick in 0..2000 {
             step(&mut game, &mut alone, tick);
-            let next_to = (7, beside.0 + 1.0, beside.1, player);
+            let next_to = (7, beside.0 + 1.0, beside.1, player.clone());
             assert_eq!(
                 step_among(&mut game, 3, &mut beside, &[next_to], tick),
                 vec![]
@@ -1309,7 +1476,11 @@ mod tests {
     #[test]
     fn a_dead_player_stays_still_then_respawns_full_at_the_start() {
         let mut game = Visualizer;
-        let mut player = (520.0, 400.0, game.spawn(520.0, 400.0, Bytes::new(), true));
+        let mut player = (
+            520.0,
+            400.0,
+            game.spawn(520.0, 400.0, Bytes::new(), true, String::new()),
+        );
         player.2.hp = DAMAGE;
         game.message(&mut player.2, damage(3, Direction::Right), false, 100);
         assert_eq!(player.2.hp, 0);
@@ -1320,12 +1491,24 @@ mod tests {
         game.message(&mut player.2, attack(), true, 101);
         let monster = (3, 521.0, 400.0, monster(&mut game));
         for tick in 101..100 + RESPAWN_TICKS {
-            let out = step_among(&mut game, 7, &mut player, &[monster], tick);
+            let out = step_among(
+                &mut game,
+                7,
+                &mut player,
+                std::slice::from_ref(&monster),
+                tick,
+            );
             assert_eq!(out, vec![], "tick {tick}");
             assert_eq!((player.0, player.1), (520.0, 400.0), "tick {tick}");
         }
 
-        step_among(&mut game, 7, &mut player, &[monster], 100 + RESPAWN_TICKS);
+        step_among(
+            &mut game,
+            7,
+            &mut player,
+            std::slice::from_ref(&monster),
+            100 + RESPAWN_TICKS,
+        );
         assert_eq!((player.0, player.1), (START.0 as f32, START.1 as f32));
         assert_eq!(player.2.hp, MAX_HP);
         step_among(&mut game, 7, &mut player, &[], 101 + RESPAWN_TICKS);
@@ -1336,7 +1519,7 @@ mod tests {
     #[test]
     fn a_monster_gives_up_on_a_dead_or_unseen_target() {
         let mut game = Visualizer;
-        let mut dead = game.spawn(0.0, 0.0, Bytes::new(), true);
+        let mut dead = game.spawn(0.0, 0.0, Bytes::new(), true, String::new());
         dead.hp = 0;
         for others in [vec![(7, 501.0, 400.0, dead)], vec![]] {
             let mut monster = (500.0, 400.0, monster(&mut game));

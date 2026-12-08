@@ -95,6 +95,8 @@ pub struct Spawn {
     /// spawn 목록의 요청은 끈다. 게임은 이것으로 출처마다 받을 내용을 정한다(0021).
     #[prost(bool, tag = "5")]
     pub from_client: bool,
+    #[prost(string, tag = "6")]
+    pub nickname: ::prost::alloc::string::String,
 }
 /// spawn 목록 파일의 내용. 게임이 만들고 hub가 시작할 때 읽는다(0021). 요청한 클라이언트가 없는 spawn 요청들이다.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -107,6 +109,54 @@ pub struct Spawns {
 pub struct Spawned {
     #[prost(uint32, tag = "1")]
     pub id: u32,
+}
+/// hub→요청한 클라이언트. Ordered. id를 매기지 않은 이유다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SpawnRejected {
+    #[prost(enumeration = "spawn_rejected::Reason", tag = "1")]
+    pub reason: i32,
+}
+/// Nested message and enum types in `SpawnRejected`.
+pub mod spawn_rejected {
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum Reason {
+        Empty = 0,
+        TooLong = 1,
+        Duplicate = 2,
+    }
+    impl Reason {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Empty => "EMPTY",
+                Self::TooLong => "TOO_LONG",
+                Self::Duplicate => "DUPLICATE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "EMPTY" => Some(Self::Empty),
+                "TOO_LONG" => Some(Self::TooLong),
+                "DUPLICATE" => Some(Self::Duplicate),
+                _ => None,
+            }
+        }
+    }
 }
 /// hub→모든 node와 gw. Ordered. entity를 spawn한 클라이언트나 gw가 끊겨 지웠다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -235,7 +285,7 @@ pub struct ZoneLayout {
 pub struct Packet {
     #[prost(
         oneof = "packet::Body",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24"
     )]
     pub body: ::core::option::Option<packet::Body>,
 }
@@ -287,5 +337,7 @@ pub mod packet {
         RequestRejected(super::RequestRejected),
         #[prost(message, tag = "23")]
         Replace(super::Replace),
+        #[prost(message, tag = "24")]
+        SpawnRejected(super::SpawnRejected),
     }
 }
