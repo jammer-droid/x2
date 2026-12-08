@@ -27,7 +27,7 @@ using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.Player
 /// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다. 전체 맵 옆에는 컨트롤 패널이 함께 켜진다.
 /// 전체 맵을 누르면 그 자리를 찍고, 패널의 [spawn]으로 찍은 지점 둘레에 정한 수만큼 NPC를 spawn한다.
 /// 전체 맵 위에는 받은 구역 배치의 구역마다 범위의 테두리와 소유 node를, 패널에는 구역마다 소유 node와 entity 수를 적는다. 평소 화면에는 구역을 그리지 않는다.
-public class X2Client : MonoBehaviour
+public partial class X2Client : MonoBehaviour
 {
     [SerializeField] string gwAddress = "127.0.0.1:9003";
     [SerializeField] string operatorHost = "127.0.0.1";
@@ -256,6 +256,7 @@ public class X2Client : MonoBehaviour
         client = x2_connect(gwAddress);
         if (client == IntPtr.Zero)
             Debug.LogError($"x2_connect failed: {gwAddress}");
+        OpenControl();
     }
 
     /// parent의 왼쪽 위에 놓는 컨트롤 패널. spawn 줄은 개수 입력칸(숫자만 받는다), 찍은 지점, [spawn] 버튼이다. 그 아래에 구역 줄을 늘어놓는다.
@@ -281,24 +282,34 @@ public class X2Client : MonoBehaviour
         return panel;
     }
 
-    /// 전체 맵에서 누른 자리의 서버 좌표를 찍은 지점으로 삼아 전체 맵과 패널에 표시하고, 내 플레이어의 Spawned를 받았으면 [spawn]을 누를 수 있게 한다.
+    /// 전체 맵에서 누른 자리를 찍는다.
     void Pick()
     {
         var rect = fullMap.rectTransform;
         RectTransformUtility.ScreenPointToLocalPointInRectangle(rect, Mouse.current.position.ReadValue(), cam, out var local);
         var at = Rect.PointToNormalized(rect.rect, local);
-        pickedAt = new Vector2(at.x * view.Width, at.y * view.Height);
-        picked.rectTransform.anchorMin = picked.rectTransform.anchorMax = at;
+        Pick(new Vector2(at.x * view.Width, at.y * view.Height));
+    }
+
+    /// 서버 좌표 at을 찍은 지점으로 삼아 전체 맵과 패널에 표시하고, 내 플레이어의 Spawned를 받았으면 [spawn]을 누를 수 있게 한다.
+    void Pick(Vector2 at)
+    {
+        pickedAt = at;
+        picked.rectTransform.anchorMin = picked.rectTransform.anchorMax = new Vector2(at.x / view.Width, at.y / view.Height);
         picked.enabled = true;
         pickedLabel.text = $"({pickedAt.x:0}, {pickedAt.y:0})";
         spawnButton.interactable = mine != null;
     }
 
-    /// 입력한 수만큼 NPC를 찍은 지점 둘레에 흩어 spawn 요청한다. 내용에는 종류만 적고 게임 상태는 게임이 만든다(docs/adr/0021).
     void SpawnNpcs()
     {
-        if (!int.TryParse(count.text, out var n))
-            return;
+        if (int.TryParse(count.text, out var n))
+            SpawnNpcs(n);
+    }
+
+    /// n개의 NPC를 찍은 지점 둘레에 흩어 spawn 요청한다. 내용에는 종류만 적고 게임 상태는 게임이 만든다(docs/adr/0021).
+    void SpawnNpcs(int n)
+    {
         var npc = new Player { Npc = new Npc() }.ToByteString();
         foreach (var (x, y) in view.Scatter(pickedAt.x, pickedAt.y, n, SpawnRadius))
         {
@@ -385,6 +396,7 @@ public class X2Client : MonoBehaviour
 
     void Update()
     {
+        RecordFrame();
         if (client == IntPtr.Zero)
             return;
         int n;
@@ -447,16 +459,21 @@ public class X2Client : MonoBehaviour
         }
         ReadKeys();
         RunLogicTicks();
-        AttackKey();
+        if (Keyboard.current.spaceKey.wasPressedThisFrame)
+            Attack();
         if (Keyboard.current.mKey.wasPressedThisFrame)
-        {
-            if (fullMap.texture == null)
-                fullMap.texture = DrawMap();
-            mapScreen.gameObject.SetActive(!mapScreen.gameObject.activeSelf);
-        }
+            ShowMap(!mapScreen.gameObject.activeSelf);
         if (mapScreen.gameObject.activeSelf)
             DrawZones();
         Draw();
+    }
+
+    /// 전체 맵 화면을 켜고 끈다. 맵 그림은 처음 켤 때 그린다.
+    void ShowMap(bool on)
+    {
+        if (on && fullMap.texture == null)
+            fullMap.texture = DrawMap();
+        mapScreen.gameObject.SetActive(on);
     }
 
     /// hub 시계의 지금 tick에 그릴 구역이 바뀌었으면 전체 맵의 테두리와 패널의 구역 줄을 다시 만들고, 구역 줄의 entity 수를 센다.
@@ -624,16 +641,17 @@ public class X2Client : MonoBehaviour
         }
     }
 
-    /// Space를 누르면 내 플레이어에게 공격 메시지를 Unordered로 보내고, 그 로직 tick부터 공격하는 그림을 그린다(docs/adr/0023).
-    /// 공격이 끝나기 전이나 죽어 있을 때 누른 것은 서버도 무시하므로 보내지 않는다(Prediction.Attack). 피해는 예측하지 않는다.
-    void AttackKey()
+    /// 내 플레이어에게 공격 메시지를 Unordered로 보내고, 그 로직 tick부터 공격하는 그림을 그린다(docs/adr/0023).
+    /// 공격이 끝나기 전이나 죽어 있을 때는 서버도 무시하므로 보내지 않고 false다(Prediction.Attack). 피해는 예측하지 않는다.
+    bool Attack()
     {
-        if (!Keyboard.current.spaceKey.wasPressedThisFrame || mine is not uint id || !prediction.Attack())
-            return;
+        if (mine is not uint id || !prediction.Attack())
+            return false;
         combatAudio.PlayOneShot(slashSound);
         var content = new MessageContent { Attack = new Attack() }.ToByteString();
         var packet = new Packet { EntityMessage = new EntityMessage { Id = id, Content = content } }.ToByteArray();
         x2_send(client, Unordered, packet, (UIntPtr)packet.Length);
+        return true;
     }
 
     /// 눌린 방향 키를 누른 순서대로 적는다. 둘 이상 누르고 있으면 마지막에 누른 키를 따르고, 그 키를 떼면 아직 눌린 키로 돌아간다.
@@ -649,12 +667,12 @@ public class X2Client : MonoBehaviour
         }
     }
 
-    /// 시계를 맞춘 뒤 frame마다 지금 누른 방향으로 내 플레이어의 로직 tick을 돌리고(Prediction.Run), 낸 입력을 Unreliable로 보낸다.
+    /// 시계를 맞춘 뒤 frame마다 지금 누른 방향(Pressed)으로 내 플레이어의 로직 tick을 돌리고(Prediction.Run), 낸 입력을 Unreliable로 보낸다.
     void RunLogicTicks()
     {
         if (prediction == null || x2_clock(client, out var now, out var progress, out var rtt) != X2_OK)
             return;
-        foreach (var input in prediction.Run(now, progress, rtt, held.Count > 0 ? held[^1] : Direction.None))
+        foreach (var input in prediction.Run(now, progress, rtt, Pressed()))
         {
             var packet = new Packet { Input = input }.ToByteArray();
             x2_send(client, Unreliable, packet, (UIntPtr)packet.Length);
@@ -750,6 +768,7 @@ public class X2Client : MonoBehaviour
     void OnDestroy()
     {
         operatorClient?.Dispose();
+        control?.Close();
         if (client != IntPtr.Zero)
             x2_close(client);
     }

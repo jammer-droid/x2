@@ -33,6 +33,7 @@ public sealed class EntityPictures
         static Font nameFont;
         readonly bool lunges;
         public EntityView Received { get; }
+        internal Kind Kind { get; }
         readonly MapView view;
         readonly Sprite[] walk, slashes;
         readonly SpriteRenderer body, slash, hpBack, hpFill;
@@ -42,6 +43,7 @@ public sealed class EntityPictures
         internal Picture(uint id, Kind kind, MapView view, Transform map, Sprite[] walk, Sprite[] slashes, Sprite bar)
         {
             Received = new EntityView(view);
+            Kind = kind;
             lunges = kind == Kind.Monster;
             this.view = view;
             this.walk = walk;
