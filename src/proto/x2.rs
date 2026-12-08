@@ -175,21 +175,25 @@ pub struct Map {
     #[prost(bytes = "bytes", tag = "1")]
     pub content: ::prost::bytes::Bytes,
 }
-/// 클라이언트→hub. Ordered. 구역 zone을 그 구역 entity 위치의 중앙값을 지나는 선으로 둘로 나누기를 요청한다.
-/// hub는 받지 않은 요청을 버린다. 생길 구역은 ZoneLayout으로 알린다.
+/// 운영자→hub. TCP. 구역 zone을 그 구역 entity 위치의 중앙값을 지나는 선으로 둘로 나누기를 요청한다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Split {
     #[prost(uint32, tag = "1")]
     pub zone: u32,
 }
-/// 클라이언트→hub. Ordered. 한 변을 통째로 맞댄 구역 a와 b를 하나로 합치기를 요청한다.
-/// hub는 받지 않은 요청을 버린다. 생길 구역은 ZoneLayout으로 알린다.
+/// 운영자→hub. TCP. 한 변을 통째로 맞댄 구역 a와 b를 하나로 합치기를 요청한다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Merge {
     #[prost(uint32, tag = "1")]
     pub a: u32,
     #[prost(uint32, tag = "2")]
     pub b: u32,
+}
+/// hub→요청한 운영자. TCP. 요청을 받지 않은 이유. 받은 요청의 생길 구역은 ZoneLayout으로 알린다.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RequestRejected {
+    #[prost(string, tag = "1")]
+    pub reason: ::prost::alloc::string::String,
 }
 /// 구역 하나. 범위는 Welcome과 같은 뜻이다. node는 소유 node id이고, 없으면 소유 node가 없다.
 /// from_tick부터 범위와 node가 맞다. until_tick이 있으면 그 tick부터 구역이 없어진다.
@@ -212,7 +216,7 @@ pub struct ZoneInfo {
     #[prost(uint64, optional, tag = "8")]
     pub until_tick: ::core::option::Option<u64>,
 }
-/// hub→gw→모든 클라이언트. Ordered. zones는 지금 tick에 끝나지 않은 구역이고, pending은 node의 join을 기다리는 생길 구역이다.
+/// hub→운영자(TCP), hub→gw→모든 클라이언트(Ordered). zones는 지금 tick에 끝나지 않은 구역이고, pending은 node의 join을 기다리는 생길 구역이다.
 /// 클라이언트는 구역 번호마다 from_tick 전에는 앞서 받은 정보를 그리고, until_tick부터는 그 구역을 그리지 않는다.
 /// hub는 생길 구역을 만들었을 때, 소유 변경이 정해졌을 때, 가장 최근에 정해진 구역 배치에 든 구역의 소유 node가 끊겼을 때 보낸다.
 /// 늦게 붙은 클라이언트에게는 그 클라이언트의 첫 spawn 요청을 받았을 때 ToClient로 그 클라이언트에만 보낸다.
@@ -228,7 +232,7 @@ pub struct ZoneLayout {
 pub struct Packet {
     #[prost(
         oneof = "packet::Body",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22"
     )]
     pub body: ::core::option::Option<packet::Body>,
 }
@@ -278,5 +282,7 @@ pub mod packet {
         ZoneLayout(super::ZoneLayout),
         #[prost(message, tag = "21")]
         EntityMessage(super::EntityMessage),
+        #[prost(message, tag = "22")]
+        RequestRejected(super::RequestRejected),
     }
 }

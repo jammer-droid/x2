@@ -1,6 +1,7 @@
 # 컨테이너 hub 설정. 키는 src/bin/hub/main.rs의 Config
 node_addr = "0.0.0.0:9001"    # node가 붙는 bind 주소
 gw_addr = "0.0.0.0:9002"      # gw가 붙는 bind 주소
+operator_addr = "0.0.0.0:9004" # compose가 호스트에 여는 운영자 TCP 입구
 metrics_addr = "0.0.0.0:9100" # /metrics를 여는 주소
 spawns = "/spawns.bin"        # 시작할 때 읽을 spawn 목록 파일. 로컬 실행과 같은 config/spawns.bin을 마운트한다
 

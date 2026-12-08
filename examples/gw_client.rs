@@ -3,10 +3,11 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use prost::Message;
-use tokio::net::UdpSocket;
+use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 use x2::error::Result;
+use x2::net::tcp::{FrameReader, FrameWriter};
 use x2::net::{Channel, Event, PeerSender, udp};
 use x2::proto::packet::Body;
 use x2::proto::{EntityState, Merge, Packet, Spawn, Split, ZoneInfo, ZoneLayout};
@@ -19,7 +20,7 @@ const GW_NET_TICK: Duration = Duration::from_millis(50);
 ///   spawn x y [n]  (x, y)부터 1 간격 격자에 entity n개(기본 1)를 spawn한다
 ///   split zone     구역 zone의 분할을 요청한다
 ///   merge a b      구역 a와 b의 병합을 요청한다
-/// 사용: cargo run --example gw_client [gw 주소, 기본 127.0.0.1:9003]
+/// 사용: cargo run --example gw_client -- [gw 주소, 기본 127.0.0.1:9003] [운영자 주소, 기본 127.0.0.1:9004]
 #[tokio::main]
 async fn main() -> Result<()> {
     x2::log::init();
@@ -29,6 +30,9 @@ async fn main() -> Result<()> {
         .unwrap_or("127.0.0.1:9003")
         .parse()
         .expect("gw 주소 형식: 127.0.0.1:9003");
+    let operator = std::env::args()
+        .nth(2)
+        .unwrap_or_else(|| "127.0.0.1:9004".into());
     let socket = UdpSocket::bind("0.0.0.0:0").await?;
     let (events_tx, mut events) = mpsc::unbounded_channel();
     let net = tokio::spawn(udp::connect(
@@ -47,7 +51,16 @@ async fn main() -> Result<()> {
             Event::Connected { peer, tx } => {
                 info!(?peer, "connected to gw");
                 // 표준 입력은 막히는 읽기라 런타임 밖 스레드에서 읽는다. main이 끝나면 함께 끝난다.
-                std::thread::spawn(move || commands(tx));
+                let (requests, mut rx) = mpsc::unbounded_channel();
+                let address = operator.clone();
+                tokio::spawn(async move {
+                    while let Some(first) = rx.recv().await {
+                        if let Err(e) = operate(&address, first, &mut rx).await {
+                            warn!(error = %e, "operator connection failed");
+                        }
+                    }
+                });
+                std::thread::spawn(move || commands(tx, requests));
             }
             Event::Message {
                 channel, payload, ..
@@ -106,8 +119,33 @@ async fn main() -> Result<()> {
     net.await.expect("udp::connect panicked")
 }
 
-/// 표준 입력의 명령을 Packet으로 바꿔 gw에 보낸다. 풀지 못한 줄은 버린다.
-fn commands(tx: PeerSender) {
+/// 운영 명령이 있을 때만 붙는다. 같은 연결에서 거절 이유와 이후의 구역 배치를 받는다.
+async fn operate(
+    address: &str,
+    first: Vec<u8>,
+    requests: &mut mpsc::UnboundedReceiver<Vec<u8>>,
+) -> Result<()> {
+    let (read, write) = TcpStream::connect(address).await?.into_split();
+    let mut reader = FrameReader::new(read);
+    let mut writer = FrameWriter::new(write);
+    writer.write_frame(&first).await?;
+    loop {
+        tokio::select! {
+            Some(request) = requests.recv() => writer.write_frame(&request).await?,
+            frame = reader.read_frame() => {
+                let Some(frame) = frame? else { return Ok(()) };
+                match Packet::decode(frame) {
+                    Ok(Packet { body: Some(Body::RequestRejected(reply)) }) => warn!(reason = %reply.reason, "request rejected"),
+                    Ok(Packet { body: Some(Body::ZoneLayout(layout)) }) => info!(?layout, "operator zone layout"),
+                    _ => warn!("unexpected operator packet"),
+                }
+            }
+        }
+    }
+}
+
+/// spawn은 gw로, 분할과 병합은 hub의 운영자 입구로 보낸다.
+fn commands(tx: PeerSender, requests: mpsc::UnboundedSender<Vec<u8>>) {
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { return };
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -141,6 +179,12 @@ fn commands(tx: PeerSender) {
         info!(line, "sent");
         for body in packets {
             let packet = Packet { body: Some(body) };
+            if matches!(packet.body, Some(Body::Split(_) | Body::Merge(_))) {
+                if requests.send(packet.encode_to_vec()).is_err() {
+                    return;
+                }
+                continue;
+            }
             if tx
                 .send_now(Channel::Ordered, packet.encode_to_vec().into())
                 .is_err()

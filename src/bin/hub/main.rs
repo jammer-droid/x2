@@ -10,12 +10,12 @@ use entities::{Entities, Out, SpawnRequest, To};
 use metrics::gauge;
 use prost::Message;
 use serde::Deserialize;
-use tokio::net::UdpSocket;
+use tokio::net::{TcpListener, UdpSocket};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 use x2::SIM_TICK;
 use x2::error::{Error, Result};
-use x2::net::{Channel, Event, PeerId, PeerSender, batch, udp};
+use x2::net::{Channel, Event, PeerId, PeerSender, batch, tcp, udp};
 use x2::proto::packet::Body;
 use x2::proto::{
     ClientLeft, EntityMessage, FromClient, Input, Join, JoinRejected, Merge, Packet, Probe, Spawns,
@@ -29,6 +29,8 @@ const NODE_TIMEOUT: Duration = Duration::from_secs(10);
 const NODE_NET_TICK: Duration = Duration::from_millis(50);
 const GW_TIMEOUT: Duration = Duration::from_secs(10);
 const GW_NET_TICK: Duration = Duration::from_millis(50);
+// 운영자는 배치가 바뀔 때까지 아무것도 보내지 않는다. heartbeat 없이 TCP 종료를 기다린다.
+const OPERATOR_IDLE: Duration = Duration::from_secs(100 * 365 * 24 * 3600);
 
 /// `--config`로 읽는 hub 설정. 빠진 값은 기본값이다.
 #[derive(Deserialize)]
@@ -36,6 +38,7 @@ const GW_NET_TICK: Duration = Duration::from_millis(50);
 struct Config {
     node_addr: String,                // node가 붙는 bind 주소
     gw_addr: String,                  // gw가 붙는 bind 주소
+    operator_addr: String,            // 운영자가 붙는 TCP bind 주소
     zones: Vec<Zone>,                 // 처음 구역 배치. 목록 순서가 구역 번호다.
     metrics_addr: Option<SocketAddr>, // `/metrics`를 여는 주소. 없으면 열지 않는다.
     spawns: Option<String>,           // 시작할 때 읽을 spawn 목록 파일. 없으면 읽지 않는다(0021).
@@ -47,6 +50,7 @@ impl Default for Config {
         Self {
             node_addr: "127.0.0.1:9001".into(),
             gw_addr: "127.0.0.1:9002".into(),
+            operator_addr: "127.0.0.1:9004".into(),
             zones: vec![Zone {
                 x: [0.0, WORLD_MAX],
                 y: [0.0, WORLD_MAX],
@@ -96,17 +100,18 @@ fn layout_packet(zones: &Zones, tick: u64, nodes: &HashMap<PeerId, (u32, PeerSen
     )
 }
 
-/// 구역 배치를 모든 gw에 보낸다. gw는 풀지 않고 모든 클라이언트에 넘긴다.
-fn send_layout_to_gws(
+/// 구역 배치를 모든 운영자와 gw에 보낸다. gw는 풀지 않고 모든 클라이언트에 넘긴다.
+fn send_layout(
     zones: &Zones,
     tick: u64,
     nodes: &HashMap<PeerId, (u32, PeerSender)>,
     gws: &HashMap<PeerId, PeerSender>,
+    operators: &HashMap<PeerId, PeerSender>,
 ) {
     let packet = layout_packet(zones, tick, nodes);
-    for (gw, tx) in gws {
+    for (peer, tx) in gws.iter().chain(operators) {
         if let Err(e) = tx.send(Channel::Ordered, packet.clone()) {
-            warn!(peer = ?gw, error = %e, "send to gw failed");
+            warn!(?peer, error = %e, "send layout failed");
         }
     }
 }
@@ -119,6 +124,7 @@ fn zone_owner_changed(
     zones: &Zones,
     nodes: &HashMap<PeerId, (u32, PeerSender)>,
     gws: &HashMap<PeerId, PeerSender>,
+    operators: &HashMap<PeerId, PeerSender>,
     entities: &mut Entities,
 ) {
     // 옛 소유 node는 이미 끊겼을 수 있다.
@@ -163,7 +169,7 @@ fn zone_owner_changed(
             gws,
         );
     }
-    send_layout_to_gws(zones, now_tick, nodes, gws);
+    send_layout(zones, now_tick, nodes, gws, operators);
 }
 
 /// entity table이 돌려준 보낼 것을 보낸다.
@@ -208,13 +214,14 @@ fn send(
     }
 }
 
-/// node 쪽이나 gw 쪽 events가 깨우면 그쪽에 쌓인 이벤트를 `MAX_EVENT_BATCH`까지 처리한 뒤 모든 node와 gw에 flush한다.
+/// 입구의 events가 깨우면 그쪽에 쌓인 이벤트를 `MAX_EVENT_BATCH`까지 처리한 뒤 모든 UDP 연결에 flush한다.
 /// 타이머에서 flush하지 않아 묶어도 늦어지지 않고, ZoneOwner가 소유 변경이 정해진 묶음에서 떠난다(docs/adr/0010).
-/// 구역 소유와 그 변경 절차는 zones가, entity table은 entities가 맡는다. 두 serve가 끝나 sender가 모두 drop되면 멈춘다.
+/// 구역 소유와 그 변경 절차는 zones가, entity table은 entities가 맡는다.
 async fn run(
     mut zones: Zones,
     mut node_events: mpsc::UnboundedReceiver<Event>,
     mut gw_events: mpsc::UnboundedReceiver<Event>,
+    mut operator_events: mpsc::UnboundedReceiver<Event>,
     mut entities: Entities,
 ) {
     let start = Instant::now(); // hub 시계의 0. tick 번호 = 흐른 시간 ÷ SIM_TICK
@@ -223,6 +230,7 @@ async fn run(
     let mut nodes: HashMap<PeerId, (u32, PeerSender)> = HashMap::new(); // peer → (node id, sender)
     let mut next_node = 0; // 다음 접속에 매길 node id
     let mut gws: HashMap<PeerId, PeerSender> = HashMap::new(); // peer → sender
+    let mut operators = HashMap::new();
     let entity_count = gauge!("entities");
     loop {
         tokio::select! {
@@ -282,7 +290,7 @@ async fn run(
                             body: Some(Body::Probe(Probe { hub_time })),
                         }) => {
                             if let Some(h) = zones.probe_returned(peer, hub_time, micros()) {
-                                zone_owner_changed(h, now_tick(), &zones, &nodes, &gws, &mut entities);
+                                zone_owner_changed(h, now_tick(), &zones, &nodes, &gws, &operators, &mut entities);
                             }
                         }
                         Ok(Packet {
@@ -306,8 +314,8 @@ async fn run(
                         // 맡던 구역의 entity는 새 소유 node가 join할 때까지 멈춘다. Probe 회신을 기다리던 node였으면 소유 변경이 여기서 정해질 수 있다.
                         // 가장 최근에 정해진 구역 배치에 든 구역의 소유 node가 아니었으면 클라이언트에 알릴 것이 없다.
                         match zones.left(peer, micros()) {
-                            Left::Handoff(h) => zone_owner_changed(h, now_tick(), &zones, &nodes, &gws, &mut entities),
-                            Left::LayoutChanged => send_layout_to_gws(&zones, now_tick(), &nodes, &gws),
+                            Left::Handoff(h) => zone_owner_changed(h, now_tick(), &zones, &nodes, &gws, &operators, &mut entities),
+                            Left::LayoutChanged => send_layout(&zones, now_tick(), &nodes, &gws, &operators),
                             Left::Unchanged => {}
                         }
                     }
@@ -333,26 +341,7 @@ async fn run(
                                 let outs = entities.spawn((peer, client), request, zone, owner, || layout_packet(&zones, now_tick(), &nodes));
                                 send(outs, &nodes, &gws);
                             }
-                            // 분할과 병합은 생길 구역을 알리고 node의 join을 기다린다. 받지 않은 요청은 이유를 남기고 버린다.
-                            // 분할 선은 요청한 순간 hub가 아는 entity 위치로 정한다.
-                            Ok(Packet {
-                                body: Some(Body::Split(Split { zone })),
-                            }) => match zones.split(zone, entities.positions(), micros()) {
-                                Ok(cut) => {
-                                    info!(?peer, client, zone, axis = ?cut.axis, at = cut.at, counts = ?cut.counts, new = ?cut.zones, "split");
-                                    send_layout_to_gws(&zones, now_tick(), &nodes, &gws);
-                                }
-                                Err(reason) => warn!(?peer, client, zone, ?reason, "split refused"),
-                            },
-                            Ok(Packet {
-                                body: Some(Body::Merge(Merge { a, b })),
-                            }) => match zones.merge(a, b, micros()) {
-                                Ok(new) => {
-                                    info!(?peer, client, a, b, ?new, "merge");
-                                    send_layout_to_gws(&zones, now_tick(), &nodes, &gws);
-                                }
-                                Err(reason) => warn!(?peer, client, a, b, ?reason, "merge refused"),
-                            },
+                            Ok(Packet { body: Some(Body::Split(_) | Body::Merge(_)) }) => {}
                             Ok(Packet {
                                 body: Some(Body::Input(Input { id, tick, .. })),
                             }) => {
@@ -389,6 +378,34 @@ async fn run(
                         gws.remove(&peer);
                         info!(?peer, ?reason, total = gws.len(), "gw disconnected");
                         send(entities.gw_disconnected(peer), &nodes, &gws);
+                    }
+                }
+            },
+            Some(first) = operator_events.recv() => for event in batch(first, &mut operator_events) {
+                match event {
+                    Event::Connected { peer, tx } => { operators.insert(peer, tx); }
+                    Event::Disconnected { peer, .. } => { operators.remove(&peer); }
+                    Event::LargeAcked { .. } => {}
+                    Event::Message { peer, payload, .. } => {
+                        let result = match Packet::decode(payload) {
+                            Ok(Packet { body: Some(Body::Split(Split { zone })) }) =>
+                                zones.split(zone, entities.positions(), micros()).map(|cut| {
+                                    info!(?peer, zone, axis = ?cut.axis, at = cut.at, counts = ?cut.counts, new = ?cut.zones, "split");
+                                }),
+                            Ok(Packet { body: Some(Body::Merge(Merge { a, b })) }) =>
+                                zones.merge(a, b, micros()).map(|new| info!(?peer, a, b, ?new, "merge")),
+                            _ => { warn!(?peer, "unexpected operator packet"); continue; }
+                        };
+                        match result {
+                            Ok(()) => send_layout(&zones, now_tick(), &nodes, &gws, &operators),
+                            Err(reason) => {
+                                let reply = x2::proto::RequestRejected { reason: format!("{reason:?}") };
+                                let packet = Packet { body: Some(Body::RequestRejected(reply)) };
+                                if let Err(e) = operators[&peer].send(Channel::Ordered, packet.encode_to_vec().into()) {
+                                    warn!(?peer, error = %e, "send rejection failed");
+                                }
+                            }
+                        }
                     }
                 }
             },
@@ -429,11 +446,14 @@ async fn main() -> Result<()> {
     };
     let node_socket = UdpSocket::bind(&config.node_addr).await?;
     let gw_socket = UdpSocket::bind(&config.gw_addr).await?;
+    let operator_listener = TcpListener::bind(&config.operator_addr).await?;
     let (node_tx, node_rx) = mpsc::unbounded_channel();
     let (gw_tx, gw_rx) = mpsc::unbounded_channel();
+    let (operator_tx, operator_rx) = mpsc::unbounded_channel();
     info!(
         node = config.node_addr,
         gw = config.gw_addr,
+        operator = config.operator_addr,
         "hub listening"
     );
     // hub는 사설망에만 있어 두 serve 모두 peer 수에 상한을 두지 않는다 (ADR 0007).
@@ -455,7 +475,20 @@ async fn main() -> Result<()> {
         GW_NET_TICK,
         None,
     ));
-    run(zones, node_rx, gw_rx, Entities::new(held)).await;
+    let operator_serve = tokio::spawn(tcp::serve(
+        operator_listener,
+        operator_tx,
+        tokio::signal::ctrl_c(),
+        OPERATOR_IDLE,
+        mpsc::channel(1).0,
+    ));
+    run(zones, node_rx, gw_rx, operator_rx, Entities::new(held)).await;
+    operator_serve
+        .await
+        .expect("operator tcp::serve panicked")?;
     node_serve.await.expect("node udp::serve panicked")?;
     gw_serve.await.expect("gw udp::serve panicked")
 }
+
+#[cfg(test)]
+mod operator_tests;

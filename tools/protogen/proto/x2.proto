@@ -135,17 +135,20 @@ message Map {
   bytes content = 1;
 }
 
-// 클라이언트→hub. Ordered. 구역 zone을 그 구역 entity 위치의 중앙값을 지나는 선으로 둘로 나누기를 요청한다.
-// hub는 받지 않은 요청을 버린다. 생길 구역은 ZoneLayout으로 알린다.
+// 운영자→hub. TCP. 구역 zone을 그 구역 entity 위치의 중앙값을 지나는 선으로 둘로 나누기를 요청한다.
 message Split {
   uint32 zone = 1;
 }
 
-// 클라이언트→hub. Ordered. 한 변을 통째로 맞댄 구역 a와 b를 하나로 합치기를 요청한다.
-// hub는 받지 않은 요청을 버린다. 생길 구역은 ZoneLayout으로 알린다.
+// 운영자→hub. TCP. 한 변을 통째로 맞댄 구역 a와 b를 하나로 합치기를 요청한다.
 message Merge {
   uint32 a = 1;
   uint32 b = 2;
+}
+
+// hub→요청한 운영자. TCP. 요청을 받지 않은 이유. 받은 요청의 생길 구역은 ZoneLayout으로 알린다.
+message RequestRejected {
+  string reason = 1;
 }
 
 // 구역 하나. 범위는 Welcome과 같은 뜻이다. node는 소유 node id이고, 없으면 소유 node가 없다.
@@ -161,7 +164,7 @@ message ZoneInfo {
   optional uint64 until_tick = 8;
 }
 
-// hub→gw→모든 클라이언트. Ordered. zones는 지금 tick에 끝나지 않은 구역이고, pending은 node의 join을 기다리는 생길 구역이다.
+// hub→운영자(TCP), hub→gw→모든 클라이언트(Ordered). zones는 지금 tick에 끝나지 않은 구역이고, pending은 node의 join을 기다리는 생길 구역이다.
 // 클라이언트는 구역 번호마다 from_tick 전에는 앞서 받은 정보를 그리고, until_tick부터는 그 구역을 그리지 않는다.
 // hub는 생길 구역을 만들었을 때, 소유 변경이 정해졌을 때, 가장 최근에 정해진 구역 배치에 든 구역의 소유 node가 끊겼을 때 보낸다.
 // 늦게 붙은 클라이언트에게는 그 클라이언트의 첫 spawn 요청을 받았을 때 ToClient로 그 클라이언트에만 보낸다.
@@ -194,5 +197,6 @@ message Packet {
     Merge merge = 19;
     ZoneLayout zone_layout = 20;
     EntityMessage entity_message = 21;
+    RequestRejected request_rejected = 22;
   }
 }

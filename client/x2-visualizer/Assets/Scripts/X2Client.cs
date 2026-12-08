@@ -1,9 +1,12 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
 using UnityEngine;
@@ -30,6 +33,10 @@ using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.Player
 public class X2Client : MonoBehaviour
 {
     [SerializeField] string gwAddress = "127.0.0.1:9003";
+    [SerializeField] string operatorHost = "127.0.0.1";
+    [SerializeField] int operatorPort = 9004;
+    TcpClient operatorClient;
+    readonly SemaphoreSlim operatorWrite = new(1);
     // [증설]이 실행하는 docker. Unity 에디터는 셸의 PATH를 받지 않아 경로로 적는다.
     [SerializeField] string docker = "/opt/homebrew/bin/docker";
     [SerializeField] Theme theme; // UI의 그림, 글꼴, 색, 여백
@@ -560,11 +567,74 @@ public class X2Client : MonoBehaviour
         zoneDrawings.Add(row.gameObject);
     }
 
-    /// hub에 구역 zone의 분할을 요청한다. hub가 받지 않으면 화면에 변화가 없고 이유는 hub의 로그에 남는다.
-    void Split(uint zone)
+    /// 첫 분할 요청 때 운영자 입구에 붙는다. 동시에 누른 요청의 frame이 섞이지 않게 쓴다.
+    async void Split(uint zone)
     {
-        var packet = new Packet { Split = new Split { Zone = zone } }.ToByteArray();
-        x2_send(client, Ordered, packet, (UIntPtr)packet.Length);
+        await operatorWrite.WaitAsync();
+        try
+        {
+            if (!this) return;
+            NetworkStream stream;
+            if (operatorClient == null)
+            {
+                operatorClient = new TcpClient();
+                await operatorClient.ConnectAsync(operatorHost, operatorPort);
+                stream = operatorClient.GetStream();
+                _ = ReadOperator(operatorClient, stream);
+            }
+            else stream = operatorClient.GetStream();
+            var packet = new Packet { Split = new Split { Zone = zone } };
+            var size = packet.CalculateSize();
+            var frame = new byte[4 + size];
+            BinaryPrimitives.WriteInt32BigEndian(frame, size);
+            using (var body = new MemoryStream(frame, 4, size)) packet.WriteTo(body);
+            await stream.WriteAsync(frame, 0, frame.Length);
+        }
+        catch (Exception e) when (e is SocketException || e is IOException || e is ObjectDisposedException)
+        {
+            if (this) Debug.LogWarning($"분할 요청 실패: {e.Message}");
+            operatorClient?.Dispose();
+            operatorClient = null;
+        }
+        finally { operatorWrite.Release(); }
+    }
+
+    // 구역 그림은 gw에서 받은 배치를 쓴다. 운영자 연결에서는 거절 이유만 표시한다.
+    async Task ReadOperator(TcpClient connection, NetworkStream stream)
+    {
+        try
+        {
+            var header = new byte[4];
+            while (true)
+            {
+                await ReadFully(stream, header);
+                int size = BinaryPrimitives.ReadInt32BigEndian(header);
+                if (size < 0 || size > 1024 * 1024) throw new IOException("운영자 frame 길이 오류");
+                var body = new byte[size];
+                await ReadFully(stream, body);
+                var reply = Packet.Parser.ParseFrom(body).RequestRejected;
+                if (reply != null) Debug.LogWarning($"분할 거절: {reply.Reason}");
+            }
+        }
+        catch (Exception e) when (e is IOException || e is SocketException || e is ObjectDisposedException)
+        {
+            if (this) Debug.LogWarning($"운영자 연결 종료: {e.Message}");
+        }
+        finally
+        {
+            connection.Dispose();
+            if (operatorClient == connection) operatorClient = null;
+        }
+    }
+
+    static async Task ReadFully(NetworkStream stream, byte[] bytes)
+    {
+        for (int offset = 0; offset < bytes.Length;)
+        {
+            int n = await stream.ReadAsync(bytes, offset, bytes.Length - offset);
+            if (n == 0) throw new EndOfStreamException();
+            offset += n;
+        }
     }
 
     /// 생길 구역 zone을 맡을 node-zone 서비스를 부하 시험 환경의 compose로 띄운다(docker compose up -d node-zone).
@@ -793,6 +863,7 @@ public class X2Client : MonoBehaviour
 
     void OnDestroy()
     {
+        operatorClient?.Dispose();
         if (client != IntPtr.Zero)
             x2_close(client);
     }
