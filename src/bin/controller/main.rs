@@ -5,7 +5,7 @@ use policy::{Policy, Request};
 use prost::Message;
 use reqwest::{Client, Url};
 use serde::Deserialize;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::{net::TcpStream, time::MissedTickBehavior};
 use tracing::{info, warn};
 use x2::net::tcp::{FrameReader, FrameWriter};
@@ -88,7 +88,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         Some(Body::RequestRejected(reply)) => {
                             warn!(reason = %reply.reason, "zone change rejected");
-                            policy.request_finished();
+                            policy.request_rejected(SystemTime::now().duration_since(UNIX_EPOCH)?);
                         }
                         _ => {}
                     },
@@ -143,6 +143,64 @@ mod tests {
             .enumerate()
             .map(|(i, &n)| (Duration::from_secs(start + i as u64), n))
             .collect()
+    }
+
+    fn rejected_request_waits_for_hold(counts: &[u32], expected: Request) {
+        let layout = ZoneLayout {
+            zones: counts
+                .iter()
+                .enumerate()
+                .map(|(i, _)| zone(i as u32, [i as f32, (i + 1) as f32], [0., 1.]))
+                .collect(),
+            standby_nodes: 2,
+            ..Default::default()
+        };
+        let decide = |policy: &mut Policy, t| {
+            let loads = counts
+                .iter()
+                .enumerate()
+                .map(|(i, &n)| (i as u32, series(t - 5, &[n; 6])))
+                .collect();
+            policy.decide(Duration::from_secs(t), &layout, &loads)
+        };
+        let mut policy = Policy::new(100, 40, Duration::from_secs(5));
+        assert_eq!(decide(&mut policy, 5), Some(expected));
+        policy.request_rejected(Duration::from_secs(8));
+        assert_eq!(decide(&mut policy, 12), None);
+        assert_eq!(decide(&mut policy, 13), Some(expected));
+    }
+
+    #[test]
+    fn rejected_split_waits_for_another_hold() {
+        rejected_request_waits_for_hold(&[101], Request::Split(0));
+    }
+
+    #[test]
+    fn rejected_merge_waits_for_another_hold() {
+        rejected_request_waits_for_hold(&[19, 20], Request::Merge(0, 1));
+    }
+
+    #[test]
+    fn a_rejected_split_does_not_delay_another_zone() {
+        let layout = ZoneLayout {
+            zones: vec![
+                zone(1, [0., 50.], [0., 100.]),
+                zone(2, [50., 100.], [0., 100.]),
+            ],
+            standby_nodes: 2,
+            ..Default::default()
+        };
+        let mut policy = Policy::new(100, 40, Duration::from_secs(5));
+        let loads = History::from([(1, series(0, &[101; 6])), (2, series(0, &[101; 6]))]);
+        assert_eq!(
+            policy.decide(Duration::from_secs(5), &layout, &loads),
+            Some(Request::Split(1))
+        );
+        policy.request_rejected(Duration::from_secs(5));
+        assert_eq!(
+            policy.decide(Duration::from_secs(6), &layout, &loads),
+            Some(Request::Split(2))
+        );
     }
 
     #[test]
@@ -287,7 +345,7 @@ mod tests {
             policy.decide(Duration::ZERO, &layout, &loads),
             Some(Request::Split(1))
         );
-        policy.request_finished(); // NoLine인 구역 때문에 다른 구역까지 막히지 않는다.
+        policy.request_rejected(Duration::ZERO);
         assert_eq!(
             policy.decide(Duration::from_secs(1), &layout, &loads),
             Some(Request::Split(2))
