@@ -22,8 +22,9 @@
   시각순인 [초,값,위반 여부]다. 어긴 지표만 그리고 회복을 건너 선을 잇지 않는다.
 • files는 남긴 원본의 상대 경로, terms는 GLOSSARY.md의 표제어다. 없는 파일은 링크하지
   않고 정의는 처음 나온 자리에서만 연결해, 리포트마다 다른 풀이가 생기지 않게 한다.
+  캡처는 captures/<단계 번호>-<대상>.png다.
 • report.html은 한 컬럼이다. 펼쳐 보이는 것은 질문, 답, 측정 조건, 판정과 그 근거(구역 배치의 변화, 사건,
-  어긴 지표의 시간 흐름, 멈춘 단계)다. 참고 관측, 모든 단계의 값, 용어는 run.json에 다 있는 값이라 접어 둔다.
+  어긴 지표의 시간 흐름, 멈춘 단계)다. 참고 관측, 모든 단계의 값, 캡처, 용어는 판정에 쓰지 않거나 run.json에 다 있어 접어 둔다.
   kind가 양식을 고른다: verify는 기준마다 판정한 단계의 값을, capacity는 마지막 통과와 첫 위반을 나란히 싣는다.
 """
 
@@ -230,7 +231,7 @@ figure{margin:.8rem 0}svg{display:block;width:100%;max-height:215px}svg text{fon
 a{color:inherit;text-underline-offset:3px}.term{cursor:help;text-decoration-style:dotted}
 .maps{display:flex;gap:1rem}.maps figure{width:200px;min-width:0}#definition{position:fixed;inset:auto;margin:0;max-width:22rem;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:.75rem 1rem;font-size:.9rem}
 polyline{fill:none;stroke:#8b8479;stroke-width:1.8}polyline.warn,circle.warn{stroke:var(--fail);stroke-width:3}circle.warn{fill:var(--fail)}.ref{stroke:#8b8479;stroke-dasharray:3 3}
-pre{border:1px solid var(--line);padding:1rem;overflow:auto}dt{font-weight:600}dd{margin:0 0 .6rem}details{margin:1rem 0}
+pre{border:1px solid var(--line);padding:1rem;overflow:auto}dt{font-weight:600}dd{margin:0 0 .6rem}details{margin:1rem 0}img{display:block;max-width:100%}
 """
 
 
@@ -524,6 +525,13 @@ def render(d, directory, definitions, events):
         ),
     )
     body += fold("단계 · 모든 측정값", steps_table)
+    captures = "".join(
+        f'<figure><img src="./{quote(p)}" alt="{m[1]}단계 {h(m[2])}"><figcaption>{m[1]}단계 · {h(m[2])}</figcaption></figure>'
+        for p in d["files"]
+        if (m := re.fullmatch(r"captures/([0-9]+)-(.+)\.png", p)) and (directory / p).exists()
+    )
+    if captures:
+        body += fold("단계 · 캡처", captures)
     links = [f'<a href="./{quote(p)}">{h(p)}</a>' for p in d["files"] if (directory / p).exists()]
     if links:
         body += "<h2>원본</h2>" + " · ".join(links)
@@ -570,7 +578,7 @@ def main():
         metavar="클라이언트 실행 파일",
     )
     cmd.add_argument("--control", type=int, default=9010, metavar="클라이언트 HTTP 입구 포트")
-    cmd.add_argument("--record", action="store_true", help="실행을 내장 화면 녹화 recording.mp4로 남긴다")
+    cmd.add_argument("--record", action="store_true", help="실행 화면을 녹화 recording.mp4로 남긴다")
     cmd.set_defaults(action=run)
     args = parser.parse_args()
     try:

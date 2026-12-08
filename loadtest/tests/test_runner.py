@@ -6,6 +6,7 @@ import tomllib
 from types import SimpleNamespace
 import unittest
 from unittest import mock
+from urllib.parse import quote
 
 
 HERE = Path(__file__).resolve().parent
@@ -89,6 +90,8 @@ class CheckTest(unittest.TestCase):
             ("steps[1].measure", step(measure="요청 뒤 5초")),
             ("steps[1].request", step(request="spawn many")),
             ("steps[1].captions", step(captions=[{"at": "끝", "text": "자막"}])),
+            ("steps[1].capture", step(capture=["게임"])),
+            ("steps[1].capture", step(capture="화면")),
             ("criteria.시간 제한.metric", lambda d: d["criteria"]["시간 제한"].update(metric="없는 지표")),
             ("criteria.시간 제한.steps", lambda d: d["criteria"]["시간 제한"].update(steps=[3])),
             ("criteria", lambda d: d["criteria"]["시간 제한"].update(event="분할")),
@@ -106,10 +109,11 @@ class CheckTest(unittest.TestCase):
 
 
 class Environment:
-    """부하 시험 환경 밖을 흉내 낸다: docker·colima·git 명령, Prometheus 조회, 클라이언트."""
+    """부하 시험 환경 밖을 흉내 낸다: docker·colima·git 명령, Prometheus 조회, 클라이언트, 실행 화면."""
 
     def __init__(self, folder, series):
         self.folder, self.series, self.commands = folder, series, []
+        self.screen = mock.Mock(**{"capture.side_effect": lambda target, path: (path.parent.mkdir(exist_ok=True), path.write_bytes(b"png"))})
 
     def command(self, cmd, **_):
         self.commands.append(cmd)
@@ -136,6 +140,7 @@ class Environment:
             mock.patch.object(runner.subprocess, "Popen"),
             mock.patch.object(runner, "prometheus", self.prometheus),
             mock.patch.object(runner, "Client", client),
+            mock.patch.object(runner, "Screen", mock.Mock(return_value=self.screen, window=[])),
             mock.patch.object(runner.time, "sleep"),
         ):
             return runner.run(SimpleNamespace(scenario=path, record=False, client="client", control=0))
@@ -193,6 +198,19 @@ class RunTest(unittest.TestCase):
     def test_measured_conditions_win_over_the_scenario(self):
         d, _ = self.summary(SCENARIO.replace("[run]\n", '[run]\ncommit = "적은 커밋"\nvm = "적은 VM"\n'))
         self.assertEqual((d["run"]["commit"], d["run"]["vm"]), ("abc1234", "4 CPU, 2 GiB"))
+
+    def test_declared_captures_are_kept_and_shown_folded_in_the_report(self):
+        captured = SCENARIO.replace('measure = "단계 전체"\n', 'measure = "단계 전체"\ncapture = ["대시보드", "화면"]\n', 1)
+        for case, scenario, files in [("1단계가 캡처를 적음", captured, ["captures/1-대시보드.png", "captures/1-화면.png"]), ("캡처 없음", SCENARIO, [])]:
+            with self.subTest(case):
+                directory, _ = self.env.run(scenario)
+                lt.report(directory)
+                d = json.loads((directory / "run.json").read_text())
+                self.assertEqual([p for p in d["files"] if p.startswith("captures/")], files)
+                report = (directory / "report.html").read_text(encoding="utf-8")
+                self.assertEqual("<summary>단계 · 캡처</summary>" in report, bool(files))
+                for p in files:
+                    self.assertIn(f'<img src="./{quote(p)}"', report)
 
     def test_capacity_run_puts_the_boundary_around_the_first_violation(self):
         self.env.series["entities"] = [224]

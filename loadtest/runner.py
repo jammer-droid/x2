@@ -17,9 +17,11 @@
   measure는 "단계 전체"뿐이다. 측정 구간은 요청을 보낸 때부터 hold가 끝난 때까지다.
   [[steps.captions]]는 녹화에 입힐 자막이다. at은 "요청"(요청을 보낸 때)이나 "충족"(대기 조건이 참이 된 때),
   text는 자막, 선택 pause는 그 순간의 프레임을 멈춰 두는 초, 선택 show는 멈춤 뒤 자막을 더 보이는 초다.
-• --record를 주면 클라이언트, Grafana 키오스크, 로그를 따라가는 터미널을 내장 화면에 나눠 놓고
-  실행 동안 그 화면을 recording.mp4로 찍는다. 터미널 앱에 화면 기록과 손쉬운 사용 권한이 있어야 한다.
-  자막은 녹화의 초로 바꿔 captions.toml에 쓴다(꼴은 annotate.py의 머리).
+  선택 capture는 측정 구간이 끝난 때 찍을 캡처 대상(화면, 클라이언트, 대시보드, 로그)의 목록이다.
+  캡처는 captures/<단계 번호>-<대상>.png로 남는다.
+• 실행 동안 클라이언트, Grafana 키오스크, 로그를 따라가는 터미널을 내장 화면에 나눠 놓는다(실행 화면).
+  터미널 앱에 손쉬운 사용 권한이, 캡처와 녹화에는 화면 기록 권한도 있어야 한다.
+• --record를 주면 실행 동안 실행 화면을 recording.mp4로 찍고, 자막을 녹화의 초로 바꿔 captions.toml에 쓴다(꼴은 annotate.py의 머리).
 """
 
 import annotate
@@ -54,8 +56,9 @@ GRAFANA = "http://127.0.0.1:3000/"
 SCREEN = "Capture screen 0"  # avfoundation이 내장 화면에 붙인 이름
 # 내장 화면(1711×1106pt, 메뉴 막대 38pt)을 나눈 창 자리 (x, y, 너비, 높이). 대시보드는 FHD의 16:9 자리에 둔다.
 DASHBOARD, LOGS, CLIENT = (0, 38, 1140, 680), (0, 718, 1140, 388), (1140, 38, 571, 1068)
-# 녹화용 Chrome의 프로필. 사용자의 Chrome과 다른 인스턴스로 떠야 --app 창과 확대율 설정이 먹는다.
-CHROME = Path(tempfile.gettempdir()) / "x2-record-chrome"
+CAPTURES = {"화면": (0, 38, 1711, 1068), "클라이언트": CLIENT, "대시보드": DASHBOARD, "로그": LOGS}  # 캡처 대상의 자리
+# 대시보드 창 Chrome의 프로필. 사용자의 Chrome과 다른 인스턴스로 떠야 --app 창과 확대율 설정이 먹는다.
+CHROME = Path(tempfile.gettempdir()) / "x2-screen-chrome"
 
 
 def prometheus(path, **params):
@@ -130,19 +133,18 @@ def grafana_up():
         return False
 
 
-class Recording:
-    """세 창을 내장 화면에 나눠 놓고 그 화면을 찍는다. stop은 start가 어디서 멈췄든 띄운 것만 닫는다."""
+class Screen:
+    """세 창을 내장 화면에 나눠 놓는다(실행 화면). close는 open이 어디서 멈췄든 띄운 것만 닫는다."""
 
     x, y, w, h = CLIENT
     # Unity 창은 크기를 바꿀 수 없어 띄울 때 정한다. 인자는 픽셀이고 제목 막대(28pt)를 뺀 크기다.
     window = ["-screen-fullscreen", "0", "-screen-width", str(w * 2), "-screen-height", str((h - 28) * 2)]
 
     def __init__(self, directory):
-        self.directory, self.log, self.path = directory, directory / "logs/compose.log", directory / "recording.mp4"
-        self.chrome = self.terminal = self.ffmpeg = None
-        self.cues = []  # (시각, 자막 선언)
+        self.log = directory / "logs/compose.log"
+        self.chrome = self.terminal = None
 
-    def start(self, client):
+    def open(self, client):
         until(grafana_up, "Grafana")  # 뜨기 전에 열면 Chrome이 오류 쪽에 머문다.
         x, y, w, h = DASHBOARD
         # 창 너비에 대시보드의 FHD 너비가 들도록 Grafana 주소의 확대율을 낮춘다. Chrome은 확대율을 1.2의 지수로 적는다.
@@ -160,7 +162,7 @@ class Recording:
             ],
             check=True,
         )
-        self.chrome = int(until(lambda: subprocess.run(["pgrep", "-of", f"user-data-dir={CHROME}"], capture_output=True, text=True).stdout, "녹화용 Chrome"))
+        self.chrome = int(until(lambda: subprocess.run(["pgrep", "-of", f"user-data-dir={CHROME}"], capture_output=True, text=True).stdout, "대시보드 창의 Chrome"))
         lx, ly, lw, lh = LOGS
         script = f"""
 on place(pid, x, y, w, h)
@@ -191,6 +193,29 @@ place(pid, {lx}, {ly}, {lw}, {lh})
 logWindow
 """
         self.terminal = subprocess.run(["osascript", "-e", script], check=True, capture_output=True, text=True, timeout=READY).stdout.strip()
+
+    def capture(self, target, path):
+        path.parent.mkdir(exist_ok=True)
+        subprocess.run(["screencapture", "-x", "-R", ",".join(map(str, CAPTURES[target])), str(path)], check=True)
+
+    def close(self):
+        if self.chrome:
+            os.kill(self.chrome, signal.SIGTERM)
+        if self.terminal:
+            # tail이 살아 있으면 Terminal이 닫을지 묻는 창을 띄운다.
+            subprocess.run(["pkill", "-f", f"tail -f {self.log}"])
+            subprocess.run(["osascript", "-e", f'delay 1\ntell application "Terminal" to close window id {self.terminal}'], capture_output=True)
+
+
+class Recording:
+    """실행 화면을 찍는다."""
+
+    def __init__(self, directory):
+        self.directory, self.path = directory, directory / "recording.mp4"
+        self.ffmpeg = None
+        self.cues = []  # (시각, 자막 선언)
+
+    def start(self):
         self.ffmpeg = subprocess.Popen(
             [
                 *("ffmpeg", "-loglevel", "error", "-y", "-f", "avfoundation", "-capture_cursor", "0", "-framerate", "30", "-pixel_format", "uyvy422"),
@@ -212,12 +237,6 @@ logWindow
                 lines += ["", "[[captions]]", f"at = {round(at - started, 1)}", f"text = {json.dumps(cue['text'], ensure_ascii=False)}"]
                 lines += [f"{k} = {cue[k]}" for k in ("pause", "show") if k in cue]
             (self.directory / "captions.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        if self.chrome:
-            os.kill(self.chrome, signal.SIGTERM)
-        if self.terminal:
-            # tail이 살아 있으면 Terminal이 닫을지 묻는 창을 띄운다.
-            subprocess.run(["pkill", "-f", f"tail -f {self.log}"])
-            subprocess.run(["osascript", "-e", f'delay 1\ntell application "Terminal" to close window id {self.terminal}'], capture_output=True)
 
 
 def measure(expr, start, end):
@@ -243,6 +262,7 @@ def check(scenario, source):
         lt.require(s["measure"] == "단계 전체", p + ".measure", "단계 전체뿐이다")
         lt.require(lt.typed(s.get("hold"), lt.NUMBER) and s["hold"] >= 0, p + ".hold", "0 이상의 초가 필요하다")
         lt.require(all(c.get("at") in MOMENTS for c in s.get("captions", [])), p + ".captions", f"자막의 at은 {' 또는 '.join(MOMENTS)}다")
+        lt.require(isinstance(s.get("capture", []), list) and all(t in CAPTURES for t in s.get("capture", [])), p + ".capture", f"캡처 대상({', '.join(CAPTURES)})의 목록이다")
     return timeout
 
 
@@ -260,11 +280,14 @@ def run(args):
     logs = subprocess.Popen([*COMPOSE, "logs", "-f", "--no-color"], stdout=log, stderr=subprocess.STDOUT)
     vm = subprocess.run(["colima", "list", "--json"], check=True, capture_output=True, text=True).stdout.splitlines()
     vm = next(v for v in map(json.loads, vm) if v["name"] == "default")
+    screen = Screen(directory)
     recording = Recording(directory) if args.record else None
-    client = Client(args.client, args.control, *(Recording.window if recording else []))
+    client = Client(args.client, args.control, *Screen.window)
+    captures = []  # 남긴 캡처의 상대 경로
     try:
+        screen.open(client)
         if recording:
-            recording.start(client)
+            recording.start()
         client.call("POST", "/login", gw=f"{vm['address']}:9003", nickname="loadtest")
         deadline = time.time() + READY
         while not prometheus("query", query="zone_bound"):  # 소유 node가 지표를 내기 전에는 대기 조건을 읽지 못한다.
@@ -305,6 +328,9 @@ def run(args):
             if met:
                 time.sleep(declared["hold"])
             end = time.time()
+            for target in declared.get("capture", []):
+                captures.append(f"captures/{n}-{target}.png")
+                screen.capture(target, directory / captures[-1])
             values = {}
             for m, metric in metrics.items():
                 v = float(not met) if metric["expr"] == TIMEOUT else measure(metric["expr"], begin, end)
@@ -370,6 +396,7 @@ def run(args):
     finally:
         if recording:
             recording.stop()
+        screen.close()
         client.process.terminate()
         logs.terminate()
         log.close()
@@ -405,7 +432,7 @@ def run(args):
         "steps": steps,
         "answer": answer,
         "evidence": evidence,
-        "files": ["run.json", "steps.jsonl", "metrics.json", "logs/compose.log", *(["recording.mp4"] if recording else [])],
+        "files": ["run.json", "steps.jsonl", "metrics.json", "logs/compose.log", *captures, *(["recording.mp4"] if recording else [])],
         "terms": scenario["terms"],
     }
     (directory / "run.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
