@@ -216,7 +216,7 @@
           },
           "expr": "sum(increase(update_tick_gaps_total{job=\"x2\"}[5m]))",
           "instant": true,
-          "legendFormat": "최근 5분 · 2를 넘은 공백의 수 · 기준 0회"
+          "legendFormat": "최근 5분 · 빠진 tick이 2를 넘은 횟수 · 기준 0회"
         }
       ],
       "options": {
@@ -234,7 +234,7 @@
           "valueSize": 44
         }
       },
-      "description": "hub가 받아들인 한 entity의 `Update`에서 앞의 것과 이번 것 사이에 빠진 tick 번호의 수. 2를 넘는 공백이 없으면 이양 동안 그 entity는 멈추지 않았다."
+      "description": "hub가 한 entity의 `Update`를 받아들일 때, 앞서 받아들인 것과의 사이에 빠진 tick 번호가 2개를 넘은 횟수. 0이면 이양 동안 멈춘 entity가 없다."
     },
     {
       "id": 5,
