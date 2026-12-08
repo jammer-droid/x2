@@ -11,16 +11,7 @@ socket = "/var/run/docker.sock"
 standby = 2
 max_nodes = 8 # compose가 만드는 node 서비스 수
 
-# 구역 배치. config/hub.toml과 같다.
+# 구역 배치. 부하 테스트 시나리오는 월드 전체인 구역 하나에서 시작한다.
 [[zones]]
-x = [0, 500]
-y = [0, 500]
-[[zones]]
-x = [500, 1000]
-y = [0, 500]
-[[zones]]
-x = [0, 500]
-y = [500, 1000]
-[[zones]]
-x = [500, 1000]
-y = [500, 1000]
+x = [0, 1000]
+y = [0, 1000]

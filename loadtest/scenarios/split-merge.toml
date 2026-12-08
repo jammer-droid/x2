@@ -1,0 +1,121 @@
+# 시나리오 1: 구역 하나를 분할했다가 병합하는 동안 entity가 멈추거나 사라지지 않는지 본다.
+name = "시나리오 1: 분할과 병합"
+question = "분할과 병합 동안 전체 entity 수가 그대로이고 2를 넘은 tick 공백이 없는가?"
+kind = "verify"
+terms = ["분할", "병합", "tick 공백", "전체 entity 수", "대기 node", "측정 조건", "판정 기준", "대기 조건"]
+
+[run]
+limits = "node마다 CPU 1, 메모리 32 MiB"
+initial = "구역 하나, 소유 node 하나, 대기 node 둘"
+spawn = "NPC 200을 16곳에 나눠 spawn 요청"
+
+[metrics."구역 수"]
+expr = 'count(zone_bound{edge="x_min"})'
+unit = "개"
+aggregation = "마지막"
+target = "월드"
+
+[metrics."대기 node 수"]
+# 구역을 받은 node만 node_entities를 낸다.
+expr = 'count(up{process=~"node-.*"} == 1) - count(node_entities)'
+unit = "개"
+aggregation = "마지막"
+target = "월드"
+
+[metrics."전체 entity 수"]
+expr = "entities"
+unit = "개"
+aggregation = "마지막"
+target = "월드"
+
+[metrics."전체 entity 수의 변화"]
+expr = "max_over_time(entities[$window]) - min_over_time(entities[$window])"
+unit = "개"
+aggregation = "최대 − 최저"
+target = "월드"
+
+[metrics."2를 넘은 tick 공백"]
+expr = "sum(increase(update_tick_gaps_total[$window]))"
+unit = "회"
+aggregation = "증가"
+target = "hub"
+
+[metrics."대기 조건 초과"]
+expr = "elapsed > limit"
+unit = "회"
+aggregation = "합계"
+target = "단계"
+
+[metrics."예산을 넘긴 tick"]
+expr = 'max(1 - sum by (zone) (rate(sim_tick_duration_seconds_bucket{le="0.05"}[$window])) / sum by (zone) (rate(sim_tick_duration_seconds_count[$window]))) * 100'
+unit = "%"
+aggregation = "평균"
+target = "구역별 최댓값"
+
+[metrics."받아들인 Update의 비율"]
+# 분모를 같은 구간의 평균으로 잡는다. 순간값이면 spawn 직후 비율이 꺼진다.
+expr = "(sum(rate(updates_received_total[$window])) - sum(rate(updates_dropped_total[$window]))) / (sum(avg_over_time(entities[$window])) * 20)"
+unit = ""
+aggregation = "평균"
+target = "hub"
+
+[metrics."sim tick 처리 시간"]
+expr = "histogram_quantile(0.99, sum by (le) (rate(sim_tick_duration_seconds_bucket[$window]))) * 1000"
+unit = "ms"
+aggregation = "p99"
+target = "모든 구역"
+
+[criteria."시간 제한"]
+metric = "대기 조건 초과"
+op = "="
+threshold = 0
+
+[criteria."이양 중 tick 공백"]
+metric = "2를 넘은 tick 공백"
+op = "="
+threshold = 0
+steps = [3, 5]
+event = "분할"
+
+[criteria."entity 수 보존"]
+metric = "전체 entity 수의 변화"
+op = "="
+threshold = 0
+steps = [3, 4, 5]
+event = "분할"
+
+[[steps]]
+request = "map on"
+wait = "구역 수 = 1"
+limit = 30
+hold = 5
+measure = "단계 전체"
+
+# 클라이언트는 걸어서 닿지 못하는 자리에는 spawn을 요청하지 않아, 요청한 수보다 적게 생긴다.
+[[steps]]
+request = "spawn 200"
+wait = "전체 entity 수 >= 이전 값 + 180"
+limit = 30
+hold = 10
+measure = "단계 전체"
+
+[[steps]]
+request = "split 0"
+wait = "구역 수 = 2"
+limit = 60
+hold = 10
+measure = "단계 전체"
+
+# 병합은 대기 node 하나를 쓴다. hub가 분할에 쓴 둘을 다시 채울 때까지 기다린다.
+[[steps]]
+wait = "대기 node 수 = 2"
+limit = 60
+hold = 5
+measure = "단계 전체"
+
+[[steps]]
+request = "merge 1 2"
+wait = "구역 수 = 1"
+limit = 60
+hold = 10
+measure = "단계 전체"

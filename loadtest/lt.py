@@ -1,12 +1,7 @@
 #!/usr/bin/env python3
 """실행 요약(run.json) 계약 · 단계 번호는 1부터, 시각과 길이는 실행 시작 기준 초다.
 
-시나리오 TOML은 name, question, kind(verify/검증 또는 capacity/수량 탐색), terms,
-[metrics.지표명]의 expr·unit·aggregation·target, [criteria.기준명]의 metric·op·threshold와
-선택 event, [[steps]]의 request·wait·limit·measure를 선언한다. 요청이 없으면 생략한다.
-선택 repeat_max는 같은 단계를 최대 그 횟수만큼 돌고 단계 실패에 멈춘다는 뜻이다.
-
-실행기는 선언에 아래 실행 사실을 더해 JSON을 쓴다. tests/fixtures/*/run.json은 완전한 예다.
+시나리오 TOML의 꼴은 runner.py 머리에 있다. 실행기는 그 선언에 아래 실행 사실을 더해 JSON을 쓴다. tests/fixtures/*/run.json은 완전한 예다.
 • run: name, start(ISO 8601), duration(초), commit, vm, limits(프로세스 제한), initial(처음
   구역 배치), spawn(방식과 수). 수치만 보고 다른 측정 조건의 실행과 비교하지 않게 한다.
 • question, kind, criteria, answer: 비교 op는 = != < <= > >=. 지표명으로 단위·집계·대상을
@@ -512,8 +507,7 @@ def render(d, directory, definitions, events):
     return f'<!doctype html><html lang="ko"><meta charset="utf-8"><title>{h(run["name"])}</title><style>{CSS}</style><main>{body}</main>{POPUP}</html>'
 
 
-def report(args):
-    directory = args.directory
+def report(directory):
     try:
         data = json.loads((directory / "run.json").read_text(encoding="utf-8"))
     except (UnicodeError, json.JSONDecodeError) as e:
@@ -524,17 +518,36 @@ def report(args):
     (directory / "report.html").write_bytes(page.encode("utf-8"))
 
 
+def run(args):
+    import runner  # report만 쓸 때는 실행기를 읽지 않는다.
+
+    directory, passed = runner.run(args)
+    report(directory)
+    print(directory / "report.html")
+    return passed
+
+
 def main():
     parser = argparse.ArgumentParser()
     subcommands = parser.add_subparsers(required=True)
     cmd = subcommands.add_parser("report")
     cmd.add_argument("directory", type=Path, metavar="실행디렉터리")
-    cmd.set_defaults(action=report)
+    cmd.set_defaults(action=lambda args: report(args.directory))
+    cmd = subcommands.add_parser("run")
+    cmd.add_argument("scenario", type=Path, metavar="시나리오파일")
+    cmd.add_argument(
+        "--client",
+        default=Path(__file__).resolve().parents[1] / "client/x2-visualizer/Build/x2.app/Contents/MacOS/x2-visualizer",
+        metavar="클라이언트 실행 파일",
+    )
+    cmd.add_argument("--control", type=int, default=9010, metavar="클라이언트 HTTP 입구 포트")
+    cmd.set_defaults(action=run)
     args = parser.parse_args()
     try:
-        args.action(args)
+        passed = args.action(args)
     except (ValueError, OSError) as e:
         parser.exit(1, f"{parser.prog}: {e}\n")
+    parser.exit(passed is False)  # 판정이 실패인 실행은 리포트를 쓰고 1로 끝난다.
 
 
 if __name__ == "__main__":

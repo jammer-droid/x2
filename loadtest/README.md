@@ -8,7 +8,7 @@ hub, gw, node, 컨트롤러를 프로세스마다 Linux 컨테이너로 실행�
 - 호스트의 Unity 클라이언트는 `<VM 주소>:9003`으로 붙는다. VM 주소는 `colima start --network-address`로 띄운 VM의 `colima list` ADDRESS다.
 - [분할]과 [병합]은 게임 주소 대신 hub의 TCP 운영자 입구를 쓴다. [병합]은 합칠 두 구역의 줄에서 차례로 누른다. compose는 이 포트를 루프백에만 열며, Unity의 Operator Host와 Operator Port 기본값은 `127.0.0.1`, `9004`다.
 - gw는 로컬 실행과 같은 맵(`config/map.bin`)을 보내고, hub는 같은 spawn 목록(`config/spawns.bin`)을 읽는다. `batch_check`가 세는 EntityState에는 그 NPC와 몬스터의 것도 들어간다.
-- hub는 Docker 소켓으로 미리 만든 node-0~7 가운데 멈춘 것을 시작한다. 처음에는 구역 넷의 소유 node와 대기 node 둘을 띄우고, 분할·병합 뒤에도 이 여덟 안에서 대기 node를 채운다(docs/adr/0025).
+- hub는 Docker 소켓으로 미리 만든 node-0~7 가운데 멈춘 것을 시작한다. 처음에는 구역 하나의 소유 node와 대기 node 둘을 띄우고, 분할·병합 뒤에도 이 여덟 안에서 대기 node를 채운다(docs/adr/0025).
 - 컨트롤러는 구역별 entity 수(`zone_entities`)가 분할 임계를 넘거나 한 변을 맞댄 두 구역의 합이 병합 임계를 밑도는 상태가 유지되면 자동으로 요청한다. 임계와 유지 시간은 `loadtest/config/controller.toml`에서 바꾼다. 수동 시험만 할 때는 컨트롤러를 시작하지 않는다.
 
 ```sh
@@ -24,6 +24,20 @@ docker compose -f loadtest/compose.yaml run --rm batch_check gw   # 또는 clien
 
 # hub가 시작한 node까지 함께 내린다.
 docker compose -f loadtest/compose.yaml down
+```
+
+## 시나리오 실행
+
+시나리오 파일(`loadtest/scenarios/*.toml`) 하나를 사람 없이 돌리고 실행 디렉터리(`loadtest/runs/<시각>-<시나리오>/`)에 원본, 실행 요약(`run.json`), `report.html`을 남긴다. 판정이 실패면 종료 코드가 1이다. 시나리오 파일의 꼴은 `loadtest/runner.py`, 실행 요약의 꼴은 `loadtest/lt.py`의 머리에 있다.
+
+- VM은 4 CPU, 2 GiB로 띄운다(`colima start --cpu 4 --memory 2 --network-address`). 분할 뒤 node 둘이 CPU 하나씩을 채워도 hub, gw, Prometheus, Grafana에 2 CPU가 남는다.
+- 클라이언트는 Unity Editor를 연 채로 `unity command build run --output-path Build/x2.app --confirm`으로 빌드한다. 다른 자리의 빌드는 `--client`로 가리킨다.
+- 실행기는 환경을 내렸다가 다시 띄우며 시작하고, 끝난 뒤에는 띄워 둔다.
+
+```sh
+cargo zigbuild --release --target aarch64-unknown-linux-gnu --bins
+python3 loadtest/lt.py run loadtest/scenarios/split-merge.toml
+python3 loadtest/lt.py report loadtest/runs/<실행 디렉터리>   # 리포트만 다시 만든다
 ```
 
 ## Nomad 호스트 둘로 부하 시험하기
