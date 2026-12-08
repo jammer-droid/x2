@@ -7,7 +7,7 @@ use x2::SIM_TICK;
 use x2::proto::{Spawn, Spawns};
 use x2::world::WORLD_MAX;
 
-use crate::combat::ATTACK_TICKS;
+use crate::combat::{ATTACK_TICKS, MONSTER_PREPARE_TICKS};
 use crate::proto::TileKind::{self, *};
 use crate::proto::{MapContent, Monster, Npc, Player, TileSpec};
 use crate::visualizer::{EXP_SEGMENT, GROUNDS, MAX_HP, SPEED};
@@ -64,6 +64,7 @@ pub fn generate() -> MapContent {
         speed: SPEED,
         sim_tick: SIM_TICK.as_secs_f32(),
         attack_ticks: ATTACK_TICKS as u32,
+        monster_prepare_ticks: MONSTER_PREPARE_TICKS as u32,
         max_hp: MAX_HP,
         exp_segment: EXP_SEGMENT,
     }
@@ -104,6 +105,7 @@ pub fn spawns() -> Spawns {
                     ticks: 0,
                     seed: h | 1,
                     target: None,
+                    attack_target: None,
                 };
                 spawn(
                     x,

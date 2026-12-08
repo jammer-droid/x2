@@ -24,7 +24,7 @@ public class Prediction
     ulong ranAt; // T를 돈 hub tick
     ulong confirmed; // 조정에 쓴 가장 늦은 서버 tick. 그 이하의 게임 상태는 쓰지 않는다.
     float progress; // 지금 hub tick 안에서 지난 비율
-    ulong attackUntil; // 공격이 끝나는 로직 tick. 그 전에 누른 공격은 무시한다.
+    ulong? attackHitAt; // 플레이어는 공격을 누른 로직 tick에 바로 친다.
     // 로직 tick마다 그 tick의 방향과 예측 위치. tick % History번째 칸에 둔다.
     readonly (ulong tick, Direction direction, (float x, float y) at)[] history = new (ulong, Direction, (float, float))[History];
     // T보다 앞선 tick으로 온 내 서버 상태. tick % History번째 칸에 두었다가 T가 그 tick에 닿으면 조정에 쓴다.
@@ -60,7 +60,7 @@ public class Prediction
     public Direction Direction => history[logicTick.Value % History].direction;
 
     /// 공격이 시작된 뒤 지난 tick 수. 로직 tick으로 센다.
-    public float Attacked => view.SinceAttack(logicTick.Value, attackUntil, progress);
+    public float Attacked => view.SinceAttack(logicTick.Value, attackHitAt, progress);
 
     /// 내 플레이어의 Update 하나. player는 그 게임 상태를 푼 것이다. 순서가 바뀌어 와도 tick이 가장 큰 것을 남긴다.
     /// T 이하의 tick이면 같은 tick의 예측과 비교하고(Reconcile), T보다 앞선 tick이면 T가 닿을 때까지 둔다(Run).
@@ -86,9 +86,9 @@ public class Prediction
     /// 공격을 누르면 그 로직 tick부터 공격한다. 공격이 끝나기 전이나 죽어 있을 때 누른 것은 서버도 무시하므로 false다(docs/adr/0023).
     public bool Attack()
     {
-        if (logicTick is not ulong t || t < attackUntil || received is { hp: 0 })
+        if (logicTick is not ulong t || (attackHitAt is ulong hit && t < hit + view.AttackTicks) || received is { hp: 0 })
             return false;
-        attackUntil = t + view.AttackTicks;
+        attackHitAt = t;
         return true;
     }
 

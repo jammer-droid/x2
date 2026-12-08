@@ -99,7 +99,8 @@ public sealed class EntityPictures
             var hp = Received.Hp;
             var bodyPosition = position;
             var distance = lunges && hp > 0 ? Received.LungeDistance(attacked) : 0f;
-            if (distance > 0)
+            body.color = distance < 0 ? new Color(1f, 0.55f, 0.3f) : Color.white;
+            if (distance != 0)
             {
                 var (dx, dy) = MapView.Toward(facing.Look);
                 bodyPosition += new Vector2(dx, dy) * distance;
