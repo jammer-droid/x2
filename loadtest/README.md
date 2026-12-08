@@ -1,6 +1,6 @@
 ## 부하 시험 환경
 
-hub, gw, node를 프로세스마다 Linux 컨테이너로 실행한다.
+hub, gw, node, 컨트롤러를 프로세스마다 Linux 컨테이너로 실행한다.
 
 - 바이너리는 `cargo zigbuild`로 만든 `target/aarch64-unknown-linux-gnu/release`를 컨테이너에 마운트한다. 처음 한 번 `rustup target add aarch64-unknown-linux-gnu`.
 - 설정은 `loadtest/config/`에 있다. bind는 `0.0.0.0`, 붙는 주소의 호스트 이름은 compose 서비스 이름이다.
@@ -9,6 +9,7 @@ hub, gw, node를 프로세스마다 Linux 컨테이너로 실행한다.
 - [분할]과 [병합]은 게임 주소 대신 hub의 TCP 운영자 입구를 쓴다. [병합]은 합칠 두 구역의 줄에서 차례로 누른다. compose는 이 포트를 루프백에만 열며, Unity의 Operator Host와 Operator Port 기본값은 `127.0.0.1`, `9004`다.
 - gw는 로컬 실행과 같은 맵(`config/map.bin`)을 보내고, hub는 같은 spawn 목록(`config/spawns.bin`)을 읽는다. `batch_check`가 세는 EntityState에는 그 NPC와 몬스터의 것도 들어간다.
 - hub는 Docker 소켓으로 미리 만든 node-0~7 가운데 멈춘 것을 시작한다. 처음에는 구역 넷의 소유 node와 대기 node 둘을 띄우고, 분할·병합 뒤에도 이 여덟 안에서 대기 node를 채운다(docs/adr/0025).
+- 컨트롤러는 구역별 `entities_held`가 분할 임계를 넘거나 한 변을 맞댄 두 구역의 합이 병합 임계를 밑도는 상태가 유지되면 자동으로 요청한다. 임계와 유지 시간은 `loadtest/config/controller.toml`에서 바꾼다. 수동 시험만 할 때는 컨트롤러를 시작하지 않는다.
 
 ```sh
 # zig를 링커로 사용해 aarch64 Linux용 release 바이너리 생성
@@ -16,7 +17,7 @@ cargo zigbuild --release --target aarch64-unknown-linux-gnu --bins --example bat
 
 # node까지 모두 만들되 시작하지 않는다. node를 시작하는 쪽은 hub뿐이다.
 docker compose -f loadtest/compose.yaml create
-docker compose -f loadtest/compose.yaml start hub gw prometheus grafana
+docker compose -f loadtest/compose.yaml start hub gw prometheus grafana controller
 
 # batch_check 컨테이너를 실행하고 끝나면 바로 지운다.
 docker compose -f loadtest/compose.yaml run --rm batch_check gw   # 또는 client
@@ -24,3 +25,46 @@ docker compose -f loadtest/compose.yaml run --rm batch_check gw   # 또는 clien
 # hub가 시작한 node까지 함께 내린다.
 docker compose -f loadtest/compose.yaml down
 ```
+
+## Nomad 호스트 둘로 부하 시험하기
+
+Apple Silicon Colima VM 한 대에서 `a`(server 겸 client), `b`(client)를 각각 privileged 컨테이너로 실행한다. 두 client의 allocation 자리와 지표 주소는 독립적이지만 CPU와 커널은 공유한다. 이 설정은 로컬 시험용이며 운영 배포에는 쓰지 않는다.
+hub의 TCP 운영자 입구는 호스트의 `127.0.0.1:19004`에서만 닿는다.
+
+repo 루트에서 Linux 바이너리와 Nomad 2.1.1을 준비한다.
+
+```sh
+cargo zigbuild --release --target aarch64-unknown-linux-gnu --bins
+mkdir -p target/nomad
+(
+  set -e
+  cd target/nomad
+  url=https://releases.hashicorp.com/nomad/2.1.1
+  file=nomad_2.1.1_linux_arm64.zip
+  curl -fsSLO "$url/$file"
+  curl -fsSL "$url/nomad_2.1.1_SHA256SUMS" | grep " $file\$" | shasum -a 256 -c -
+  unzip -o "$file" nomad
+)
+tar czf target/nomad/node.tgz -C target/aarch64-unknown-linux-gnu/release node
+```
+
+```sh
+dc() { docker compose -f loadtest/nomad/compose.yaml "$@"; }
+nom() { dc exec -T a nomad "$@"; }
+dc up -d a b artifacts prometheus
+nom node status                     # a와 b가 모두 ready가 된 뒤 진행
+nom job run /etc/x2/node.nomad.hcl
+dc up -d hub
+dc up -d gw controller
+nom service info x2-node            # allocation별 지표 주소
+dc logs hub controller
+```
+
+처음에는 구역 하나에 소유 node 하나와 대기 node 둘이 붙는다. 아래 명령으로 한 구역에 entity 220개를 더하고 접속을 유지한다. 컨트롤러는 기존 부하 시험과 같은 설정으로 분할을 요청한다. `http://127.0.0.1:19090`의 `max by (zone) (entities_held)`와 `dc logs hub controller`에서 새 구역을 확인한다. `nom alloc status <ID>`로 옛 allocation의 종료와 어느 client의 자리를 새 allocation이 썼는지 대조한다.
+
+```sh
+for i in $(seq 0 219); do echo "spawn $((20+3*i)) $((100+3*i))"; done |
+  cargo run --example gw_client -- "$(colima list | awk '$1 == "default" {print $NF}')":19003
+```
+
+`dc down -v`로 allocation과 시험용 Prometheus 데이터까지 내린다.

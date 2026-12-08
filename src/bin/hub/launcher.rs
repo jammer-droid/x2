@@ -1,4 +1,4 @@
-//! 대기 node가 모자라면 설정한 방식으로 같은 호스트에 더 띄운다(docs/adr/0025).
+//! 대기 node가 모자라면 설정한 방식으로 더 띄운다(docs/adr/0025, 0026).
 
 use std::{io, mem, time::Duration};
 
@@ -23,6 +23,7 @@ pub struct Config {
 enum Mode {
     ProcessCompose { addr: String },
     Docker { socket: String },
+    Nomad { addr: String, job: String },
 }
 
 // process-compose.yaml의 node 프로세스 이름. replica는 `node-0`, `node-1`, ...이다.
@@ -73,10 +74,28 @@ async fn run(mode: Mode, want: watch::Receiver<(u32, u32)>) {
         Mode::Docker { socket } => {
             watch_nodes(want, |n| reconcile_containers(Socket::Unix(&socket), n)).await;
         }
+        Mode::Nomad { addr, job } => {
+            let Ok(mut list) = reqwest::Url::parse(&addr) else {
+                warn!(addr, "invalid Nomad address");
+                return;
+            };
+            let mut dispatch = list.clone();
+            let Ok(mut path) = dispatch.path_segments_mut() else {
+                warn!("Nomad address must have a host");
+                return;
+            };
+            path.clear().extend(["v1", "job", &job, "dispatch"]);
+            drop(path);
+            list.set_path("/v1/jobs");
+            list.query_pairs_mut()
+                .append_pair("prefix", &format!("{job}/dispatch-"));
+            let client = reqwest::Client::new();
+            watch_nodes(want, |n| reconcile_nomad(&client, &list, &dispatch, n)).await;
+        }
     }
 }
 
-async fn watch_nodes<F: Future<Output = Result<()>>>(
+async fn watch_nodes<E: std::fmt::Display, F: Future<Output = Result<(), E>>>(
     mut want: watch::Receiver<(u32, u32)>,
     reconcile: impl Fn(u32) -> F,
 ) {
@@ -175,6 +194,38 @@ async fn reconcile_containers(socket: Socket<'_>, want: u32) -> Result<()> {
     Ok(())
 }
 
+#[derive(Deserialize)]
+struct Child {
+    #[serde(rename = "Status")]
+    status: String,
+}
+
+async fn reconcile_nomad(
+    client: &reqwest::Client,
+    list: &reqwest::Url,
+    dispatch: &reqwest::Url,
+    want: u32,
+) -> Result<(), reqwest::Error> {
+    let children: Vec<Child> = client
+        .get(list.clone())
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let alive = children.iter().filter(|c| c.status != "dead").count();
+    for _ in alive..want as usize {
+        client
+            .put(dispatch.clone())
+            .header("Content-Type", "application/json")
+            .body("{}")
+            .send()
+            .await?
+            .error_for_status()?;
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 enum Socket<'a> {
     Tcp(&'a str, Option<&'a str>),
@@ -242,17 +293,21 @@ mod tests {
 
     async fn accept(engine: &UnixListener) -> (UnixStream, String) {
         let (mut stream, _) = engine.accept().await.unwrap();
-        let mut reader = BufReader::new(&mut stream);
+        let line = request_line(&mut BufReader::new(&mut stream)).await;
+        (stream, line)
+    }
+
+    async fn request_line(reader: &mut BufReader<impl AsyncRead + Unpin>) -> String {
         let mut line = String::new();
         reader.read_line(&mut line).await.unwrap();
         let mut header = String::new();
         while reader.read_line(&mut header).await.unwrap() > 0 && header != "\r\n" {
             header.clear();
         }
-        (stream, line)
+        line
     }
 
-    async fn respond(mut stream: UnixStream, body: &str) {
+    async fn respond(mut stream: impl AsyncWrite + Unpin, body: &str) {
         stream
             .write_all(format!("HTTP/1.0 200 OK\r\n\r\n{body}").as_bytes())
             .await
@@ -318,6 +373,42 @@ mod tests {
         let mut started = starts(4, 1).await;
         started.sort();
         assert_eq!(started, ["c", "d", "f"]);
+    }
+
+    #[tokio::test]
+    async fn dispatches_only_missing_children_after_hub_restart() {
+        let api = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = toml::from_str(&format!(
+            "mode='nomad'\naddr='http://{}'\njob='pool'\nstandby=2\nmax_nodes=8",
+            api.local_addr().unwrap()
+        ))
+        .unwrap();
+        let launcher = Launcher::spawn(config);
+        launcher.want(0, 1, 0);
+        let list = "GET /v1/jobs?prefix=pool%2Fdispatch- HTTP/1.1\r\n";
+        let dispatch = "PUT /v1/job/pool/dispatch HTTP/1.1\r\n";
+        tokio::time::timeout(Duration::from_secs(3), async {
+            for (expected, body) in [
+                (
+                    list,
+                    r#"[{"Status":"running"},{"Status":"pending"},{"Status":"dead"}]"#,
+                ),
+                (dispatch, "{}"),
+                (list, "[]"),
+            ] {
+                let (mut stream, _) = api.accept().await.unwrap();
+                let mut reader = BufReader::new(&mut stream);
+                assert_eq!(request_line(&mut reader).await, expected);
+                if expected == dispatch {
+                    let mut payload = [0; 2];
+                    reader.read_exact(&mut payload).await.unwrap();
+                    assert_eq!(&payload, b"{}");
+                }
+                respond(stream, body).await;
+            }
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test]

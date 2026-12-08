@@ -1,0 +1,51 @@
+name: x2-nomad
+x-agent: &agent
+  image: ubuntu:24.04
+  privileged: true
+  cgroup: private
+  volumes:
+    - ../../target/nomad/nomad:/nomad:ro
+    - .:/etc/x2:ro
+  # PID 1을 하위 그룹으로 옮겨 Nomad가 비어 있는 부모 cgroup 아래에 allocation을 만든다.
+  entrypoint: [/bin/sh, -ec, 'mkdir -p /sys/fs/cgroup/agent; echo $$$$ > /sys/fs/cgroup/agent/cgroup.procs; cp /nomad /usr/local/bin/nomad; exec nomad agent "$@"', --]
+services:
+  a:
+    <<: *agent
+    hostname: a
+    command: [-config=/etc/x2/client.hcl, -config=/etc/x2/server.hcl]
+  b:
+    <<: *agent
+    hostname: b
+    command: [-config=/etc/x2/client.hcl]
+  artifacts:
+    image: busybox
+    command: httpd -f -p 8080 -h /www
+    volumes: [../../target/nomad/node.tgz:/www/node.tgz:ro]
+  hub:
+    image: ubuntu:24.04
+    command: /x2/hub --config /hub.toml
+    ports: ["127.0.0.1:19004:9004/tcp"]
+    volumes:
+      - ../../target/aarch64-unknown-linux-gnu/release:/x2:ro
+      - ./hub.toml:/hub.toml:ro
+      - ../../config/spawns.bin:/spawns.bin:ro
+  gw:
+    image: ubuntu:24.04
+    restart: on-failure
+    command: /x2/gw --config /gw.toml
+    volumes:
+      - ../../target/aarch64-unknown-linux-gnu/release:/x2:ro
+      - ../config/gw.toml:/gw.toml:ro
+      - ../../config/map.bin:/map.bin:ro
+    ports: ["19003:9003/udp"]
+  controller:
+    image: ubuntu:24.04
+    command: /x2/controller --config /controller.toml
+    restart: on-failure
+    volumes:
+      - ../../target/aarch64-unknown-linux-gnu/release:/x2:ro
+      - ../config/controller.toml:/controller.toml:ro
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    volumes: [./prometheus.yml:/etc/prometheus/prometheus.yml:ro]
+    ports: ["127.0.0.1:19090:9090"]

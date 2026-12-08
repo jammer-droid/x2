@@ -1,0 +1,11 @@
+node_addr = "0.0.0.0:9001"
+gw_addr = "0.0.0.0:9002"
+operator_addr = "0.0.0.0:9004"
+spawns = "/spawns.bin"
+
+[launcher]
+mode = "nomad"
+addr = "http://a:4646"
+job = "x2-node"
+standby = 2
+max_nodes = 4
