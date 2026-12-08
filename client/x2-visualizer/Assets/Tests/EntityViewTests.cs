@@ -6,6 +6,17 @@ public class EntityViewTests
     /// tick에 (x, y)에 있다는 구역 0의 EntityState
     static X2.EntityState State(ulong tick, float x, float y) => new() { Update = new X2.Update { Tick = tick, X = x, Y = y } };
 
+    [Test]
+    public void LungePeaksHalfATileIntoTheSwingThenReturnsToZero()
+    {
+        var entity = new EntityView(TestMap.Create());
+        Assert.AreEqual(0f, entity.LungeDistance(-1));
+        Assert.AreEqual(0f, entity.LungeDistance(0));
+        Assert.AreEqual(0.5f, entity.LungeDistance(1.5f));
+        Assert.AreEqual(0f, entity.LungeDistance(3));
+        Assert.AreEqual(0f, entity.LungeDistance(4));
+    }
+
     [TestCase(Direction.Down, 0, 1, 2, 3)]
     [TestCase(Direction.Up, 4, 5, 6, 7)]
     [TestCase(Direction.Left, 8, 9, 10, 11)]

@@ -36,6 +36,7 @@ public sealed class EntityPictures
         readonly MapView view;
         readonly Sprite[] walk, slashes;
         readonly SpriteRenderer body, slash, hpBack, hpFill;
+        readonly MeshRenderer nameRenderer;
         readonly Image marker;
 
         internal Picture(uint id, Kind kind, MapView view, Transform map, Sprite[] walk, Sprite[] slashes, Sprite bar)
@@ -57,9 +58,9 @@ public sealed class EntityPictures
                 label.fontSize = 32;
                 label.characterSize = 0.1f;
                 label.text = $"npc {id}";
-                var renderer = label.GetComponent<MeshRenderer>();
-                renderer.sharedMaterial = label.font.material;
-                renderer.sortingOrder = body.sortingOrder + 1;
+                nameRenderer = label.GetComponent<MeshRenderer>();
+                nameRenderer.sharedMaterial = label.font.material;
+                nameRenderer.sortingOrder = body.sortingOrder + 1;
             }
             if (slashes != null)
                 slash = Child("slash");
@@ -94,11 +95,11 @@ public sealed class EntityPictures
         {
             var hp = Received.Hp;
             var bodyPosition = position;
-            if (lunges && hp > 0 && attacked > 0 && attacked < view.AttackTicks)
+            var distance = lunges && hp > 0 ? Received.LungeDistance(attacked) : 0f;
+            if (distance > 0)
             {
-                var phase = attacked / view.AttackTicks;
                 var (dx, dy) = MapView.Toward(facing.Look);
-                bodyPosition += new Vector2(dx, dy) * Mathf.Min(phase, 1f - phase);
+                bodyPosition += new Vector2(dx, dy) * distance;
             }
             body.transform.position = bodyPosition;
             body.sprite = walk[facing.WalkFrame(now)];
@@ -116,6 +117,8 @@ public sealed class EntityPictures
                 }
             }
             hpBack.enabled = hpFill.enabled = hp > 0;
+            if (nameRenderer != null)
+                nameRenderer.enabled = hp > 0;
             hpFill.transform.localScale = new Vector3((float)hp / view.MaxHp, BarHeight, 1);
             marker.enabled = hp > 0;
             if (mapOpen)

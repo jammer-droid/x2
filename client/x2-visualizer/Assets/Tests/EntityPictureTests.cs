@@ -73,6 +73,7 @@ public class EntityPictureTests
             {
                 Assert.AreEqual("npc 17", label?.text);
                 Assert.Greater(label.transform.position.y, body.transform.position.y);
+                Assert.IsTrue(label.GetComponent<MeshRenderer>().enabled);
             }
             else Assert.IsNull(label);
 
@@ -89,6 +90,8 @@ public class EntityPictureTests
             picture.Received.Receive(new X2.EntityState { Update = new X2.Update { Tick = 3 } }, player, 0);
             picture.Draw(Vector2.zero, Facing.Down, -1, 0, false, false);
             Assert.IsFalse(fill.enabled);
+            if (kind == "npc")
+                Assert.IsFalse(label.GetComponent<MeshRenderer>().enabled);
 
             picture.Despawn();
             CollectionAssert.AreEquivalent(before, scene.GetRootGameObjects());

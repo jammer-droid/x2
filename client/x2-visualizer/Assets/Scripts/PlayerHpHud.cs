@@ -58,15 +58,16 @@ public class PlayerHpHud
         rect.sizeDelta = Vector2.zero;
     }
 
-    public void Show(uint hp, uint maxHp, uint exp, uint expSegment)
+    public void Show(EntityView state, MapView view)
     {
-        expFill.fillAmount = (float)(exp % expSegment) / expSegment;
+        var hp = state.Hp;
+        expFill.fillAmount = (float)(state.Exp % view.ExpSegment) / view.ExpSegment;
         if (hp == shown)
             return;
         if (shown == null)
             root.gameObject.SetActive(true);
         shown = hp;
-        hpFill.fillAmount = (float)hp / maxHp;
-        label.text = $"HP {hp}/{maxHp}";
+        hpFill.fillAmount = (float)hp / view.MaxHp;
+        label.text = $"HP {hp}/{view.MaxHp}";
     }
 }

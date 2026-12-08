@@ -3,6 +3,7 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
+using X2.Visualizer;
 
 public class PlayerHpHudTests
 {
@@ -15,10 +16,13 @@ public class PlayerHpHudTests
             var theme = AssetDatabase.LoadAssetAtPath<Theme>("Assets/UI/Theme.asset");
             var hud = new PlayerHpHud(canvas.transform, theme, theme.field, 16);
             Assert.IsEmpty(canvas.GetComponentsInChildren<Graphic>());
+            var view = new MapView(new MapContent { MaxHp = 30, ExpSegment = 80, SimTick = 0.1f });
+            var state = new EntityView(view);
 
             void Expect(uint hp, uint exp, string label, float hpFraction, float expFraction)
             {
-                hud.Show(hp, 30, exp, 80);
+                state.Receive(new X2.EntityState { Update = new X2.Update() }, new Player { Hp = hp, Exp = exp }, 0);
+                hud.Show(state, view);
                 Assert.AreEqual(label, canvas.GetComponentInChildren<Text>().text);
                 var fills = canvas.GetComponentsInChildren<Image>().Where(i => i.type == Image.Type.Filled);
                 var hpBar = fills.Single(i => i.transform.parent.GetComponentInChildren<Text>() != null);
