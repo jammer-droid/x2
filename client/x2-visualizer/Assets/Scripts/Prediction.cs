@@ -29,6 +29,9 @@ public class Prediction
     ulong attackUntil; // 공격이 끝나는 로직 tick. 그 전에 누른 공격은 무시한다.
     // 로직 tick마다 그 tick의 방향과 예측 위치. tick % History번째 칸에 둔다.
     readonly (ulong tick, Direction direction, (float x, float y) at)[] history = new (ulong, Direction, (float, float))[History];
+    // T보다 앞선 tick으로 온 내 서버 상태. tick % History번째 칸에 두었다가 T가 그 tick에 닿으면 조정에 쓴다.
+    // History보다 멀리 앞선 것은 두지 않는다. 두면 먼저 닿을 tick의 칸을 덮는다.
+    readonly (ulong tick, Direction direction, (float x, float y) at)[] ahead = new (ulong, Direction, (float, float))[History];
 
     public Prediction(MapView view, uint id, Action<string> log)
     {
@@ -61,7 +64,8 @@ public class Prediction
     /// 공격이 시작된 뒤 지난 tick 수. 로직 tick으로 센다.
     public float Attacked => view.SinceAttack(logicTick.Value, attackUntil, progress);
 
-    /// 내 플레이어의 Update 하나. player는 그 게임 상태를 푼 것이다. 순서가 바뀌어 와도 tick이 가장 큰 것을 남기고, 같은 tick의 예측과 비교한다(Reconcile).
+    /// 내 플레이어의 Update 하나. player는 그 게임 상태를 푼 것이다. 순서가 바뀌어 와도 tick이 가장 큰 것을 남긴다.
+    /// T 이하의 tick이면 같은 tick의 예측과 비교하고(Reconcile), T보다 앞선 tick이면 T가 닿을 때까지 둔다(Run).
     /// 되살아나면 예측을 되살아난 자리에서 다시 시작한다(Run).
     public void Receive(X2.Update update, Player player)
     {
@@ -72,7 +76,15 @@ public class Prediction
                 logicTick = null;
             received = (update.Tick, player.Direction, at, player.Hp);
         }
-        Reconcile(update.Tick, at, player.Direction);
+        if (logicTick is ulong t && update.Tick > t)
+        {
+            // [DEBUG-clk] 서버 상태가 내 로직 tick보다 앞서 왔다.
+            log($"[DEBUG-clk] future state n={update.Tick} t={t} ahead={update.Tick - t} server_dir={player.Direction}");
+            if (update.Tick - t <= History)
+                ahead[update.Tick % History] = (update.Tick, player.Direction, at);
+        }
+        else
+            Reconcile(update.Tick, at, player.Direction);
     }
 
     /// 공격을 누르면 그 로직 tick부터 공격한다. 공격이 끝나기 전이나 죽어 있을 때 누른 것은 서버도 무시하므로 false다(docs/adr/0023).
@@ -103,17 +115,26 @@ public class Prediction
                 return inputs;
             if (logicTick is ulong last)
                 log($"restarted prediction tick={target} skipped={target - 1 - last}");
-            // 다시 시작하기 전의 기록은 조정에 쓰지 않는다. 남겨 두면 늦게 온 게임 상태의 tick이 옛 칸과 맞아 조정에 쓰인다.
+            // 다시 시작하기 전의 기록과 둔 서버 상태는 조정에 쓰지 않는다. 남겨 두면 늦게 온 게임 상태의 tick이 옛 칸과 맞아 조정에 쓰인다.
             Array.Clear(history, 0, History);
+            Array.Clear(ahead, 0, History);
             logicTick = target - 1;
             history[(target - 1) % History] = (target - 1, r.direction, view.Walk(r.at.x, r.at.y, r.direction, r.tick, target - 1));
         }
+        var from = logicTick.Value;
         while (logicTick < target)
         {
             logicTick++;
             LogicTick(logicTick.Value, pressed);
             ranAt = now;
         }
+        // 이번에 돈 tick으로 온 서버 상태 가운데 tick이 가장 큰 하나를 조정에 쓴다. 그 상태가 앞 tick들의 결과를 담고 있다.
+        for (var n = logicTick.Value; n > from; n--)
+            if (ahead[n % History] is var s && s.tick == n)
+            {
+                Reconcile(n, s.at, s.direction);
+                break;
+            }
         // 이 hub tick에 돈 로직 tick이 없으면(앞서는 tick 수가 줄어 쉬는 동안) 기록[T]에 서 있는다.
         // 지난 비율로 이어 그리면 기록[T−1]로 되돌아간다.
         if (ranAt != now)
@@ -141,10 +162,7 @@ public class Prediction
     /// 기록에 없는 tick(시작 전, 이미 조정에 쓴 tick 이하)은 쓰지 않는다. 죽은 동안은 예측을 그리지 않아(At) 고치지 않는다.
     void Reconcile(ulong n, (float x, float y) server, Direction serverDirection)
     {
-        // [DEBUG-clk] 서버 상태가 내 로직 tick보다 앞서 조정에 쓰지 못했다.
-        if (logicTick is ulong behind && n > behind)
-            log($"[DEBUG-clk] future state n={n} t={behind} ahead={n - behind} server_dir={serverDirection}");
-        if (logicTick is not ulong t || n <= confirmed || n > t || history[n % History].tick != n || received is { hp: 0 })
+        if (logicTick is not ulong t || n <= confirmed || history[n % History].tick != n || received is { hp: 0 })
             return;
         confirmed = n;
         var (px, py) = history[n % History].at;
