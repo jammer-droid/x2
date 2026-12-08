@@ -216,6 +216,13 @@ public class MapViewTests
             Assert.IsNotEmpty(X2Client.pictures[(int)kind], $"{kind}");
     }
 
+    [Test]
+    public void EveryFlowerUsesAnAnimatedPlant()
+    {
+        foreach (var picture in X2Client.pictures[(int)TileKind.Flower])
+            Assert.AreEqual(X2Client.Sheet.Plant, picture.sheet);
+    }
+
     /// width×height 풀밭. 한 tick에 0.25칸 간다.
     static MapView Field(int width, int height) => new(new MapContent
     {

@@ -117,4 +117,5 @@ message MapContent {
   float sim_tick = 8; // sim tick의 길이(초)
   uint32 attack_ticks = 9; // 공격이 이어지는 tick 수. 공격 사이의 시간이기도 하다
   uint32 max_hp = 10; // 가득 찬 HP. HP 막대가 이것에 대한 비율이다
+  uint32 exp_segment = 11; // 경험치 막대가 다시 비기까지의 구간
 }

@@ -57,6 +57,14 @@ public class EntityView
     /// now에 공격이 시작된 뒤 지난 tick 수. 받은 tick에서 지난 시간으로 센다.
     public float Attacked(float now) => view.SinceAttack(tick, attackUntil, Since(now));
 
+    public float LungeDistance(float attacked)
+    {
+        if (attacked <= 0 || attacked >= view.AttackTicks)
+            return 0;
+        var phase = attacked / view.AttackTicks;
+        return Math.Min(phase, 1f - phase);
+    }
+
     /// 무적 끝까지 남은 tick으로 깜박임을 맞춰, 새 상태를 받을 때마다 깜박임이 다시 시작하지 않는다.
     public bool BodyVisible(float now)
     {

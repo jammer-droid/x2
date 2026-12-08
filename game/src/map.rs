@@ -7,9 +7,10 @@ use x2::SIM_TICK;
 use x2::proto::{Spawn, Spawns};
 use x2::world::WORLD_MAX;
 
+use crate::combat::ATTACK_TICKS;
 use crate::proto::TileKind::{self, *};
 use crate::proto::{MapContent, Monster, Npc, Player, TileSpec};
-use crate::visualizer::{ATTACK_TICKS, GROUNDS, MAX_HP, SPEED};
+use crate::visualizer::{EXP_SEGMENT, GROUNDS, MAX_HP, SPEED};
 
 /// 맵 한 변의 타일 수
 const SIZE: i32 = WORLD_MAX as i32;
@@ -64,6 +65,7 @@ pub fn generate() -> MapContent {
         sim_tick: SIM_TICK.as_secs_f32(),
         attack_ticks: ATTACK_TICKS as u32,
         max_hp: MAX_HP,
+        exp_segment: EXP_SEGMENT,
     }
 }
 
@@ -71,7 +73,7 @@ pub fn generate() -> MapContent {
 /// NPC는 spawn되는 자리가 집이다.
 pub fn spawns() -> Spawns {
     let npcs = VILLAGES.iter().flat_map(|&(cx, cy)| {
-        [(-3, 0), (3, 0), (0, 3)].map(|(dx, dy)| {
+        [(-3, 0), (3, 0), (0, -3)].map(|(dx, dy)| {
             let (x, y) = (cx + dx, cy + dy);
             let npc = Npc {
                 home_x: x as f32,
@@ -159,7 +161,8 @@ fn street(x: i32, y: i32) -> bool {
 /// 이 표가 원본이다. 맵 파일에 실어 클라이언트도 이것을 읽는다. 종류를 더하면 여기에 적어야 빌드된다.
 fn spec(kind: TileKind) -> TileSpec {
     let (width, height, ground) = match kind {
-        Grass | Flower | Tuft | Bush | Rock | Barrel | Flag => (1, 1, Grass),
+        Grass | Flower | Tuft | Bush | Rock | Flag => (1, 1, Grass),
+        Barrel => (1, 2, Grass),
         Road => (1, 1, Road),
         Water => (1, 1, Water),
         Tree => (2, 2, Grass),
@@ -174,7 +177,10 @@ fn spec(kind: TileKind) -> TileSpec {
         width,
         height,
         ground: ground as i32,
-        blocks: matches!(kind, Water | Tree | BigTree | House | Shop),
+        blocks: matches!(
+            kind,
+            Water | Tree | BigTree | House | Shop | Barrel | Rock | Flag | Statue | Stall
+        ),
     }
 }
 
@@ -287,7 +293,7 @@ impl Map {
                     Tuft
                 } else if h % 97 == 5 {
                     Bush
-                } else if h % 211 == 6 {
+                } else if h % 211 == 6 && !in_hunting_ground(x, y, 0) {
                     Rock
                 } else {
                     continue;
@@ -523,6 +529,9 @@ mod tests {
                 let kind = at(x, y);
                 if kind == Flower as u8 {
                     assert!(!blocked(x as f32, y as f32), "꽃 ({x}, {y})");
+                }
+                if kind == Barrel as u8 {
+                    assert!(blocked(x as f32, (y + 1) as f32), "통 위 ({x}, {})", y + 1);
                 }
                 let spec = kind_spec(kind);
                 if !spec.blocks {

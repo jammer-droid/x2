@@ -157,6 +157,9 @@ pub struct MapContent {
     /// 가득 찬 HP. HP 막대가 이것에 대한 비율이다
     #[prost(uint32, tag = "10")]
     pub max_hp: u32,
+    /// 경험치 막대가 다시 비기까지의 구간
+    #[prost(uint32, tag = "11")]
+    pub exp_segment: u32,
 }
 /// 플레이어가 걷는 방향. 상하좌우 네 방향뿐이고 NONE이면 서 있다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
