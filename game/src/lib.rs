@@ -1,5 +1,6 @@
 //! visualizer 게임. node 바이너리가 게임을, map 바이너리가 맵을 여기서 가져다 쓴다(docs/adr/0015, 0017).
 
+mod combat;
 pub mod map;
 pub mod visualizer;
 
