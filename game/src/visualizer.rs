@@ -196,6 +196,7 @@ impl Game for Visualizer {
             npc.ticks -= 1;
         }
         let (mut x0, mut y0, mut x1, mut y1) = (0.0, 0.0, WORLD_MAX, WORLD_MAX);
+        let mut attack_if_stopped = None;
         if let Some(monster) = &mut player.monster {
             if combat::attacking(player.attack_until, tick) {
                 player.direction = Direction::None as i32;
@@ -214,19 +215,9 @@ impl Game for Visualizer {
                 });
             if let Some((target, tx, ty, _)) = chased {
                 let (dx, dy) = (tx - *x, ty - *y);
-                let facing = heading(dx, dy);
-                player.facing = facing as i32;
-                let distance = dx.abs().max(dy.abs());
-                if distance <= HOLD {
-                    player.direction = Direction::None as i32;
-                    if dx.hypot(dy) <= MONSTER_REACH {
-                        combat::start_attack(&mut player.attack_until, tick);
-                        out.push((target, damage(id)));
-                    }
-                    return;
-                }
-                player.direction = facing as i32;
-                stride = stride.min(distance - HOLD);
+                player.direction = heading(dx, dy) as i32;
+                stride = (dx.abs().max(dy.abs()) - HOLD).clamp(0.0, stride);
+                attack_if_stopped = Some((target, dx, dy));
             } else {
                 monster.target = None;
                 if monster.ticks == 0 {
@@ -250,6 +241,13 @@ impl Game for Visualizer {
             (*y + dy * stride).clamp(y0, y1),
         );
         if (nx, ny) == (*x, *y) || blocked(nx, ny) {
+            if let Some((target, dx, dy)) = attack_if_stopped {
+                player.direction = Direction::None as i32;
+                if dx.hypot(dy) <= MONSTER_REACH {
+                    combat::start_attack(&mut player.attack_until, tick);
+                    out.push((target, damage(id)));
+                }
+            }
             return;
         }
         if player.npc.is_some()
@@ -258,7 +256,7 @@ impl Game for Visualizer {
                     return false;
                 }
                 let next = (nx - ox).powi(2) + (ny - oy).powi(2);
-                next < NPC_SPACING * NPC_SPACING && next <= (*x - ox).powi(2) + (*y - oy).powi(2)
+                next < NPC_SPACING * NPC_SPACING && dx * (ox - *x) + dy * (oy - *y) > 0.0
             })
         {
             return;
@@ -771,6 +769,25 @@ mod tests {
         }
         let gap = pair[1].0 - pair[0].0;
         assert!((0.89..1.11).contains(&gap), "gap {gap}");
+
+        let mut pair = [npc(500.0, Direction::Right), npc(500.04, Direction::Left)];
+        step_npc_pair(&mut pair, 1);
+        assert_eq!((pair[0].0, pair[1].0), (500.0, 500.04));
+    }
+
+    #[test]
+    fn monster_attacks_when_the_final_stride_rounds_to_its_current_position() {
+        let mut game = Visualizer;
+        let mut monster = (513.0, 400.0, monster(&mut game));
+        let player = game.spawn(511.99997, 400.0, Bytes::new(), true);
+        let target = (7, 511.99997, 400.0, player);
+        game.message(&mut monster.2, damage(7), false, 100);
+        assert_eq!(
+            step_among(&mut game, 3, &mut monster, &[target], 100),
+            vec![(7, damage(3))]
+        );
+        assert_eq!((monster.0, monster.1), (513.0, 400.0));
+        assert_eq!(monster.2.direction(), Direction::None);
     }
 
     /// 맞은 몬스터는 때린 플레이어 쪽으로 걸어가, 닿는 범위에 들면 ATTACK_TICKS마다 그 플레이어에게 피해 메시지를 보낸다.
