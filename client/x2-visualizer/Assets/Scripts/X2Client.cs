@@ -443,7 +443,10 @@ public partial class X2Client : MonoBehaviour
                     break;
                 case Packet.BodyOneofCase.Despawn:
                     if (entities.Remove(packet.Despawn.Id, out var gone))
+                    {
+                        view.Npcs.Remove(gone.Received);
                         gone.Despawn();
+                    }
                     break;
                 case Packet.BodyOneofCase.ZoneLayout:
                     standbyLabel.text = $"대기 node: {packet.ZoneLayout.StandbyNodes}";
@@ -639,6 +642,8 @@ public partial class X2Client : MonoBehaviour
             e = entityPictures.Create(u.Id, player, view, fullMap.transform);
             picked.transform.SetAsLastSibling(); // 찍은 지점은 점들 위에 그린다.
             entities.Add(u.Id, e);
+            if (player.Npc != null)
+                view.Npcs.Add(e.Received);
         }
         bool damaged = e.Received.Receive(state, player, Time.time);
         if (u.Id == mine)

@@ -22,6 +22,7 @@ public class EntityView
     /// HP. 0이면 죽어 있다.
     public uint Hp { get; private set; }
     public uint Exp { get; private set; }
+    public (float x, float y) LatestPosition => to;
 
     /// now(초)에 받은 EntityState. player는 그 게임 상태를 푼 것이다. 받아들인 것보다 tick이 작으면 버린다.
     /// 더 최신인 상태에서 HP가 줄었으면 true다. 되살아나면 되살아난 자리에 바로 놓는다.
