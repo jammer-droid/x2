@@ -16,7 +16,7 @@ git config core.hooksPath .githooks   # 커밋 전에 .githooks/pre-commit이 ca
 2. 빌드가 성공하면 hub가 뜬다. hub가 `hub listening`을 출력하면 gw와 node 4개가 뜬다.
 3. 종료 코드가 0이 아닌 프로세스는 다시 실행한다.
 
-클라이언트는 gw의 `127.0.0.1:9003`에 붙는다. Unity 없이 서버 쪽 경로만 확인할 때는 `cargo run --example gw_client`를 쓴다. 명령은 `examples/gw_client.rs`의 doc 주석에 있다.
+클라이언트는 gw의 `127.0.0.1:9003`에 연결된다. Unity 없이 서버 쪽 경로만 확인할 때는 `cargo run --example gw_client`를 쓴다. 명령은 `examples/gw_client.rs`의 doc 주석에 있다.
 
 ## 실행 명령어
 

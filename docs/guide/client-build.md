@@ -1,6 +1,6 @@
 # 클라이언트 빌드
 
-Unity 프로젝트 `client/x2-visualizer`는 `Assets/Scripts/X2Client.cs`가 네이티브 플러그인(`src/ffi.rs`)을 불러 gw에 붙는다. 명령은 저장소 루트에서 실행한다.
+Unity 프로젝트 `client/x2-visualizer`는 `Assets/Scripts/X2Client.cs`가 네이티브 플러그인(`src/ffi.rs`)을 불러 gw에 연결된다. 명령은 저장소 루트에서 실행한다.
 
 ## 네이티브 플러그인
 
