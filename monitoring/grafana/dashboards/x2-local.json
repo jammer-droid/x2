@@ -180,7 +180,7 @@
       "gridPos": {
         "x": 10,
         "y": 0,
-        "w": 5,
+        "w": 7,
         "h": 4
       },
       "datasource": {
@@ -216,7 +216,7 @@
           },
           "expr": "sum(increase(update_tick_gaps_total{job=\"x2\"}[5m]))",
           "instant": true,
-          "legendFormat": "최근 5분 · 빠진 tick이 2를 넘은 횟수 · 기준 0회"
+          "legendFormat": "최근 5분 · Update 사이 공백이 2 tick을 넘은 횟수 · 기준 0회"
         }
       ],
       "options": {
@@ -234,16 +234,16 @@
           "valueSize": 44
         }
       },
-      "description": "hub가 한 entity의 `Update`를 받아들일 때, 앞서 받아들인 것과의 사이에 빠진 tick 번호가 2개를 넘은 횟수. 0이면 이양 동안 멈춘 entity가 없다."
+      "description": "hub가 받아들인 한 entity의 연속한 두 `Update` 사이 공백이 2 tick을 넘은 횟수. 0이면 이양 동안 멈춘 entity가 없다."
     },
     {
       "id": 5,
       "type": "stat",
       "title": "",
       "gridPos": {
-        "x": 15,
+        "x": 17,
         "y": 0,
-        "w": 9,
+        "w": 7,
         "h": 4
       },
       "datasource": {
