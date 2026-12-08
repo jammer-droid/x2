@@ -1,7 +1,6 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Sockets;
@@ -17,7 +16,6 @@ using UnityEngine.Tilemaps;
 using UnityEngine.UI;
 using X2;
 using X2.Visualizer;
-using Debug = UnityEngine.Debug; // System.Diagnostics.Debug와 이름이 겹친다.
 using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.PlayerInput과 이름이 겹친다.
 
 /// gw에 붙어 맵을 받고, 맵을 그린 뒤에 내 플레이어를 spawn한다. 맵이 올 때까지는 로딩 화면이다.
@@ -36,8 +34,6 @@ public class X2Client : MonoBehaviour
     [SerializeField] int operatorPort = 9004;
     TcpClient operatorClient;
     readonly SemaphoreSlim operatorWrite = new(1);
-    // [증설]이 실행하는 docker. Unity 에디터는 셸의 PATH를 받지 않아 경로로 적는다.
-    [SerializeField] string docker = "/opt/homebrew/bin/docker";
     [SerializeField] Theme theme; // UI의 그림, 글꼴, 색, 여백
     // 그림은 Ninja Adventure pack(CC0)의 것이다. 칸은 16px이고 칸 사이에 틈이 없다.
     [SerializeField] Texture2D floor, water, nature, house; // 타일 시트: 풀과 길, 물, 나무와 풀꽃, 건물
@@ -192,7 +188,6 @@ public class X2Client : MonoBehaviour
     readonly List<GameObject> zoneDrawings = new(); // 그리고 있는 구역의 테두리와 패널의 줄
     readonly List<Text> zoneRows = new(); // 패널의 구역 줄. drawnZones 순서다.
     readonly Dictionary<uint, int> zoneEntities = new(); // 구역 번호 → 받은 EntityState의 구역 번호가 그것인 entity 수
-    Button scaleOutButton;
     Text standbyLabel;
     // [병합]을 먼저 누른 구역의 버튼 글과 번호. 다른 구역의 [병합]을 누르면 둘을 합친다. 구역 줄을 다시 만들면 버튼이 없어져 고른 것도 풀린다.
     Text mergeFirst;
@@ -303,9 +298,7 @@ public class X2Client : MonoBehaviour
         pickedLabel = theme.Label(spawn, "(-, -)", 80);
         spawnButton = theme.Button(spawn, "spawn", SpawnNpcs);
         spawnButton.interactable = false;
-        var capacity = theme.Row(panel);
-        scaleOutButton = theme.Button(capacity, "증설", ScaleOut);
-        standbyLabel = theme.Label(capacity, "대기 node: -");
+        standbyLabel = theme.Label(panel, "대기 node: -");
         zoneList = theme.Column(panel);
         zoneList.gameObject.AddComponent<LayoutElement>().minWidth = ZoneRowWidth * theme.scale;
         LayoutRebuilder.ForceRebuildLayoutImmediate(panel);
@@ -649,42 +642,6 @@ public class X2Client : MonoBehaviour
             if (n == 0) throw new EndOfStreamException();
             offset += n;
         }
-    }
-
-    /// 부하 시험 환경에서 아직 뜨지 않았거나 끝난 node 서비스를 하나만 시작한다.
-    async void ScaleOut()
-    {
-        scaleOutButton.interactable = false;
-        var compose = Path.GetFullPath(Path.Combine(Application.dataPath, "../../../loadtest/compose.yaml"));
-        try
-        {
-            await Task.Run(() =>
-            {
-                string[] Services(string command) => Compose(compose, command).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                var available = Services("config --services").Where(name => name.StartsWith("node-"));
-                var next = available.Except(Services("ps --status running --services")).FirstOrDefault();
-                if (next == null) Debug.Log("증설할 node 서비스가 없습니다.");
-                else Compose(compose, $"up -d --no-deps {next}");
-            });
-        }
-        catch (Exception e) { Debug.LogError($"증설 실패: {e.Message}"); }
-        finally { if (scaleOutButton) scaleOutButton.interactable = true; }
-    }
-
-    string Compose(string file, string command)
-    {
-        var run = new ProcessStartInfo(docker, $"compose -f \"{file}\" --profile scale {command}")
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        using var process = Process.Start(run);
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        if (process.ExitCode != 0) throw new IOException(error);
-        return output.Result;
     }
 
     /// 그리는 값은 entity마다 EntityView가 tick이 가장 큰 EntityState에서 낸다. 내 플레이어의 예측과 조정은 Prediction이 한다.

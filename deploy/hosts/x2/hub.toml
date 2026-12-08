@@ -6,6 +6,7 @@ spawns = "/opt/x2/config/spawns.bin" # 시작할 때 읽을 spawn 목록 파일.
 
 # 대기 node를 채울 process-compose(docs/adr/0025). 토큰은 process-compose와 같은 PC_API_TOKEN_PATH를 읽는다.
 [launcher]
+mode = "process-compose"
 addr = "127.0.0.1:8080" # process-compose REST 주소
 standby = 2             # 늘 띄워 둘 대기 node 수. 분할 한 번이 둘을 쓴다
 max_nodes = 4           # node 프로세스 수 상한. node의 sim tick은 코어 하나를 쓴다

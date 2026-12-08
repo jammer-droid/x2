@@ -45,7 +45,7 @@ struct Config {
     metrics_addr: Option<SocketAddr>,   // `/metrics`를 여는 주소. 없으면 열지 않는다.
     spawns: Option<String>,             // 시작할 때 읽을 spawn 목록 파일. 없으면 읽지 않는다(0021).
     halo: f32,                          // halo의 폭(0022)
-    launcher: Option<launcher::Config>, // 대기 node를 채울 process-compose. 없으면 node를 띄우지 않는다(0025).
+    launcher: Option<launcher::Config>, // 없으면 hub는 node를 띄우지 않는다(0025).
 }
 
 impl Default for Config {
@@ -119,6 +119,7 @@ fn want_nodes(launcher: &Option<Launcher>, zones: &Zones, nodes: &HashMap<PeerId
         l.want(
             nodes.values().filter(|n| n.assigned).count() as u32,
             zones.vacancies(),
+            nodes.len() as u32,
         );
     }
 }

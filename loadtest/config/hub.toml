@@ -5,6 +5,12 @@ operator_addr = "0.0.0.0:9004" # compose가 호스트에 여는 운영자 TCP �
 metrics_addr = "0.0.0.0:9100" # /metrics를 여는 주소
 spawns = "/spawns.bin"        # 시작할 때 읽을 spawn 목록 파일. 로컬 실행과 같은 config/spawns.bin을 마운트한다
 
+[launcher]
+mode = "docker"
+socket = "/var/run/docker.sock"
+standby = 2
+max_nodes = 8 # compose가 만드는 node 서비스 수
+
 # 구역 배치. config/hub.toml과 같다.
 [[zones]]
 x = [0, 500]
