@@ -201,12 +201,14 @@ public partial class X2Client : MonoBehaviour
         ground = Layer(grid, "Ground", 0);
         decor = Layer(grid, "Decor", 1);
         roofs = Layer(grid, "Roofs", 3);
-        // 풀은 절반이 민무늬다.
-        var plain = Still(Cell(floor, 0, 12));
-        grass = new TileBase[] { plain, plain, plain, plain, Still(Cell(floor, 1, 12)), Still(Cell(floor, 2, 12)), Still(Cell(floor, 3, 12)), Still(Cell(floor, 4, 12)) };
-        road = Edged(floor, 0, 7);
-        lake = Edged(water, 0, 6);
-        ripple = Moves(ripples);
+        // 바닥은 둘레를 늘린 한 장에서 자른다. 풀은 절반이 민무늬다.
+        var atlas = new ExtrudedAtlas();
+        var plain = Still(atlas.Cell(floor, 0, 12));
+        grass = new TileBase[] { plain, plain, plain, plain, Still(atlas.Cell(floor, 1, 12)), Still(atlas.Cell(floor, 2, 12)), Still(atlas.Cell(floor, 3, 12)), Still(atlas.Cell(floor, 4, 12)) };
+        road = Edged(atlas, floor, 0, 7);
+        lake = Edged(atlas, water, 0, 6);
+        ripple = Moves(k => atlas.Cell(ripples, k, 0));
+        atlas.Apply();
         // UI 레이어. 카메라 앞에 그려 월드를 덮는다. 픽셀 그림이 뭉개지지 않게 화면 픽셀에 맞춰 그린다.
         var canvas = new GameObject("UI").AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceCamera;
@@ -360,28 +362,28 @@ public partial class X2Client : MonoBehaviour
         return tile;
     }
 
-    /// from에 옆으로 놓인 프레임 4장이 도는 타일
-    static Moving Moves(Texture2D from)
+    /// frame(0)부터 frame(3)까지 4장이 도는 타일
+    static Moving Moves(Func<int, Sprite> frame)
     {
         var tile = ScriptableObject.CreateInstance<Moving>();
-        tile.frames = new[] { Cell(from, 0, 0), Cell(from, 1, 0), Cell(from, 2, 0), Cell(from, 3, 0) };
+        tile.frames = new[] { frame(0), frame(1), frame(2), frame(3) };
         return tile;
     }
 
     /// 시트 from의 (col, row) 칸부터 바닥 시트의 배치로 놓인 그림들. 이웃의 비트로 찾는다.
-    static TileBase[] Edged(Texture2D from, int col, int row)
+    static TileBase[] Edged(ExtrudedAtlas atlas, Texture2D from, int col, int row)
     {
         var tiles = new TileBase[256];
         for (int near = 0; near < tiles.Length; near++)
             if (MapView.Edge(near) is { } cell)
-                tiles[near] = Still(Cell(from, col + cell.col, row + cell.row));
+                tiles[near] = Still(atlas.Cell(from, col + cell.col, row + cell.row));
         return tiles;
     }
 
     /// 타일 종류마다 얹는 그림을 pictures대로 만든다. 그림의 크기가 맵에 실려 오므로 맵을 받은 뒤에 부른다.
     void Props()
     {
-        TileBase bloom = Moves(plant), waving = Moves(flag);
+        TileBase bloom = Moves(k => Cell(plant, k, 0)), waving = Moves(k => Cell(flag, k, 0));
         props = new TileBase[pictures.Length][];
         for (int k = 0; k < pictures.Length; k++)
         {
