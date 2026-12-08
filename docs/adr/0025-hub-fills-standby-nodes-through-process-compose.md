@@ -20,5 +20,4 @@
 - 부하 시험 환경은 node마다 자원 한도를 걸기 위해 컨테이너를 나눈다. hub는 Docker 소켓으로 compose가 미리 만든 node 중 멈춘 것만 시작한다. 소켓은 VM의 root 권한과 같아 부하 시험 환경의 hub에만 마운트한다.
 - 운영 환경의 hub는 process-compose와 같은 토큰 파일(`PC_API_TOKEN_PATH`)을 읽는다. hub는 process-compose의 자식이라 같은 환경 변수를 받는다.
 - node의 재시작은 세 환경 모두 `on_failure`다. hub를 잃고 0이 아닌 코드로 끝난 node만 다시 뜬다.
-- 로컬에서 새로 늘린 replica는 번호별 설정 파일(`config/node-N.toml`)이 없어 기본 설정으로 돌고 지표를 열지 않는다.
 - 요청이 실패하면 로그만 남기고, 바라는 수가 다시 바뀔 때 다시 맞춘다.

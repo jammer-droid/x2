@@ -11,7 +11,7 @@ halo = 16                       # halo의 폭. node는 Welcome으로 받는다
 mode = "process-compose"
 addr = "127.0.0.1:8080" # process-compose REST 주소
 standby = 2             # 늘 띄워 둘 대기 node 수. 분할 한 번이 둘을 쓴다
-max_nodes = 8           # node 프로세스 수 상한
+max_nodes = 8           # node 프로세스 수 상한. 늘리면 config/node-N.toml과 monitoring/prometheus.yml의 수집 대상도 추가한다
 
 # 구역 배치. 항목 하나가 구역 하나이고 목록 순서가 구역 번호다. x = [a, b]와 y = [a, b]는 a 이상 b 미만이고, b가 WORLD_MAX(1000)면 그것도 포함한다.
 # 월드를 2×2로 나눈다. 구역 번호는 아래 왼쪽, 아래 오른쪽, 위 왼쪽, 위 오른쪽 순이다.
