@@ -651,6 +651,10 @@ public class X2Client : MonoBehaviour
 
     /// 시계를 맞춘 뒤 frame마다 지금 누른 방향으로 내 플레이어의 로직 tick을 돌리고(Prediction.Run), 낸 입력을 Unreliable로 보낸다.
     double debugLastOffset; // [DEBUG-clk]
+    // [DEBUG-clk] 켜면 예측이 아는 hub 시각을 톱니 모양으로 늦춘다: 5초 동안 1.5 tick에서 3.5 tick까지 늘고 1.5 tick으로 돌아온다.
+    // hub 시계가 1.5% 빨리 갈 때의 뒤처짐을 흉내 낸다(docs/bugs/2026-12-08-client-clock-lags-hub-and-inputs-arrive-late.md).
+    public bool debugSawtoothLag;
+    double debugLastLag; // [DEBUG-clk]
     void RunLogicTicks()
     {
         if (prediction == null || x2_clock(client, out var now, out var progress, out var rtt) != X2_OK)
@@ -661,6 +665,16 @@ public class X2Client : MonoBehaviour
         {
             Debug.Log($"[DEBUG-clk] clock jumped by={(debugOffset - debugLastOffset) * 1000:F1}ms hub_tick={now} rtt={rtt * 1000:F1}ms");
             debugLastOffset = debugOffset;
+        }
+        if (debugSawtoothLag)
+        {
+            var lag = 1.5 + 2.0 * (Time.realtimeSinceStartupAsDouble % 5 / 5);
+            if (lag < debugLastLag)
+                Debug.Log($"[DEBUG-clk] sawtooth reset hub_tick={now}");
+            debugLastLag = lag;
+            var lagged = now + (double)progress - lag;
+            now = (ulong)lagged;
+            progress = (float)(lagged - now);
         }
         foreach (var input in prediction.Run(now, progress, rtt, held.Count > 0 ? held[^1] : Direction.None))
         {

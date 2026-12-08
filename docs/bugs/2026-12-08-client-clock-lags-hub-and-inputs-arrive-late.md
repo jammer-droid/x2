@@ -65,4 +65,6 @@ VM의 단조 시계가 호스트의 단조 시계보다 약 1.5% 빨리 간다. 
 2. 한 구역 안에서 30초쯤 걷고 서고 방향을 바꾼다.
 3. Unity 콘솔의 `reconciled`와, `[DEBUG-clk]` 로그를 넣었다면 node의 `input out of window`를 본다.
 
+VM의 시계가 어긋나지 않은 실행에서는 `X2Client`의 `Debug Sawtooth Lag`를 켠다. 예측이 아는 hub 시각만 5초 주기로 1.5~3.5 tick 늦춘다. 시계 맞추기는 건드리지 않아, 시계 맞추기를 고친 효과는 이것으로 보지 못한다.
+
 `[DEBUG-clk]` 로그는 `src/world.rs`, `X2Client.cs`, `Prediction.cs`에 있다. X2-158을 고친 뒤에 지운다.
