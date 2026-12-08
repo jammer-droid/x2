@@ -25,6 +25,8 @@ const REACH: f32 = 2.0;
 const RESPAWN_TICKS: u64 = 60;
 /// 몬스터 한 마리를 잡은 플레이어가 얻는 경험치
 const KILL_EXP: u32 = 10;
+/// 경험치 막대 한 줄을 채우는 경험치
+pub(crate) const EXP_SEGMENT: u32 = 100;
 /// NPC가 걷는 속도
 const NPC_SPEED: f32 = 2.0;
 /// NPC 두 명이 서로 겹치지 않고 설 수 있는 거리

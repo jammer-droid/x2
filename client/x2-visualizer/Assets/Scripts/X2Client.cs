@@ -161,7 +161,6 @@ public class X2Client : MonoBehaviour
     Image loading; // 로딩 화면. 맵을 받으면 끈다.
     Image mapScreen; // 전체 맵 화면. 화면을 어둡게 덮는 바탕이고 M으로 켜고 끈다.
     RawImage fullMap; // 전체 맵 화면 안의 맵 그림. 처음 켤 때 그린다.
-    Text status; // 내 플레이어의 구역과 경험치
     PlayerHpHud hpHud;
     Image picked; // 전체 맵 위의 찍은 지점. 찍기 전에는 끈다.
     Vector2 pickedAt; // 찍은 지점의 서버 좌표
@@ -214,10 +213,6 @@ public class X2Client : MonoBehaviour
         canvas.pixelPerfect = true;
         canvas.gameObject.AddComponent<GraphicRaycaster>();
         new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
-        // 왼쪽 위에 내 플레이어의 구역과 경험치를 적는다.
-        status = theme.Label(canvas.transform, "");
-        status.rectTransform.anchorMin = status.rectTransform.anchorMax = status.rectTransform.pivot = Vector2.up;
-        status.rectTransform.anchoredPosition = new Vector2(Margin, -Margin);
         // 구역 테두리는 한 픽셀 테두리를 둔 흰 3×3 그림을 늘려 그린다.
         var outline = new Texture2D(3, 3, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
         outline.SetPixels32(new Color32[] { Color.white, Color.white, Color.white, Color.white, Color.clear, Color.white, Color.white, Color.white, Color.white });
@@ -251,7 +246,7 @@ public class X2Client : MonoBehaviour
         picked.enabled = false;
         mapScreen.gameObject.SetActive(false);
         hpHud = new PlayerHpHud(canvas.transform, theme, bar, Margin);
-        // HP 막대가 맵을 가리지 않게 그 높이만큼 아래를 비운다.
+        // 두 막대가 맵을 가리지 않게 그 높이만큼 아래를 비운다.
         area.offsetMin = new Vector2(panel.rect.width + 2 * Margin, hpHud.Height + 2 * Margin);
         // 로딩 화면은 화면을 덮는 검은 바탕과 글자다. 전체 맵 화면보다 뒤에 만들어 그 위에 그린다.
         loading = Cover<Image>("Loading", canvas.transform);
@@ -419,9 +414,9 @@ public class X2Client : MonoBehaviour
                     {
                         mine = packet.Spawned.Id;
                         prediction = new Prediction(view, packet.Spawned.Id, Debug.Log);
-                        // Unreliable인 첫 상태가 Spawned보다 먼저 왔어도 곧바로 내 HP를 보인다.
+                        // Unreliable인 첫 상태가 Spawned보다 먼저 왔어도 곧바로 내 HUD를 보인다.
                         if (entities.TryGetValue(packet.Spawned.Id, out var existing))
-                            hpHud.Show(existing.Received.Hp, view.MaxHp);
+                            hpHud.Show(existing.Received.Hp, view.MaxHp, existing.Received.Exp, view.ExpSegment);
                         spawnButton.interactable = picked.enabled;
                     }
                     break;
@@ -624,7 +619,7 @@ public class X2Client : MonoBehaviour
         {
             if (damaged)
                 combatAudio.PlayOneShot(hitSound);
-            hpHud.Show(e.Received.Hp, view.MaxHp);
+            hpHud.Show(e.Received.Hp, view.MaxHp, e.Received.Exp, view.ExpSegment);
             prediction.Receive(u, player);
         }
     }
@@ -696,7 +691,6 @@ public class X2Client : MonoBehaviour
                 myFacing = facing;
                 cam.transform.position = new Vector3(p.x, p.y, -10);
                 FillAround(p);
-                status.text = $"구역 {r.Zone}  경험치 {r.Exp}";
             }
         }
     }
