@@ -16,16 +16,24 @@ class Page(HTMLParser):
         self.text = []
         self.rows = {}
         self.table = None
+        self.headline = ""  # h1의 글. 질문의 답만 싣는다.
+        self.heading = False
         self.feed(html)
 
     def handle_starttag(self, tag, attrs):
+        self.heading |= tag == "h1"
         if tag == "table":
             self.table = dict(attrs).get("aria-label")
         if tag == "tr" and self.table:
             self.rows[self.table] = self.rows.get(self.table, 0) + 1
 
+    def handle_endtag(self, tag):
+        self.heading &= tag != "h1"
+
     def handle_data(self, data):
         self.text.append(data)
+        if self.heading:
+            self.headline += data
 
 
 class ReportTest(unittest.TestCase):
@@ -46,12 +54,13 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.html = report.read_text()
             page = Page(self.html)
-            self.rows = page.rows
+            self.rows, self.headline = page.rows, page.headline
             return "".join(page.text)
 
     def test_split_merge_pass(self):
         text = self.render("s1-pass")
-        self.assertIn("통과. 3단계 이양 중 tick 공백", text)
+        self.assertEqual(self.headline, "통과")
+        self.assertIn("3단계 이양 중 tick 공백", text)
         self.assertIn("224 → 224 → 224", text)
         self.assertEqual(self.rows["단계"], 6)
         self.assertEqual(self.rows["판정 기준"], 4)
@@ -60,7 +69,8 @@ class ReportTest(unittest.TestCase):
 
     def test_timeout_and_absent_event(self):
         text = self.render("s1-fail")
-        self.assertIn("실패. 3단계 시간 제한", text)
+        self.assertEqual(self.headline, "실패")
+        self.assertIn("3단계 시간 제한", text)
         self.assertIn("시간 제한 60초", text)
         self.assertIn("request rejected: standby nodes 1, need 2", text)
         self.assertIn("분할이 일어나지 않음", text)
@@ -70,7 +80,8 @@ class ReportTest(unittest.TestCase):
 
     def test_capacity_and_two_violated_segments(self):
         text = self.render("s2")
-        self.assertIn("최대 수량 1,424. 8단계 예산 초과 비율", text)
+        self.assertEqual(self.headline, "최대 수량 1,424")
+        self.assertIn("8단계 예산 초과 비율", text)
         self.assertIn("7단계 · 마지막 통과", text)
         self.assertIn("8단계 · 첫 위반", text)
         self.assertNotIn("실행 판정", text)

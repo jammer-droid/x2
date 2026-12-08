@@ -22,6 +22,9 @@
   시각순인 [초,값,위반 여부]다. 어긴 지표만 그리고 회복을 건너 선을 잇지 않는다.
 • files는 남긴 원본의 상대 경로, terms는 GLOSSARY.md의 표제어다. 없는 파일은 링크하지
   않고 정의는 처음 나온 자리에서만 연결해, 리포트마다 다른 풀이가 생기지 않게 한다.
+• report.html은 A4 폭 한 컬럼이다. 펼쳐 보이는 것은 질문, 답, 측정 조건, 판정과 그 근거(구역 배치의 변화, 사건,
+  어긴 지표의 시간 흐름, 멈춘 단계)다. 참고 관측, 모든 단계의 값, 용어는 run.json에 다 있는 값이라 접어 둔다.
+  kind가 양식을 고른다: verify는 기준마다 판정한 단계의 값을, capacity는 마지막 통과와 첫 위반을 나란히 싣는다.
 """
 
 from annotate import annotate
@@ -220,8 +223,8 @@ def validate(d, definitions):
 CSS = """
 :root{--paper:#f9f7f2;--surface:#f2eee6;--ink:#23211e;--muted:#6c675e;--line:#e3ddd2;--pass:#2f5d50;--fail:#9b5a3b}
 *{box-sizing:border-box}body{background:var(--paper);color:var(--ink);margin:0;font:16px/1.6 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;word-break:keep-all}
-main{max-width:105rem;margin:auto;padding:2.5rem 3rem 5rem}h1{font-size:1.65rem;margin:.3rem 0}h2{font-size:1.25rem;margin:1.5rem 0 .6rem}
-.meta,small,figcaption{color:var(--muted);font-size:.83rem}.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:3rem}
+main{max-width:210mm;margin:auto;padding:2.5rem 15mm 5rem}h1{font-size:1.65rem;margin:.3rem 0}h2{font-size:1.25rem;margin:1.5rem 0 .6rem}
+.meta,small,figcaption{color:var(--muted);font-size:.83rem}summary{cursor:pointer;color:var(--muted)}details td{white-space:nowrap}
 figure{margin:.8rem 0}svg{display:block;width:100%;max-height:215px}svg text{font:12px sans-serif;fill:var(--ink)}.box{fill:var(--surface);stroke:#756f65}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.86rem;font-variant-numeric:tabular-nums}td,th{text-align:left;vertical-align:top;padding:.45rem .6rem;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:500}
 .pass{color:var(--pass)}.fail{color:var(--fail)}a{color:inherit;text-underline-offset:3px}.term{cursor:help;text-decoration-style:dotted}
@@ -271,6 +274,10 @@ def table(title, heads, rows):
     )
 
 
+def fold(summary, content):
+    return f"<details><summary>{summary}</summary>{content}</details>"
+
+
 def glossary():
     text = (Path(__file__).resolve().parents[1] / "GLOSSARY.md").read_text(encoding="utf-8")
     return dict(re.findall(r"^\*\*(.+?)\*\*:\n(.+)$", text, re.M))
@@ -293,7 +300,7 @@ def link_terms(body, terms, definitions):
     parts = re.split(r"(<[^>]+>)", body)
     parts[::2] = [pattern.sub(link, part) for part in parts[::2]]
     entries = "".join(f'<dt id="term-{ids[t]}">{h(t)}</dt><dd>{h(definitions[t])}</dd>' for t in terms)
-    return "".join(parts) + f"<h2>용어</h2><dl>{entries}</dl>"
+    return "".join(parts) + fold("용어", f"<dl>{entries}</dl>")
 
 
 def layout_picture(e):
@@ -336,7 +343,7 @@ def layout_evidence(evidence, reasons):
     def event_name(e):
         return h(e["event"]) + (f" · 요청한 쪽: {h(e['requester'])}" if "requester" in e else "")
 
-    if states:
+    if len(states) > 1:  # 바뀌지 않은 구역 배치는 측정 조건의 처음 구역 배치와 같은 말이다.
         pictures = [layout_picture(e) for e in states] if len(states) < 4 else []
         chosen = range(len(states))
         if not pictures or any(narrow for _, narrow in pictures):
@@ -446,15 +453,16 @@ def render(d, directory, definitions, events):
             count = num(steps[last - 1]["quantity"])
             headline = f"최대 수량 {count}" if first else f"{count}까지 통과, 최대 수량 미확정"
         color = "pass" if last else ""
-        lead = f'<strong class="{color}">{headline}</strong>. {reasons}' + (" 위반." if first else " 통과.")
+        lead = f'<strong class="{color}">{headline}</strong>'
+        reasons += " 위반." if first else " 통과."
         boundary = [(n, title) for n, title in [(last, "마지막 통과"), (first, "첫 위반")] if n]
     else:
-        lead = badge(answer["verdict"]) + ". " + reasons + "."
+        lead = badge(answer["verdict"])
+        reasons += "."
     meta = " · ".join(h(run[k]) for k in ("limits", "initial", "spawn"))
-    verdict_meta = f" · 실행 판정 {badge(answer['verdict'])}" if d["kind"] == "verify" else ""
     body = (
-        f"<h1>{lead}</h1><p>{h(run['name'])} · {h(d['question'])}</p>"
-        f'<p class="meta">x2 부하 테스트 리포트 · {h(run["start"])} · 실행 시간 {num(run["duration"])}초{verdict_meta}</p>'
+        f'<p class="meta">x2 부하 테스트 리포트 · {h(run["name"])} · {h(run["start"])} · 실행 시간 {num(run["duration"])}초</p>'
+        f"<p>{h(d['question'])}</p><h1>{lead}</h1><p>{reasons}</p>"
         f'<p class="meta">측정 조건: 커밋 {h(run["commit"])} · VM {h(run["vm"])} · {meta}</p>'
     )
     evidence = layout_evidence(d["evidence"], answer["reasons"])
@@ -490,20 +498,19 @@ def render(d, directory, definitions, events):
             measured = ["<br>".join(result(int(n)) for n in c["results"])]
         rows.append([h(name), description, *measured, badge(c["verdict"])])
     columns = [f"{n}단계 · {title}<br>{num(steps[n - 1]['quantity'])}개" for n, title in boundary] or ["측정값"]
-    verdicts = "<h2>판정</h2>" + table("판정 기준", ["판정 기준", "대상과 기준값", *columns, "기준 판정"], rows)
+    body += "<h2>판정</h2>" + table("판정 기준", ["판정 기준", "대상과 기준값", *columns, "기준 판정"], rows) + evidence
     judged = {(int(n), c["metric"]) for c in criteria.values() for n in c["results"]}
     observed = {(n, m) for n, s in enumerate(steps, 1) for m in s["values"] if (n, m) not in judged}
     if boundary:
+        heads = ["지표", *(window(n) for n, _ in boundary)]
         rows = [[label(m), *(value(n, m) if (n, m) in observed else "—" for n, _ in boundary)] for m in metrics if any((n, m) in observed for n, _ in boundary)]
-        if rows:
-            verdicts += "<h2>참고 관측</h2>" + table("참고 관측", ["지표", *(window(n) for n, _ in boundary)], rows)
-    elif observed:
-        rows = ([label(m), window(n), value(n, m)] for n, m in sorted(observed))
-        verdicts += "<details><summary>참고 관측 · 판정에 쓰지 않는다</summary>" + table("참고 관측", ["지표", "측정 구간", "측정값"], rows) + "</details>"
-    panels = (verdicts, evidence) if boundary else (evidence, verdicts)
-    body += '<div class="cols">' + "".join(f"<section>{p}</section>" for p in panels if p) + "</div><h2>단계</h2>"
+    else:
+        heads = ["지표", "측정 구간", "측정값"]
+        rows = [[label(m), window(n), value(n, m)] for n, m in sorted(observed)]
+    if rows:
+        body += fold("참고 관측 · 판정에 쓰지 않는다", table("참고 관측", heads, rows))
     heads = ["단계", "요청", "대기 조건", "걸린 시간 / 제한", "측정 구간", *(label(m) for m in metrics), "단계 판정"]
-    body += table(
+    steps_table = table(
         "단계",
         heads,
         (
@@ -519,6 +526,7 @@ def render(d, directory, definitions, events):
             for n, s in enumerate(steps, 1)
         ),
     )
+    body += fold("단계 · 모든 측정값", steps_table)
     links = [f'<a href="./{quote(p)}">{h(p)}</a>' for p in d["files"] if (directory / p).exists()]
     if links:
         body += "<h2>원본</h2>" + " · ".join(links)
