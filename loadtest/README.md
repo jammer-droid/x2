@@ -34,12 +34,14 @@ docker compose -f loadtest/compose.yaml down
 - 클라이언트는 Unity Editor를 연 채로 `unity command build run --output-path Build/x2.app --confirm`으로 빌드한다. 다른 자리의 빌드는 `--client`로 가리킨다.
 - 실행기는 환경을 내렸다가 다시 띄우며 시작하고, 끝난 뒤에는 띄워 둔다.
 - `--record`를 주면 클라이언트, Grafana 키오스크, `logs/compose.log`를 따라가는 Terminal을 맥북 내장 화면에 나눠 놓고 실행을 `recording.mp4`로 찍는다. 녹화하는 동안 내장 화면은 시험이 차지한다. 실행기를 띄우는 터미널 앱에 화면 기록과 손쉬운 사용 권한을 한 번 준다.
+- 녹화하면 시나리오 단계의 자막(`[[steps.captions]]`)을 녹화의 초로 바꿔 `captions.toml`에 쓰고, 자막과 멈춤을 입힌 `annotated.mp4`를 만든다. `captions.toml`을 고친 뒤 `annotate`로 다시 만든다.
 
 ```sh
 cargo zigbuild --release --target aarch64-unknown-linux-gnu --bins
 python3 loadtest/lt.py run loadtest/scenarios/split-merge.toml
 python3 loadtest/lt.py run loadtest/scenarios/split-merge.toml --record   # 화면 녹화를 함께 남긴다
 python3 loadtest/lt.py report loadtest/runs/<실행 디렉터리>   # 리포트만 다시 만든다
+python3 loadtest/lt.py annotate loadtest/runs/<실행 디렉터리> # captions.toml로 annotated.mp4를 다시 만든다
 ```
 
 ## Nomad 호스트 둘로 부하 테스트하기

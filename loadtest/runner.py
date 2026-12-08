@@ -12,10 +12,14 @@
   wait는 "지표명 비교 값"이고 값은 수이거나 "이전 값 + N"(단계를 시작할 때의 값 기준)이다.
   hold는 대기 조건이 참이 된 뒤 더 재는 초다. 분할 직후 솟는 값이 측정 구간에 들게 한다.
   measure는 "단계 전체"뿐이다. 측정 구간은 요청을 보낸 때부터 hold가 끝난 때까지다.
+  [[steps.captions]]는 녹화에 입힐 자막이다. at은 "요청"(요청을 보낸 때)이나 "충족"(대기 조건이 참이 된 때),
+  text는 자막, 선택 pause는 그 순간의 프레임을 멈춰 두는 초, 선택 show는 멈춤 뒤 자막을 더 보이는 초다.
 • --record를 주면 클라이언트, Grafana 키오스크, 로그를 따라가는 터미널을 내장 화면에 나눠 놓고
   실행 동안 그 화면을 recording.mp4로 찍는다. 터미널 앱에 화면 기록과 손쉬운 사용 권한이 있어야 한다.
+  자막은 녹화의 초로 바꿔 captions.toml에 쓴다(꼴은 annotate.py의 머리).
 """
 
+import annotate
 from datetime import datetime
 import json
 import math
@@ -39,6 +43,7 @@ OPS = {"=": operator.eq, "!=": operator.ne, "<": operator.lt, "<=": operator.le,
 TIMEOUT = "elapsed > limit"
 EVENTS = {"split": "분할", "merge": "병합"}
 READY = 60  # 환경과 클라이언트가 뜨기를 기다리는 초
+MOMENTS = ("요청", "충족")  # 자막을 거는 단계의 순간
 GRAFANA = "http://127.0.0.1:3000/"
 SCREEN = "Capture screen 0"  # avfoundation이 내장 화면에 붙인 이름
 # 내장 화면(1711×1106pt, 메뉴 막대 38pt)을 나눈 창 자리 (x, y, 너비, 높이). 대시보드는 FHD의 16:9 자리에 둔다.
@@ -127,8 +132,9 @@ class Recording:
     window = ["-screen-fullscreen", "0", "-screen-width", str(w * 2), "-screen-height", str((h - 28) * 2)]
 
     def __init__(self, directory):
-        self.log, self.path = directory / "logs/compose.log", directory / "recording.mp4"
+        self.directory, self.log, self.path = directory, directory / "logs/compose.log", directory / "recording.mp4"
         self.chrome = self.terminal = self.ffmpeg = None
+        self.cues = []  # (시각, 자막 선언)
 
     def start(self, client):
         until(grafana_up, "Grafana")  # 뜨기 전에 열면 Chrome이 오류 쪽에 머문다.
@@ -190,7 +196,16 @@ logWindow
 
     def stop(self):
         if self.ffmpeg:
+            ended = time.time()
             self.ffmpeg.communicate(b"q")  # q로 끝내야 mp4의 색인이 쓰여 재생된다.
+            # 녹화의 0초는 ffmpeg가 첫 프레임을 받은 때라 띄운 때보다 0.3~0.5초 늦다. 끝에서 길이만큼 거슬러 잡는다.
+            probe = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(self.path)]
+            started = ended - float(subprocess.run(probe, check=True, capture_output=True, text=True).stdout)
+            lines = [f"# {annotate.HEAD}"]
+            for at, cue in self.cues:
+                lines += ["", "[[captions]]", f"at = {round(at - started, 1)}", f"text = {json.dumps(cue['text'], ensure_ascii=False)}"]
+                lines += [f"{k} = {cue[k]}" for k in ("pause", "show") if k in cue]
+            (self.directory / "captions.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
         if self.chrome:
             os.kill(self.chrome, signal.SIGTERM)
         if self.terminal:
@@ -210,6 +225,8 @@ def run(args):
     metrics, criteria = scenario["metrics"], scenario["criteria"]
     if not any(metrics[c["metric"]]["expr"] == TIMEOUT for c in criteria.values()):
         raise ValueError(f"대기 조건이 시간 제한을 넘긴 실행을 실패로 가를 판정 기준({TIMEOUT})이 없다")
+    if any(c["at"] not in MOMENTS for s in scenario["steps"] for c in s.get("captions", [])):
+        raise ValueError(f"자막의 at은 {' 또는 '.join(MOMENTS)}다")
     directory = REPO / "loadtest/runs" / f"{datetime.now():%Y%m%d-%H%M%S}-{args.scenario.stem}"
     (directory / "logs").mkdir(parents=True)
 
@@ -260,6 +277,8 @@ def run(args):
                 time.sleep(0.5)
                 seen = instant(metrics[name]["expr"])
             elapsed = time.time() - begin
+            if recording:
+                recording.cues += [(begin if c["at"] == "요청" else begin + elapsed, c) for c in declared.get("captions", []) if met or c["at"] == "요청"]
             if met:
                 time.sleep(declared["hold"])
             end = time.time()

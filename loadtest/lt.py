@@ -24,6 +24,7 @@
   않고 정의는 처음 나온 자리에서만 연결해, 리포트마다 다른 풀이가 생기지 않게 한다.
 """
 
+from annotate import annotate
 import argparse
 from collections import defaultdict, deque
 from datetime import datetime
@@ -524,6 +525,8 @@ def run(args):
     directory, passed = runner.run(args)
     report(directory)
     print(directory / "report.html")
+    if args.record:
+        print(annotate(directory))
     return passed
 
 
@@ -533,6 +536,9 @@ def main():
     cmd = subcommands.add_parser("report")
     cmd.add_argument("directory", type=Path, metavar="실행디렉터리")
     cmd.set_defaults(action=lambda args: report(args.directory))
+    cmd = subcommands.add_parser("annotate", help="captions.toml의 자막과 멈춤을 녹화에 입혀 annotated.mp4를 만든다")
+    cmd.add_argument("directory", type=Path, metavar="실행디렉터리")
+    cmd.set_defaults(action=lambda args: print(annotate(args.directory)))
     cmd = subcommands.add_parser("run")
     cmd.add_argument("scenario", type=Path, metavar="시나리오파일")
     cmd.add_argument(
