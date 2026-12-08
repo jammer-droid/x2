@@ -280,7 +280,7 @@ def run(args):
         drawn = None  # 가장 최근에 읽은 구역 배치의 구역 번호들
         results = {name: {} for name in criteria}
         happened = set()
-        failed = None  # 판정 기준을 어긴 (기준명, 단계 번호)
+        failed = []  # 실행을 멈춘 단계에서 판정 기준을 어긴 (기준명, 단계 번호)들
         for n, declared in enumerate(scenario["steps"], 1):
             step = {"request": declared.get("request"), "wait": declared["wait"], "limit": declared["limit"], "measure": declared["measure"]}
             steps.append(step)
@@ -323,10 +323,11 @@ def run(args):
                     ok = "event" in criterion  # 사건이 걸리지 않은 기준에 값이 없으면 식이 깨진 것이라 실패다. 기준은 판정 불가로 남는다.
                 verdicts.append(ok)
                 if not ok:
-                    failed = failed or (c, n)
+                    failed.append((c, n))
             if not met:
                 results[timeout][str(n)] = "실패"
-                failed = failed or (timeout, n)
+                if (timeout, n) not in failed:
+                    failed.append((timeout, n))
             step["verdict"] = "통과" if met and all(verdicts) else "실패"
             cites = next((c for c in criteria if n in criteria[c].get("steps", [])), next(iter(criteria)))  # 근거가 받치는 기준
             if not met:
@@ -379,7 +380,7 @@ def run(args):
         judged = results[c].values()
         criterion.update(results=results[c], verdict="실패" if "실패" in judged else "통과" if judged else "판정 불가")
     verdict = "실패" if failed else "통과"
-    reasons = [failed] if failed else [(c, int(max(r, key=int))) for c, r in results.items() if r]
+    reasons = failed or [(c, int(max(r, key=int))) for c, r in results.items() if r]
     commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
     summary = {
         "run": {

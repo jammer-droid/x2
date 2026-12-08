@@ -171,12 +171,19 @@ class RunTest(unittest.TestCase):
                 self.assertEqual([s["verdict"] for s in d["steps"]], ["통과", "통과", "실패", "실행 안 됨"])
                 self.assertEqual(d["answer"]["verdict"], "실패")
                 self.assertEqual([(e["criterion"], e["step"]) for e in d["evidence"] if e["kind"] == "timeout"], [("시간 제한", 3)])
+                self.assertEqual(d["answer"]["reasons"][-1], {"criterion": "시간 제한", "step": 3})
 
     def test_criterion_without_event_or_value_fails_the_run(self):
         absent = '[metrics."빈 지표"]\nexpr = "absent"\nunit = "개"\naggregation = "마지막"\ntarget = "월드"\n\n[criteria."빈 값"]\nmetric = "빈 지표"\nop = "="\nthreshold = 0\n\n'
         d, passed = self.summary(SCENARIO.replace('[criteria."시간 제한"]', absent + '[criteria."시간 제한"]'))
         self.assertFalse(passed)
         self.assertEqual(d["answer"], {"verdict": "실패", "reasons": [{"criterion": "빈 값", "step": 1}]})
+
+    def test_every_criterion_failed_in_the_stopping_step_is_a_reason(self):
+        two = '[criteria."구역 둘"]\nmetric = "구역 수"\nop = "="\nthreshold = 2\n\n'
+        absent = '[metrics."빈 지표"]\nexpr = "absent"\nunit = "개"\naggregation = "마지막"\ntarget = "월드"\n\n[criteria."빈 값"]\nmetric = "빈 지표"\nop = "="\nthreshold = 0\n\n'
+        d, _ = self.summary(SCENARIO.replace('[criteria."시간 제한"]', two + absent + '[criteria."시간 제한"]'))
+        self.assertEqual(d["answer"]["reasons"], [{"criterion": "구역 둘", "step": 1}, {"criterion": "빈 값", "step": 1}])
 
     def test_expression_with_two_series_fails_with_reason(self):
         self.env.series["zones"] = [1, 2]
