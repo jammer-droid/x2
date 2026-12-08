@@ -35,7 +35,7 @@ const CHASE_RANGE: f32 = 6.0;
 const HOLD: f32 = 1.0;
 /// 멈춰 선 몬스터의 공격이 닿는 반경. 한 칸 대각선도 닿는다.
 const MONSTER_REACH: f32 = 1.5;
-/// 사냥터들. (x0, y0, x1, y1)이고 몬스터는 x0 이상 x1 이하, y0 이상 y1 이하에 있다.
+/// 사냥터들. (x0, y0, x1, y1)이고 양 끝을 포함한다.
 /// 마을과 겹치지 않고, 안에 막힌 칸이 없다(game/src/map.rs). 처음 둘은 기본 구역 배치(2×2)의 경계 x = 500과 y = 500에 걸쳐, 몬스터가 구역을 넘나든다.
 /// 마지막은 시작 지점의 마을 바로 위여서 시작하고 곧 닿는다.
 pub(crate) const GROUNDS: [(f32, f32, f32, f32); 5] = [
@@ -108,11 +108,11 @@ impl Game for Visualizer {
     /// 죽은 entity는 되살아나는 tick까지 서 있고, 그 tick에 HP를 채운다. 몬스터는 자기 사냥터 안의 아무 데서나 쫓는 대상 없이,
     /// 플레이어는 맵의 시작 지점에서 되살아난다. 몬스터는 죽은 tick에 마지막으로 때린 entity에게 KILL_EXP를 실은 결과 메시지를 보낸다.
     /// 공격을 시작한 tick에는 보는 쪽 앞의 REACH 안에서 살아 있는 몬스터마다 피해 메시지를 보낸다.
-    /// 적힌 방향으로 걷고 월드 끝(0, WORLD_MAX)에서 멈춘다. 몬스터는 자기 사냥터의 끝에서 멈춘다. 한 걸음이 닿을 자리가 막힌 칸이면 걷지 않는다.
+    /// 적힌 방향으로 걷고 월드 끝(0, WORLD_MAX)에서 멈춘다. 한 걸음이 닿을 자리가 막힌 칸이면 걷지 않는다.
     /// NPC는 다른 NPC와 겹칠 걸음을 걷지 않지만, 이미 겹친 상대에게서 멀어질 수 있다. 걷는 동안은 걷는 쪽을 본다.
     /// NPC와 몬스터는 걸음이나 서 있기가 끝나면 다음 것을 고른다. 걸은 뒤에는 서고, 선 뒤에는 한 방향으로 걷는다.
-    /// 쫓는 몬스터는 사냥터의 CHASE_RANGE 안에 대상이 살아 있으면 한 칸 앞까지 걸어가 서서 공격한다.
-    /// 공격이 끝나면 다시 대상을 찾고, 없으면 돌아다닌다.
+    /// 쫓는 몬스터는 CHASE_RANGE 안에 대상이 살아 있으면 사냥터 밖이라도 한 칸 앞까지 걸어가 서서 공격한다.
+    /// 대상을 놓치면 사냥터로 돌아와 그 안에서만 돌아다닌다.
     fn step(
         &mut self,
         id: u32,
@@ -185,16 +185,10 @@ impl Game for Visualizer {
                 return;
             }
             stride = MONSTER_SPEED * dt;
-            (x0, y0, x1, y1) = GROUNDS[monster.ground as usize];
-            let chased = monster
-                .target
-                .and_then(|target| {
-                    view.near(*x, *y, CHASE_RANGE)
-                        .find(|&(id, ..)| id == target)
-                })
-                .filter(|&(_, tx, ty, other)| {
-                    other.hp > 0 && (x0..=x1).contains(&tx) && (y0..=y1).contains(&ty)
-                });
+            let chased = monster.target.and_then(|target| {
+                view.near(*x, *y, CHASE_RANGE)
+                    .find(|&(id, _, _, other)| id == target && other.hp > 0)
+            });
             if let Some((target, tx, ty, _)) = chased {
                 let (dx, dy) = (tx - *x, ty - *y);
                 player.direction = heading(dx, dy) as i32;
@@ -202,16 +196,23 @@ impl Game for Visualizer {
                 attack_if_stopped = Some((target, dx, dy));
             } else {
                 monster.target = None;
-                if monster.ticks == 0 {
-                    xorshift(&mut monster.seed);
-                    (player.direction, monster.ticks) =
-                        if player.direction != Direction::None as i32 {
-                            (Direction::None as i32, 20 + monster.seed % 61)
-                        } else {
-                            (1 + (monster.seed >> 8) as i32 % 4, 20 + monster.seed % 41)
-                        };
+                let ground = GROUNDS[monster.ground as usize];
+                let (gx, gy) = (x.clamp(ground.0, ground.2), y.clamp(ground.1, ground.3));
+                if (gx, gy) != (*x, *y) {
+                    player.direction = heading(gx - *x, gy - *y) as i32;
+                } else {
+                    (x0, y0, x1, y1) = ground;
+                    if monster.ticks == 0 {
+                        xorshift(&mut monster.seed);
+                        (player.direction, monster.ticks) =
+                            if player.direction != Direction::None as i32 {
+                                (Direction::None as i32, 20 + monster.seed % 61)
+                            } else {
+                                (1 + (monster.seed >> 8) as i32 % 4, 20 + monster.seed % 41)
+                            };
+                    }
+                    monster.ticks -= 1;
                 }
-                monster.ticks -= 1;
             }
         }
         if player.direction != Direction::None as i32 {
@@ -544,12 +545,11 @@ mod tests {
         }
     }
 
-    /// 몬스터는 피해마다 HP를 잃고 0이 되면 죽는다. 죽은 동안은 움직이지 않고 피해도 받지 않으며,
-    /// RESPAWN_TICKS 뒤에 자기 사냥터 안에서 HP가 찬 채로 되살아난다.
+    /// 사냥터 밖에서 죽은 몬스터도 죽은 자리에서 기다린 뒤 자기 사냥터 안에서 되살아난다.
     #[test]
     fn a_monster_dies_at_zero_hp_and_respawns_full_in_its_ground() {
         let mut game = Visualizer;
-        let mut monster = (500.0, 400.0, monster(&mut game));
+        let mut monster = (GROUNDS[0].2 + 1.0, 400.0, monster(&mut game));
         while monster.2.hp > 0 {
             game.message(&mut monster.2, damage(1), false, 100);
         }
@@ -641,9 +641,9 @@ mod tests {
         }
     }
 
-    /// 어느 tick에도 몬스터는 자기 사냥터 안에 있고, 사냥터 안을 돌아다닌다.
+    /// 맞지 않은 몬스터는 자기 사냥터 안에서만 돌아다닌다.
     #[test]
-    fn monsters_never_leave_their_hunting_ground() {
+    fn unprovoked_monsters_never_leave_their_hunting_ground() {
         let mut game = Visualizer;
         let monsters = spawned(|p| p.monster.is_some());
         assert!(!monsters.is_empty());
@@ -855,38 +855,30 @@ mod tests {
         assert!(walked.iter().any(|&d| d != chased), "{walked:?}");
     }
 
-    /// 쫓는 몬스터는 플레이어를 사냥터 끝까지 따라가 멈추고, 플레이어가 사냥터 밖으로 나가면 CHASE_RANGE 안이어도
-    /// 치지 않고 쫓기를 그만두어 다시 돌아다닌다.
+    /// 때린 대상을 사냥터 밖까지 쫓다가, 대상이 죽거나 멀어지면 걸어서 돌아온다.
     #[test]
-    fn a_chasing_monster_stops_at_its_ground_edge_and_roams_again_when_the_player_leaves_the_ground()
-     {
+    fn a_chasing_monster_walks_outside_and_returns_when_its_target_is_lost() {
         let mut game = Visualizer;
-        let (x0, y0, x1, y1) = GROUNDS[0];
-        let mut monster = (x1 - 5.0, 400.0, monster(&mut game));
+        let edge = GROUNDS[0].2;
+        let mut monster = (edge, 400.0, monster(&mut game));
         game.message(&mut monster.2, damage(7), false, 100);
-        let in_ground =
-            |(x, y, _): &(f32, f32, Player)| (x0..=x1).contains(x) && (y0..=y1).contains(y);
-
-        let player = game.spawn(0.0, 0.0, Bytes::new(), true);
-        let at_edge = (7, x1, 400.0, player);
-        for tick in 100..200 {
-            step_among(&mut game, 3, &mut monster, &[at_edge], tick);
-            assert!(in_ground(&monster), "tick {tick}: {monster:?}");
+        let player = game.spawn(edge + 4.0, 400.0, Bytes::new(), true);
+        let target = (7, edge + 4.0, 400.0, player);
+        for tick in 100..120 {
+            step_among(&mut game, 3, &mut monster, &[target], tick);
         }
-        assert!(monster.0 >= x1 - HOLD, "{monster:?}");
-        assert_eq!(monster.2.monster.unwrap().target, Some(7));
-
-        let outside = (7, x1 + 1.0, 400.0, player);
-        let edge = (monster.0, monster.1);
-        let mut moved = false;
-        for tick in 200..500 {
-            let out = step_among(&mut game, 3, &mut monster, &[outside], tick);
-            assert_eq!(out, vec![], "tick {tick}");
-            assert!(in_ground(&monster), "tick {tick}: {monster:?}");
-            moved |= (monster.0, monster.1) != edge;
+        assert!(monster.0 > edge + 0.5);
+        let dead = Player { hp: 0, ..player };
+        for lost in [(7, edge + 20.0, 400.0, player), (7, target.1, 400.0, dead)] {
+            let mut returning = monster;
+            step_among(&mut game, 3, &mut returning, &[lost], 120);
+            assert_eq!(returning.2.monster.unwrap().target, None);
+            assert!(edge < returning.0 && returning.0 < monster.0);
+            for tick in 121..160 {
+                step_among(&mut game, 3, &mut returning, &[lost], tick);
+            }
+            assert!(returning.0 <= edge);
         }
-        assert_eq!(monster.2.monster.unwrap().target, None);
-        assert!(moved, "사냥터 끝 {edge:?}에서 움직이지 않았다");
     }
 
     /// 맞지 않은 몬스터는 플레이어가 바로 옆에 있어도 아무도 없을 때처럼 돌아다니고 치지 않는다.
