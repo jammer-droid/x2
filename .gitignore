@@ -10,4 +10,5 @@
 .DS_Store
 
 /loadtest/runs/
+/loadtest/__pycache__/
 /loadtest/tests/__pycache__/
