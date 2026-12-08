@@ -20,6 +20,7 @@ services:
     <<: *x2
     command: /x2/hub --config /config/hub.toml
     ports: ["127.0.0.1:9004:9004/tcp"]
+    cpus: 1 # 재는 프로세스는 모두 CPU 1이다. VM을 키워도 측정 조건이 같다(X2-194).
     volumes:
       - ../target/aarch64-unknown-linux-gnu/release:/x2:ro
       - ./config:/config:ro
@@ -37,6 +38,7 @@ services:
     command: /x2/gw --config /config/gw.toml
     depends_on: [hub]
     ports: ["9003:9003/udp"]
+    cpus: 1
     volumes:
       - ../target/aarch64-unknown-linux-gnu/release:/x2:ro
       - ./config:/config:ro

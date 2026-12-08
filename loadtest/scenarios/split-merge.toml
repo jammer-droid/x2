@@ -5,7 +5,7 @@ kind = "verify"
 terms = ["분할", "병합", "tick 공백", "전체 entity 수", "대기 node", "측정 조건", "판정 기준", "대기 조건"]
 
 [run]
-limits = "node마다 CPU 1, 메모리 32 MiB"
+limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB"
 initial = "구역 하나, 소유 node 하나, 대기 node 둘"
 spawn = "NPC 200을 16곳에 나눠 spawn 요청"
 

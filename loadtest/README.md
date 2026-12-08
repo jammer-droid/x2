@@ -30,7 +30,7 @@ docker compose -f loadtest/compose.yaml down
 
 시나리오 파일(`loadtest/scenarios/*.toml`) 하나를 사람 없이 돌리고 실행 디렉터리(`loadtest/runs/<시각>-<시나리오>/`)에 원본, 실행 요약(`run.json`), `report.html`을 남긴다. 판정이 실패면 종료 코드가 1이다. 시나리오 파일의 꼴은 `loadtest/runner.py`, 실행 요약의 꼴은 `loadtest/lt.py`의 머리에 있다.
 
-- VM은 4 CPU, 2 GiB로 띄운다(`colima start --cpu 4 --memory 2 --network-address`). 분할 뒤 node 둘이 CPU 하나씩을 채워도 hub, gw, Prometheus, Grafana에 2 CPU가 남는다.
+- VM은 6 CPU, 2 GiB로 띄운다(`colima start --cpu 6 --memory 2 --network-address`). hub, gw, node는 각각 CPU 1로 제한한다. 6은 hub 1, gw 1, 부하를 받는 node 2에 Prometheus와 Grafana의 여유 2를 더한 수다.
 - 클라이언트는 Unity Editor를 연 채로 `unity command build run --output-path Build/x2.app --confirm`으로 빌드한다. 다른 자리의 빌드는 `--client`로 가리킨다.
 - 실행기는 환경을 내렸다가 다시 띄우며 시작하고, 끝난 뒤에는 띄워 둔다.
 - `--record`를 주면 클라이언트, Grafana 키오스크, `logs/compose.log`를 따라가는 Terminal을 맥북 내장 화면에 나눠 놓고 실행을 `recording.mp4`로 찍는다. 녹화하는 동안 내장 화면은 시험이 차지한다. 실행기를 띄우는 터미널 앱에 화면 기록과 손쉬운 사용 권한을 한 번 준다.
