@@ -15,14 +15,8 @@ use crate::proto::{Damage, Direction, Kill, MessageContent, Monster, Npc, Player
 pub(crate) const SPEED: f32 = 5.0;
 /// 가득 찬 HP. 플레이어, NPC, 몬스터가 모두 이만큼으로 생기고 되살아난다. 맵 파일에 실어 클라이언트가 HP 막대를 그린다.
 pub(crate) const MAX_HP: u32 = 30;
-/// 공격 한 번의 피해
-const DAMAGE: u32 = 10;
-/// 맞은 플레이어가 다시 피해를 받기까지의 tick 수
-const INVULNERABLE_TICKS: u64 = 20;
 /// 플레이어의 공격이 닿는 반경. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다(docs/adr/0022).
 const REACH: f32 = 2.0;
-/// 죽은 뒤 되살아날 때까지의 tick 수
-const RESPAWN_TICKS: u64 = 60;
 /// 몬스터 한 마리를 잡은 플레이어가 얻는 경험치
 const KILL_EXP: u32 = 10;
 /// 경험치 막대 한 줄을 채우는 경험치
@@ -103,18 +97,8 @@ impl Game for Visualizer {
             Kind::Attack(_) if player.hp > 0 && !combat::attacking(player.attack_until, tick) => {
                 combat::start_attack(&mut player.attack_until, tick);
             }
-            Kind::Damage(Damage { from })
-                if !from_client && player.hp > 0 && tick >= player.invulnerable_until =>
-            {
-                player.hp = player.hp.saturating_sub(DAMAGE);
-                if let Some(monster) = &mut player.monster {
-                    monster.target = Some(from);
-                } else if player.npc.is_none() {
-                    player.invulnerable_until = tick + INVULNERABLE_TICKS;
-                }
-                if player.hp == 0 {
-                    player.respawn_at = tick + RESPAWN_TICKS;
-                }
+            Kind::Damage(Damage { from }) if !from_client => {
+                combat::apply_damage(player, from, tick)
             }
             Kind::Kill(Kill { exp }) if !from_client => player.exp += exp,
             _ => {}
@@ -140,7 +124,7 @@ impl Game for Visualizer {
     ) {
         let tick = view.tick();
         if player.hp == 0 {
-            if player.respawn_at == tick + RESPAWN_TICKS
+            if combat::died_this_tick(player, tick)
                 && let Some(Monster {
                     target: Some(target),
                     ..
@@ -148,15 +132,13 @@ impl Game for Visualizer {
             {
                 out.push((target, kill()));
             }
-            if tick >= player.respawn_at {
-                player.hp = MAX_HP;
+            if combat::respawn_if_due(player, tick) {
                 if let Some(monster) = &mut player.monster {
                     let (x0, y0, x1, y1) = GROUNDS[monster.ground as usize];
                     xorshift(&mut monster.seed);
                     *x = x0 + (monster.seed % 1001) as f32 / 1000.0 * (x1 - x0);
                     xorshift(&mut monster.seed);
                     *y = y0 + (monster.seed % 1001) as f32 / 1000.0 * (y1 - y0);
-                    monster.target = None;
                 } else {
                     (*x, *y) = (START.0 as f32, START.1 as f32);
                 }
@@ -319,7 +301,7 @@ fn xorshift(seed: &mut u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::combat::ATTACK_TICKS;
+    use crate::combat::{ATTACK_TICKS, DAMAGE, RESPAWN_TICKS};
     use crate::map;
     use crate::proto::Attack;
     use std::collections::HashMap;
