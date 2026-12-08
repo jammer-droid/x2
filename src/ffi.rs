@@ -119,6 +119,7 @@ pub unsafe extern "C" fn x2_connect(addr: *const c_char) -> *mut Client {
     let (net_tx, net) = mpsc::unbounded_channel();
     let (events_tx, events) = mpsc::unbounded_channel();
     let (synced, clock) = watch::channel(None);
+    crate::clock::SLOW_CLIENT.store(true, std::sync::atomic::Ordering::Relaxed); // [DEBUG-clk]
     let start = Instant::now();
     let (stop, stop_rx) = oneshot::channel::<()>();
     let conn = runtime.spawn(udp::connect(

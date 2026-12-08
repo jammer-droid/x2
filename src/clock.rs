@@ -20,9 +20,18 @@ const RESYNC_EVERY: Duration = Duration::from_secs(5);
 // 새 offset이 쓰는 offset과 이만큼 넘게 다를 때만 바꾼다. 측정 잡음(localhost 1ms 미만)은 따르지 않는다.
 const RESYNC_THRESHOLD_US: i64 = 2_000;
 
+// [DEBUG-clk] 같은 시계를 쓰는 환경에서도 Unity 플러그인만 1.5% 느리게 간다.
+pub(crate) static SLOW_CLIENT: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// 내 시계: start부터 흐른 µs
 pub fn micros(start: Instant) -> u64 {
-    start.elapsed().as_micros() as u64
+    let us = start.elapsed().as_micros() as u64;
+    if SLOW_CLIENT.load(std::sync::atomic::Ordering::Relaxed) {
+        us * 197 / 200
+    } else {
+        us
+    }
 }
 
 /// TimeSync 답 하나. offset = hub 시계 − 내 시계(µs)
