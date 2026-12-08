@@ -22,7 +22,7 @@
   시각순인 [초,값,위반 여부]다. 어긴 지표만 그리고 회복을 건너 선을 잇지 않는다.
 • files는 남긴 원본의 상대 경로, terms는 GLOSSARY.md의 표제어다. 없는 파일은 링크하지
   않고 정의는 처음 나온 자리에서만 연결해, 리포트마다 다른 풀이가 생기지 않게 한다.
-• report.html은 A4 폭 한 컬럼이다. 펼쳐 보이는 것은 질문, 답, 측정 조건, 판정과 그 근거(구역 배치의 변화, 사건,
+• report.html은 한 컬럼이다. 펼쳐 보이는 것은 질문, 답, 측정 조건, 판정과 그 근거(구역 배치의 변화, 사건,
   어긴 지표의 시간 흐름, 멈춘 단계)다. 참고 관측, 모든 단계의 값, 용어는 run.json에 다 있는 값이라 접어 둔다.
   kind가 양식을 고른다: verify는 기준마다 판정한 단계의 값을, capacity는 마지막 통과와 첫 위반을 나란히 싣는다.
 """
@@ -221,16 +221,16 @@ def validate(d, definitions):
 
 
 CSS = """
-:root{--paper:#f9f7f2;--surface:#f2eee6;--ink:#23211e;--muted:#6c675e;--line:#e3ddd2;--pass:#2f5d50;--fail:#9b5a3b}
-*{box-sizing:border-box}body{background:var(--paper);color:var(--ink);margin:0;font:16px/1.6 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;word-break:keep-all}
-main{max-width:210mm;margin:auto;padding:2.5rem 15mm 5rem}h1{font-size:1.65rem;margin:.3rem 0}h2{font-size:1.25rem;margin:1.5rem 0 .6rem}
+:root{--ink:#000;--muted:#555;--line:#ddd;--fail:#9b5a3b}
+*{box-sizing:border-box}body{color:var(--ink);margin:0;font:16px/1.6 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;word-break:keep-all}
+main{max-width:1200px;margin:auto;padding:2.5rem 2rem 5rem}h1{font-size:1.65rem;margin:.3rem 0}h2{font-size:1.25rem;margin:1.5rem 0 .6rem}
 .meta,small,figcaption{color:var(--muted);font-size:.83rem}summary{cursor:pointer;color:var(--muted)}details td{white-space:nowrap}
-figure{margin:.8rem 0}svg{display:block;width:100%;max-height:215px}svg text{font:12px sans-serif;fill:var(--ink)}.box{fill:var(--surface);stroke:#756f65}
+figure{margin:.8rem 0}svg{display:block;width:100%;max-height:215px}svg text{font:12px sans-serif;fill:var(--ink)}.box{fill:none;stroke:#756f65}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.86rem;font-variant-numeric:tabular-nums}td,th{text-align:left;vertical-align:top;padding:.45rem .6rem;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:500}
-.pass{color:var(--pass)}.fail{color:var(--fail)}a{color:inherit;text-underline-offset:3px}.term{cursor:help;text-decoration-style:dotted}
-.maps{display:flex;gap:1rem}.maps figure{width:200px;min-width:0}#definition{position:fixed;inset:auto;margin:0;max-width:22rem;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:.75rem 1rem;font-size:.9rem}
+a{color:inherit;text-underline-offset:3px}.term{cursor:help;text-decoration-style:dotted}
+.maps{display:flex;gap:1rem}.maps figure{width:200px;min-width:0}#definition{position:fixed;inset:auto;margin:0;max-width:22rem;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:.75rem 1rem;font-size:.9rem}
 polyline{fill:none;stroke:#8b8479;stroke-width:1.8}polyline.warn,circle.warn{stroke:var(--fail);stroke-width:3}circle.warn{fill:var(--fail)}.ref{stroke:#8b8479;stroke-dasharray:3 3}
-pre{background:var(--surface);padding:1rem;overflow:auto}dt{font-weight:600}dd{margin:0 0 .6rem}details{margin:1rem 0}
+pre{border:1px solid var(--line);padding:1rem;overflow:auto}dt{font-weight:600}dd{margin:0 0 .6rem}details{margin:1rem 0}
 """
 
 
@@ -257,8 +257,7 @@ def num(value):
 
 
 def badge(verdict):
-    color = {"통과": "pass", "실패": "fail"}.get(verdict, "")
-    return f'<strong class="{color}">{verdict}</strong>'
+    return f"<strong>{verdict}</strong>"
 
 
 def table(title, heads, rows):
@@ -452,8 +451,7 @@ def render(d, directory, definitions, events):
         else:
             count = num(steps[last - 1]["quantity"])
             headline = f"최대 수량 {count}" if first else f"{count}까지 통과, 최대 수량 미확정"
-        color = "pass" if last else ""
-        lead = f'<strong class="{color}">{headline}</strong>'
+        lead = f"<strong>{headline}</strong>"
         reasons += " 위반." if first else " 통과."
         boundary = [(n, title) for n, title in [(last, "마지막 통과"), (first, "첫 위반")] if n]
     else:
@@ -486,9 +484,8 @@ def render(d, directory, definitions, events):
             if str(n) not in c["results"]:
                 return "—"
             verdict = c["results"][str(n)]
-            css = "fail" if verdict == "실패" else ""
             suffix = "" if verdict == "통과" else " " + verdict
-            return f'<span class="{css}">{window(n)}: {value(n, m)}{suffix}</span>'
+            return f"{window(n)}: {value(n, m)}{suffix}"
 
         if boundary:
             measured = [result(n) for n, _ in boundary]
