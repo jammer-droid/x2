@@ -28,6 +28,8 @@ const RESPAWN_TICKS: u64 = 60;
 const KILL_EXP: u32 = 10;
 /// NPC가 걷는 속도
 const NPC_SPEED: f32 = 2.0;
+/// NPC 두 명이 서로 겹치지 않고 설 수 있는 거리
+const NPC_SPACING: f32 = 1.0;
 /// NPC는 집에서 가로나 세로로 이 칸 수를 넘게 벗어나면 집 쪽으로 돌아선다.
 const NPC_ROAM: f32 = 8.0;
 /// 몬스터가 걷는 속도
@@ -120,7 +122,7 @@ impl Game for Visualizer {
     /// 플레이어는 맵의 시작 지점에서 되살아난다. 몬스터는 죽은 tick에 마지막으로 때린 entity에게 KILL_EXP를 실은 결과 메시지를 보낸다.
     /// 공격을 시작한 tick에는 보는 쪽 앞의 REACH 안에서 살아 있는 몬스터마다 피해 메시지를 보낸다.
     /// 적힌 방향으로 걷고 월드 끝(0, WORLD_MAX)에서 멈춘다. 몬스터는 자기 사냥터의 끝에서 멈춘다. 한 걸음이 닿을 자리가 막힌 칸이면 걷지 않는다.
-    /// 걷는 동안은 걷는 쪽을 본다.
+    /// NPC는 다른 NPC와 겹칠 걸음을 걷지 않지만, 이미 겹친 상대에게서 멀어질 수 있다. 걷는 동안은 걷는 쪽을 본다.
     /// NPC와 몬스터는 걸음이나 서 있기가 끝나면 다음 것을 고른다. 걸은 뒤에는 서고, 선 뒤에는 한 방향으로 걷는다.
     /// 쫓는 대상이 있는 몬스터는 그 플레이어가 월드 뷰의 CHASE_RANGE 안에, 자기 사냥터 안에 살아 있는 동안 돌아다니지 않고 그쪽을 보고 걸어가,
     /// REACH 안에 들면 ATTACK_TICKS마다 공격해 피해 메시지를 보낸다. 그렇지 않으면 대상을 지우고 다시 돌아다닌다.
@@ -173,6 +175,8 @@ impl Game for Visualizer {
         if let Some(npc) = &mut player.npc {
             speed = NPC_SPEED;
             if npc.ticks == 0 {
+                // 같은 자리에 spawn해 seed가 같은 NPC도 서로 다른 걸음을 고른다.
+                npc.seed = npc.seed.wrapping_add(id);
                 xorshift(&mut npc.seed);
                 let (hx, hy) = (npc.home_x - *x, npc.home_y - *y);
                 (player.direction, npc.ticks) = if player.direction != Direction::None as i32 {
@@ -236,9 +240,21 @@ impl Game for Visualizer {
             (*x + dx * speed * dt).clamp(x0, x1),
             (*y + dy * speed * dt).clamp(y0, y1),
         );
-        if !blocked(nx, ny) {
-            (*x, *y) = (nx, ny);
+        if (nx, ny) == (*x, *y) || blocked(nx, ny) {
+            return;
         }
+        if player.npc.is_some()
+            && view.near(nx, ny, NPC_SPACING).any(|(other, ox, oy, p)| {
+                if other == id || p.npc.is_none() {
+                    return false;
+                }
+                let next = (nx - ox).powi(2) + (ny - oy).powi(2);
+                next < NPC_SPACING * NPC_SPACING && next <= (*x - ox).powi(2) + (*y - oy).powi(2)
+            })
+        {
+            return;
+        }
+        (*x, *y) = (nx, ny);
     }
 }
 
@@ -691,6 +707,60 @@ mod tests {
         let mut out = Vec::new();
         game.step(id, x, y, player, &View::new(&world, tick), &mut out);
         out
+    }
+
+    fn step_npc_pair(pair: &mut [(f32, f32, Player); 2], tick: u64) {
+        let world = pair
+            .iter()
+            .enumerate()
+            .map(|(id, &(x, y, p))| (id as u32, Entity::new(x, y, p)))
+            .collect();
+        let view = View::new(&world, tick);
+        for (id, (x, y, p)) in pair.iter_mut().enumerate() {
+            Visualizer.step(id as u32, x, y, p, &view, &mut Vec::new());
+        }
+    }
+
+    #[test]
+    fn npcs_spawned_together_walk_apart() {
+        let request = Player {
+            npc: Some(Npc::default()),
+            ..Default::default()
+        };
+        let npc = Visualizer.spawn(500.0, 400.0, request.encode_to_vec().into(), true);
+        let mut pair = [(500.0, 400.0, npc); 2];
+        for tick in 1..=1000 {
+            step_npc_pair(&mut pair, tick);
+            if (pair[0].0 - pair[1].0).hypot(pair[0].1 - pair[1].1) >= 1.0 {
+                return;
+            }
+        }
+        panic!("NPCs never separated: {pair:?}");
+    }
+
+    #[test]
+    fn approaching_npcs_stop_before_passing_each_other() {
+        let npc = |x, direction| {
+            (
+                x,
+                400.0,
+                Player {
+                    direction: direction as i32,
+                    hp: MAX_HP,
+                    npc: Some(Npc {
+                        ticks: 50,
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            )
+        };
+        let mut pair = [npc(500.0, Direction::Right), npc(503.0, Direction::Left)];
+        for tick in 1..=40 {
+            step_npc_pair(&mut pair, tick);
+        }
+        let gap = pair[1].0 - pair[0].0;
+        assert!((0.89..1.11).contains(&gap), "gap {gap}");
     }
 
     /// 맞은 몬스터는 때린 플레이어 쪽으로 걸어가, 닿는 범위에 들면 ATTACK_TICKS마다 그 플레이어에게 피해 메시지를 보낸다.
