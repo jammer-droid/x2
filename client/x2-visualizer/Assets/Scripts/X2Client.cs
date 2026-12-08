@@ -228,15 +228,15 @@ public partial class X2Client : MonoBehaviour
         outline.SetPixels32(new Color32[] { Color.white, Color.white, Color.white, Color.white, Color.clear, Color.white, Color.white, Color.white, Color.white });
         outline.Apply();
         frame = Sprite.Create(outline, new Rect(0, 0, 3, 3), new Vector2(0.5f, 0.5f), 100, 0, SpriteMeshType.FullRect, Vector4.one);
-        // 전체 맵 화면은 화면을 덮는 어두운 바탕과, 왼쪽 위의 컨트롤 패널과, 그 오른쪽에 맞춘 맵 그림이고, 꺼 둔다. 그림의 가로세로 비는 맵을 받으면 맞춘다.
+        // 전체 맵 화면은 화면을 덮는 어두운 바탕과, 화면 가운데에 맞춘 맵 그림과, 왼쪽 위의 컨트롤 패널이고, 꺼 둔다. 그림의 가로세로 비는 맵을 받으면 맞춘다.
+        // 맵 그림은 창의 가로세로 비와 상관없이 가운데에서 가장 크게 그린다. 세로로 긴 창에서 패널 옆에 두면 그림이 패널 너비만큼 작아진다.
         mapScreen = Cover<Image>("Full Map", canvas.transform);
         mapScreen.color = new Color(0, 0, 0, 0.6f);
-        var panel = ControlPanel(mapScreen.transform);
         var area = (RectTransform)new GameObject("Area", typeof(RectTransform)).transform;
         area.SetParent(mapScreen.transform, false);
         area.anchorMin = Vector2.zero;
         area.anchorMax = Vector2.one;
-        area.offsetMax = new Vector2(-Margin, -Margin);
+        ControlPanel(mapScreen.transform);  // 맵 그림과 겹치는 창에서도 누를 수 있게 그림 위에 그린다.
         fullMap = new GameObject("Picture").AddComponent<RawImage>();
         fullMap.transform.SetParent(area, false);
         fullMap.gameObject.AddComponent<AspectRatioFitter>().aspectMode = AspectRatioFitter.AspectMode.FitInParent;
@@ -256,8 +256,10 @@ public partial class X2Client : MonoBehaviour
         picked.enabled = false;
         mapScreen.gameObject.SetActive(false);
         hpHud = new PlayerHpHud(canvas.transform, theme, bar, Margin);
-        // 두 막대가 맵을 가리지 않게 그 높이만큼 아래를 비운다.
-        area.offsetMin = new Vector2(panel.rect.width + 2 * Margin, hpHud.Height + 2 * Margin);
+        // 두 막대가 맵을 가리지 않게 그 높이만큼 아래를 비우고, 그림이 가운데에 오게 위도 같이 비운다.
+        var gap = hpHud.Height + 2 * Margin;
+        area.offsetMin = new Vector2(Margin, gap);
+        area.offsetMax = new Vector2(-Margin, -gap);
         login = Cover<Image>("Login", canvas.transform);
         login.color = Color.black;
         var form = theme.Panel(login.transform);
@@ -313,8 +315,8 @@ public partial class X2Client : MonoBehaviour
     }
 
     /// parent의 왼쪽 위에 놓는 컨트롤 패널. spawn 줄은 개수 입력칸(숫자만 받는다), 찍은 지점, [spawn] 버튼이다. 그 아래에 구역 줄을 늘어놓는다.
-    /// 옆에 맵 그림을 놓도록 크기를 바로 정해 돌려준다. 구역 줄은 너비가 정해져 있어 늘어도 너비가 그대로다.
-    RectTransform ControlPanel(Transform parent)
+    /// 구역 줄은 너비가 정해져 있어 늘어도 패널 너비가 그대로다.
+    void ControlPanel(Transform parent)
     {
         var panel = theme.Panel(parent);
         panel.anchorMin = panel.anchorMax = panel.pivot = Vector2.up;
@@ -331,8 +333,6 @@ public partial class X2Client : MonoBehaviour
         standbyLabel = theme.Label(panel, "대기 node: -");
         zoneList = theme.Column(panel);
         zoneList.gameObject.AddComponent<LayoutElement>().minWidth = ZoneRowWidth * theme.scale;
-        LayoutRebuilder.ForceRebuildLayoutImmediate(panel);
-        return panel;
     }
 
     /// 전체 맵에서 누른 자리를 찍는다.
