@@ -151,6 +151,7 @@ async fn operate(
 fn commands(tx: PeerSender, requests: mpsc::UnboundedSender<Vec<u8>>) {
     let encode = |body| Packet { body: Some(body) }.encode_to_vec();
     let request = |body| requests.send(encode(body)).is_ok();
+    let mut name = rand::random::<u64>();
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { return };
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -162,7 +163,9 @@ fn commands(tx: PeerSender, requests: mpsc::UnboundedSender<Vec<u8>>) {
                 let n: usize = arg(3).parse().unwrap_or(1);
                 let side = (n as f32).sqrt().ceil() as usize;
                 (0..n).all(|i| {
+                    name = name.wrapping_add(1);
                     let body = Body::Spawn(Spawn {
+                        nickname: format!("{:012x}", name & 0xffff_ffff_ffff),
                         x: x + (i % side) as f32,
                         y: y + (i / side) as f32,
                         ..Default::default()

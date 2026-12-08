@@ -8,10 +8,12 @@ public sealed class EntityPictures
     internal enum Kind { Player, Npc, Monster }
     readonly Sprite[][] ninjas, characters;
     readonly Sprite[] monster, slashes;
+    readonly Font nameFont;
     readonly Sprite bar;
 
-    public EntityPictures(Sprite[][] ninjas, Sprite[][] characters, Sprite[] monster, Sprite[] slashes, Sprite bar)
+    public EntityPictures(Sprite[][] ninjas, Sprite[][] characters, Sprite[] monster, Sprite[] slashes, Sprite bar, Font nameFont)
     {
+        this.nameFont = nameFont;
         this.ninjas = ninjas;
         this.characters = characters;
         this.monster = monster;
@@ -19,18 +21,22 @@ public sealed class EntityPictures
         this.bar = bar;
     }
 
+    Sprite[] NinjaSheet(uint sprite) => ninjas[sprite % ninjas.Length];
+    public Sprite Preview(uint sprite) => NinjaSheet(sprite)[0];
+
     public Picture Create(uint id, Player player, MapView view, Transform map) => player switch
     {
-        { Monster: not null } => new Picture(id, Kind.Monster, view, map, monster, null, bar),
-        { Npc: not null } => new Picture(id, Kind.Npc, view, map, characters[id % characters.Length], slashes, bar),
-        _ => new Picture(id, Kind.Player, view, map, ninjas[id % ninjas.Length], slashes, bar),
+        { Monster: not null } => new Picture(id, player, Kind.Monster, view, map, monster, null, bar, nameFont),
+        { Npc: not null } => new Picture(id, player, Kind.Npc, view, map, characters[id % characters.Length], slashes, bar, nameFont),
+        _ => new Picture(id, player, Kind.Player, view, map, NinjaSheet(player.Sprite), slashes, bar, nameFont),
     };
 
     /// 월드의 본체와 그 자식들, 전체 맵 위의 점은 함께 생기고 사라진다.
     public sealed class Picture
     {
         const float BarHeight = 0.15f;
-        static Font nameFont;
+        public string Nickname { get; }
+        public uint SpriteNumber { get; }
         readonly bool lunges;
         public EntityView Received { get; }
         internal Kind Kind { get; }
@@ -40,26 +46,29 @@ public sealed class EntityPictures
         readonly MeshRenderer nameRenderer;
         readonly Image marker;
 
-        internal Picture(uint id, Kind kind, MapView view, Transform map, Sprite[] walk, Sprite[] slashes, Sprite bar)
+        internal Picture(uint id, Player player, Kind kind, MapView view, Transform map, Sprite[] walk, Sprite[] slashes, Sprite bar, Font nameFont)
         {
             Received = new EntityView(view);
             Kind = kind;
+            Nickname = player.Nickname;
+            SpriteNumber = player.Sprite;
             lunges = kind == Kind.Monster;
             this.view = view;
             this.walk = walk;
             this.slashes = slashes;
             body = new GameObject($"entity {id}").AddComponent<SpriteRenderer>();
             body.sortingOrder = 2;
-            if (kind == Kind.Npc)
+            if (kind != Kind.Monster)
             {
                 var label = new GameObject("name").AddComponent<TextMesh>();
                 label.transform.SetParent(body.transform, false);
                 label.transform.localPosition = new Vector3(0, 0.8f, -0.1f);
                 label.anchor = TextAnchor.LowerCenter;
-                label.font = nameFont ??= Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                label.font = nameFont;
                 label.fontSize = 32;
                 label.characterSize = 0.1f;
-                label.text = $"npc {id}";
+                label.richText = false;
+                label.text = Nickname;
                 nameRenderer = label.GetComponent<MeshRenderer>();
                 nameRenderer.sharedMaterial = label.font.material;
                 nameRenderer.sortingOrder = 4;

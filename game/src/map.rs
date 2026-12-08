@@ -117,7 +117,14 @@ pub fn spawns() -> Spawns {
             })
         });
     Spawns {
-        spawns: npcs.chain(monsters).collect(),
+        spawns: npcs
+            .enumerate()
+            .map(|(i, mut npc)| {
+                npc.nickname = format!("주민{}", i + 1);
+                npc
+            })
+            .chain(monsters)
+            .collect(),
     }
 }
 
@@ -128,7 +135,7 @@ fn spawn(x: i32, y: i32, content: Player) -> Spawn {
         x: x as f32,
         y: y as f32,
         content: content.encode_to_vec().into(),
-        from_client: false,
+        ..Default::default()
     }
 }
 

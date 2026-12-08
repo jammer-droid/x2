@@ -24,11 +24,12 @@ struct Entity {
 }
 
 /// 쥐고 있는 spawn 요청: 요청한 클라이언트(gw, gw가 매긴 클라이언트 번호)와 위치와 게임이 정한 내용. spawn 목록의 요청은 클라이언트가 없다.
-pub struct SpawnRequest {
+struct SpawnRequest {
     pub client: Option<(PeerId, u32)>,
     pub x: f32,
     pub y: f32,
     pub content: Bytes,
+    pub nickname: String,
 }
 
 #[derive(Debug, PartialEq)]
@@ -74,6 +75,7 @@ fn body_of(mut packet: Bytes) -> Option<Bytes> {
 /// entity table과 쥐고 있는 spawn 요청. 소켓과 시계 없이 요청을 받아 보낼 것을 돌려준다.
 pub struct Entities {
     entities: HashMap<u32, Entity>, // entity id → Entity
+    nicknames: HashMap<String, Option<(PeerId, u32)>>, // 쥔 요청도 포함한다.
     next_id: u32,                   // 다음 spawn에 매길 entity id
     held: Vec<SpawnRequest>,        // 소유 node가 없는 구역으로 온 spawn 요청. 온 순서대로다.
     out: Vec<Out>,                  // 돌려줄 보낼 것. 요청마다 비우고 다시 쓴다.
@@ -89,9 +91,24 @@ pub struct Entities {
 }
 
 impl Entities {
-    pub fn new(held: Vec<SpawnRequest>) -> Self {
+    pub fn new(spawns: Vec<Spawn>) -> Self {
+        let held: Vec<_> = spawns
+            .into_iter()
+            .map(|s| SpawnRequest {
+                client: None,
+                x: s.x,
+                y: s.y,
+                content: s.content,
+                nickname: s.nickname,
+            })
+            .collect();
         Self {
             entities: HashMap::new(),
+            nicknames: held
+                .iter()
+                .filter(|r| !r.nickname.is_empty())
+                .map(|r| (r.nickname.clone(), r.client))
+                .collect(),
             next_id: 0,
             held,
             out: Vec::new(),
@@ -113,12 +130,44 @@ impl Entities {
     pub fn spawn(
         &mut self,
         (peer, client): (PeerId, u32),
-        Spawn { x, y, content, .. }: Spawn,
+        Spawn {
+            x,
+            y,
+            content,
+            nickname,
+            ..
+        }: Spawn,
         zone: u32,
         owner: Option<(PeerId, u32)>,
         layout: impl FnOnce() -> Bytes,
     ) -> Drain<'_, Out> {
+        use x2::proto::{SpawnRejected, spawn_rejected::Reason};
         let requester = Some((peer, client));
+        let name = nickname.trim();
+        let reason = if name.is_empty() {
+            Some(Reason::Empty)
+        } else if name.chars().count() > 12 {
+            Some(Reason::TooLong)
+        } else if self.nicknames.contains_key(name) {
+            Some(Reason::Duplicate)
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            let packet = Packet {
+                body: Some(Body::SpawnRejected(SpawnRejected {
+                    reason: reason as i32,
+                })),
+            };
+            self.send_to_client((peer, client), packet.encode_to_vec().into());
+            return self.out.drain(..);
+        }
+        let nickname = if name.len() == nickname.len() {
+            nickname
+        } else {
+            name.to_owned()
+        };
+        self.nicknames.insert(nickname.clone(), requester);
         let requested = self.entities.values().any(|e| e.client == requester)
             || self.held.iter().any(|r| r.client == requester);
         if !requested {
@@ -126,6 +175,7 @@ impl Entities {
         }
         let request = SpawnRequest {
             client: requester,
+            nickname,
             x,
             y,
             content,
@@ -320,6 +370,8 @@ impl Entities {
 
     /// gone이 고른 클라이언트가 spawn한 entity를 table에서 지우고, Despawn을 모든 node와 gw에 보낼 것에 더한다.
     fn despawn(&mut self, gone: impl Fn((PeerId, u32)) -> bool) {
+        self.nicknames
+            .retain(|_, client| !client.is_some_and(&gone));
         let out = &mut self.out;
         self.entities.retain(|&id, e| {
             if !e.client.is_some_and(&gone) {
@@ -353,6 +405,7 @@ impl Entities {
             x,
             y,
             content,
+            nickname,
         }: SpawnRequest,
         zone: u32,
         (owner, node): (PeerId, u32),
@@ -391,6 +444,7 @@ impl Entities {
                         y,
                         content,
                         from_client: client.is_some(),
+                        nickname,
                     })),
                 }
                 .encode_to_vec(),
@@ -488,6 +542,96 @@ mod tests {
     use x2::SIM_TICK;
     use x2::proto::{ZoneInfo, ZoneLayout};
 
+    #[test]
+    fn held_nickname_is_reserved_until_its_client_leaves() {
+        let mut entities = Entities::new(vec![]);
+        let at = Spawn {
+            nickname: "held".into(),
+            ..Default::default()
+        };
+        let gw = peer(100);
+        drop(entities.spawn((gw, 1), at.clone(), 0, None, layout));
+        let owner = Some((peer(1), 0));
+        let rejected: Vec<_> = entities
+            .spawn((gw, 2), at.clone(), 0, owner, layout)
+            .map(sent)
+            .collect();
+        assert_duplicate(&rejected, gw, 2);
+        drop(entities.client_left(gw, 1));
+        assert!(
+            entities
+                .spawn((gw, 2), at, 0, owner, layout)
+                .map(sent)
+                .any(|out| out == (To::Gw(gw), spawned(2, 0)))
+        );
+    }
+
+    fn assert_duplicate(out: &[(To, Body)], gw: PeerId, client: u32) {
+        assert!(
+            matches!(out, [(To::Gw(to), Body::ToClient(c))] if *to == gw && c.client == client && matches!(Packet::decode(c.payload.clone()).unwrap().body, Some(Body::SpawnRejected(r)) if r.reason() == x2::proto::spawn_rejected::Reason::Duplicate))
+        );
+    }
+
+    #[test]
+    fn spawn_list_reserves_resident_nicknames_before_nodes_join() {
+        let spawns =
+            x2::proto::Spawns::decode(&include_bytes!("../../../config/spawns.bin")[..]).unwrap();
+        let mut entities = Entities::new(spawns.spawns);
+        let gw = peer(100);
+        let at = Spawn {
+            nickname: "주민1".into(),
+            ..Default::default()
+        };
+        let out: Vec<_> = entities
+            .spawn((gw, 1), at, 0, None, layout)
+            .map(sent)
+            .collect();
+        assert_duplicate(&out, gw, 1);
+    }
+    #[test]
+    fn invalid_nicknames_are_rejected_without_consuming_ids() {
+        use x2::proto::spawn_rejected::Reason::{Duplicate, Empty, TooLong};
+        let mut entities = Entities::new(vec![]);
+        let mut request = |name: &str| {
+            entities
+                .spawn(
+                    (peer(100), 1),
+                    Spawn {
+                        nickname: name.into(),
+                        ..Default::default()
+                    },
+                    0,
+                    Some((peer(1), 0)),
+                    layout,
+                )
+                .map(sent)
+                .filter_map(|(_, body)| match body {
+                    Body::ToClient(c) if c.client == 1 => Packet::decode(c.payload).unwrap().body,
+                    _ => None,
+                })
+                .filter(|b| !matches!(b, Body::ZoneLayout(_)))
+                .collect::<Vec<_>>()
+        };
+        let rejected = |reason| {
+            vec![Body::SpawnRejected(x2::proto::SpawnRejected {
+                reason: reason as i32,
+            })]
+        };
+        for (name, reason) in [
+            ("", Empty),
+            ("  ", Empty),
+            ("가나다라마바사아자차카타파", TooLong),
+        ] {
+            assert_eq!(request(name), rejected(reason));
+        }
+        assert_eq!(
+            request(" 가나다라마바사아자차카타 "),
+            [Body::Spawned(Spawned { id: 0 })]
+        );
+        assert_eq!(request("가나다라마바사아자차카타"), rejected(Duplicate));
+        assert_eq!(request("new"), [Body::Spawned(Spawned { id: 1 })]);
+    }
+
     /// run처럼 (x, y)를 담은 구역의 소유 node에 client의 spawn을 넘긴다. node id는 0으로 둔다.
     fn spawn(
         entities: &mut Entities,
@@ -498,6 +642,7 @@ mod tests {
     ) -> Vec<Out> {
         let zone = zones.zone_of(x, y);
         let at = Spawn {
+            nickname: format!("n{}", entities.len()),
             x,
             y,
             ..Default::default()
@@ -545,6 +690,7 @@ mod tests {
                 id,
                 x,
                 y: 100.0,
+                nickname: format!("n{id}"),
                 content: Bytes::new(),
                 from_client: true,
             })
@@ -665,14 +811,16 @@ mod tests {
     #[test]
     fn a_held_spawn_goes_to_the_new_owner_of_its_zone() {
         let (zones, _) = owned_grid();
-        let npc = SpawnRequest {
-            client: None,
+        let npc = Spawn {
             x: 100.0,
             y: 100.0,
             content: Bytes::from_static(b"npc"),
+            nickname: "주민1".into(),
+            ..Default::default()
         };
         let mut entities = Entities::new(vec![npc]);
         let at = Spawn {
+            nickname: "held".into(),
             x: 600.0,
             y: 100.0,
             ..Default::default()
@@ -699,6 +847,7 @@ mod tests {
             y: 100.0,
             content: Bytes::from_static(b"npc"),
             from_client: false,
+            nickname: "주민1".into(),
         };
         assert_eq!(zone0, [(To::Node(peer(1)), Body::Spawn(npc))]);
         let player = Spawn {
@@ -707,6 +856,7 @@ mod tests {
             y: 100.0,
             content: Bytes::new(),
             from_client: true,
+            nickname: "held".into(),
         };
         assert_eq!(
             zone1,
@@ -727,6 +877,7 @@ mod tests {
         spawn(&mut entities, &zones, mine, 100.0, 100.0); // id 0
         spawn(&mut entities, &zones, other, 100.0, 100.0); // id 1
         let at = Spawn {
+            nickname: "held".into(),
             x: 600.0,
             y: 100.0,
             ..Default::default()
@@ -750,17 +901,19 @@ mod tests {
     fn a_disconnected_gw_despawns_its_clients_entities_and_cancels_their_held_spawns() {
         let (zones, _) = owned_grid();
         let (gone, stays) = (peer(100), peer(101));
-        let npc = SpawnRequest {
-            client: None,
+        let npc = Spawn {
+            nickname: "주민1".into(),
             x: 600.0,
             y: 100.0,
             content: Bytes::new(),
+            ..Default::default()
         };
         let mut entities = Entities::new(vec![npc]);
         spawn(&mut entities, &zones, (gone, 1), 100.0, 100.0); // id 0
         spawn(&mut entities, &zones, (gone, 2), 100.0, 100.0); // id 1
         spawn(&mut entities, &zones, (stays, 1), 100.0, 100.0); // id 2
         let at = Spawn {
+            nickname: "held".into(),
             x: 600.0,
             y: 100.0,
             ..Default::default()

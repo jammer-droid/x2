@@ -49,7 +49,14 @@ pub trait Game {
     type State: Message + Default + Clone;
     /// (x, y)에 만들 entity 하나의 게임 상태를 spawn 요청의 내용으로 만든다. id와 위치는 월드 계층이 정한다.
     /// from_client면 클라이언트가 요청한 것이다(hub가 표시한다). 게임은 출처마다 받을 내용을 정한다.
-    fn spawn(&mut self, x: f32, y: f32, content: Bytes, from_client: bool) -> Self::State;
+    fn spawn(
+        &mut self,
+        x: f32,
+        y: f32,
+        content: Bytes,
+        from_client: bool,
+        nickname: String,
+    ) -> Self::State;
     /// 클라이언트가 보낸 그 tick의 입력 내용을 entity의 게임 상태에 적는다. 권한 node가 step 앞에 부른다(docs/adr/0018).
     fn input(&mut self, state: &mut Self::State, content: Bytes);
     /// entity 메시지의 내용을 entity의 게임 상태에 적용한다. 권한 node가 tick 번호 tick의 시작에 step 앞에서 부른다(docs/adr/0023).
@@ -254,7 +261,8 @@ pub async fn run<G: Game>(
                             zone = Some(w.zone);
                             let labels = [("zone", w.zone.to_string())];
                             zone_metrics = Some((
-                                gauge!("entities_held", &labels),
+                                gauge!("zone_entities", &labels),
+                                gauge!("node_entities", &labels),
                                 histogram!(SIM_TICK_DURATION, &labels),
                                 histogram!(SIM_TICK_START_DELAY, &labels),
                             ));
@@ -279,7 +287,7 @@ pub async fn run<G: Game>(
                         }
                         Body::Spawn(s) => {
                             info!(id = s.id, x = s.x, y = s.y, tick = n, "spawn");
-                            entities.insert(s.id, Entity::new(s.x, s.y, game.spawn(s.x, s.y, s.content, s.from_client)));
+                            entities.insert(s.id, Entity::new(s.x, s.y, game.spawn(s.x, s.y, s.content, s.from_client, s.nickname)));
                         }
                         Body::Despawn(d) => {
                             info!(id = d.id, tick = n, "despawn");
@@ -402,10 +410,11 @@ pub async fn run<G: Game>(
                 }
                 // tick을 마치며 flush해 net tick을 기다리지 않고 보낸다.
                 let _ = hub.flush();
-                if let Some((held, duration, start_delay)) = &zone_metrics {
+                if let Some((zone_entities, node_entities, duration, start_delay)) = &zone_metrics {
                     duration.record(woke.elapsed());
                     start_delay.record(woke.duration_since(due));
-                    held.set(entities.len() as f64);
+                    zone_entities.set(entities.values().filter(|e| inside(e.x, e.y)).count() as f64);
+                    node_entities.set(entities.len() as f64);
                 }
                 n += 1;
             }
@@ -444,7 +453,14 @@ mod tests {
 
     impl Game for Greeter {
         type State = Count;
-        fn spawn(&mut self, _x: f32, _y: f32, _content: Bytes, _from_client: bool) -> Count {
+        fn spawn(
+            &mut self,
+            _x: f32,
+            _y: f32,
+            _content: Bytes,
+            _from_client: bool,
+            _nickname: String,
+        ) -> Count {
             Count::default()
         }
         fn input(&mut self, _state: &mut Count, _content: Bytes) {}
@@ -484,7 +500,14 @@ mod tests {
 
     impl Game for Witness {
         type State = Seen;
-        fn spawn(&mut self, _x: f32, _y: f32, _content: Bytes, _from_client: bool) -> Seen {
+        fn spawn(
+            &mut self,
+            _x: f32,
+            _y: f32,
+            _content: Bytes,
+            _from_client: bool,
+            _nickname: String,
+        ) -> Seen {
             Seen::default()
         }
         fn input(&mut self, _state: &mut Seen, _content: Bytes) {}
@@ -567,8 +590,7 @@ mod tests {
                         id,
                         x,
                         y,
-                        content: Bytes::new(),
-                        from_client: false,
+                        ..Default::default()
                     })
                 });
                 Ok([welcome, owner].into_iter().chain(spawns).collect())
@@ -586,19 +608,31 @@ mod tests {
             let body = next(&mut hub).await;
             if matches!(body, Body::Join(_)) {
                 let scrape = recorder.handle().render();
-                for name in ["entities_held", SIM_TICK_DURATION, SIM_TICK_START_DELAY] {
+                for name in [
+                    "zone_entities",
+                    "node_entities",
+                    SIM_TICK_DURATION,
+                    SIM_TICK_START_DELAY,
+                ] {
                     assert!(!scrape.contains(name), "{scrape}");
                 }
             }
             if matches!(body, Body::Update(_)) {
                 break;
             }
-            for reply in handshake(body, WORLD_MAX, &[(1, 10.0, 10.0)]).unwrap() {
+            for reply in handshake(body, 20.0, &[(1, 10.0, 10.0), (2, 20.0, 10.0)]).unwrap() {
                 to_node.send(from_hub(reply)).unwrap();
             }
         }
         let scrape = recorder.handle().render();
-        assert!(scrape.contains("entities_held{zone=\"17\"} 1"), "{scrape}");
+        assert!(
+            scrape.contains("zone_entities{zone=\"17\"} 1\n"),
+            "{scrape}"
+        );
+        assert!(
+            scrape.contains("node_entities{zone=\"17\"} 2\n"),
+            "{scrape}"
+        );
         for name in [SIM_TICK_DURATION, SIM_TICK_START_DELAY] {
             assert!(
                 scrape.contains(&format!("{name}_bucket{{zone=\"17\",le=\"0.05\"}} ")),

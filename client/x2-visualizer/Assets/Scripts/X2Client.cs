@@ -18,7 +18,7 @@ using X2;
 using X2.Visualizer;
 using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.PlayerInput과 이름이 겹친다.
 
-/// 로그인 화면에서 받은 주소의 gw에 붙어 맵을 받고, 맵을 그린 뒤에 내 플레이어를 spawn한다. 맵이 올 때까지는 로딩 화면이다.
+/// 로그인 화면에서 gw에 붙어 맵을 받고, 내 플레이어의 spawn이 받아들여지면 게임 화면을 연다.
 /// hub 시계에 맞춘 로직 tick마다 WASD로 누르고 있는 방향을 입력으로 보내고, 내 플레이어는 서버 답을 기다리지 않고 예측해 그린다.
 /// Space를 누르면 내 플레이어에게 공격 메시지를 보내고 서버 답을 기다리지 않고 공격하는 그림을 그린다.
 /// 다른 entity는 받은 EntityState로 그린다. 플레이어는 닌자 캐릭터로 그린다.
@@ -39,7 +39,7 @@ public partial class X2Client : MonoBehaviour
     [SerializeField] Texture2D floor, water, nature, house; // 타일 시트: 풀과 길, 물, 나무와 풀꽃, 건물
     [SerializeField] Texture2D plant, ripples, flag; // 움직이는 그림: 꽃, 물결, 깃발. 프레임 4장이 옆으로 놓여 있다.
     // 캐릭터들의 걷는 그림. 칸이 4×4이고, 열은 아래·위·왼쪽·오른쪽을 보는 그림, 행은 걷는 프레임이다.
-    // 플레이어는 닌자들 가운데, NPC는 캐릭터들 가운데 id로 하나를 고른다.
+    // 플레이어는 고른 캐릭터 스프라이트로, NPC는 id에 해당하는 그림으로 그린다.
     [SerializeField] Texture2D[] characters, ninjas;
     [SerializeField] Texture2D monsterPicture; // 몬스터도 캐릭터와 같은 4×4 걷는 시트를 쓴다.
     // 공격하는 그림. 32×32 프레임 4장이 옆으로 놓여 있고 오른쪽을 친다.
@@ -152,14 +152,19 @@ public partial class X2Client : MonoBehaviour
     readonly HashSet<Vector2Int> filled = new(); // 타일을 채운 조각의 번호
     IntPtr client;
     MapView view; // 서버가 준 맵. 받기 전에는 null이다.
-    bool spawnSent;
+    bool sendLogin, awaitingSpawn;
+    string requestedNickname, rejected;
+    uint selectedSprite, requestedSprite;
+    InputField address, nickname;
+    Button connect;
+    Image preview;
+    Text loginStatus;
     uint? mine; // 첫 Spawned로 받은 내 entity id
     Prediction prediction; // 내 플레이어의 예측. 첫 Spawned를 받으면 만든다.
     AudioSource combatAudio;
     Facing myFacing = Facing.Down; // 내 플레이어를 그린 보는 쪽. 예측하는 동안 로컬 입력의 방향으로 바꾼다.
     Camera cam;
-    Image loading; // 로딩 화면. 맵을 받으면 끈다.
-    Image login; // 로그인 화면. gw에 붙으면 끈다.
+    Image login; // 내 플레이어의 Spawned를 받을 때까지 켜 둔다.
     Image mapScreen; // 전체 맵 화면. 화면을 어둡게 덮는 바탕이고 M으로 켜고 끈다.
     RawImage fullMap; // 전체 맵 화면 안의 맵 그림. 처음 켤 때 그린다.
     PlayerHpHud hpHud;
@@ -197,7 +202,7 @@ public partial class X2Client : MonoBehaviour
         for (int k = 0; k < slashes.Length; k++)
             slashes[k] = Sprite.Create(slash, new Rect(k * slash.height, 0, slash.height, slash.height), new Vector2(0.5f, 0.5f), 16, 0, SpriteMeshType.FullRect);
         var bar = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 4, 4), new Vector2(0, 0.5f), 4);
-        entityPictures = new EntityPictures(Array.ConvertAll(ninjas, Walk), Array.ConvertAll(characters, Walk), Walk(monsterPicture), slashes, bar);
+        entityPictures = new EntityPictures(Array.ConvertAll(ninjas, Walk), Array.ConvertAll(characters, Walk), Walk(monsterPicture), slashes, bar, theme.font);
         var grid = new GameObject("Map").AddComponent<Grid>();
         ground = Layer(grid, "Ground", 0);
         decor = Layer(grid, "Decor", 1);
@@ -253,32 +258,57 @@ public partial class X2Client : MonoBehaviour
         hpHud = new PlayerHpHud(canvas.transform, theme, bar, Margin);
         // 두 막대가 맵을 가리지 않게 그 높이만큼 아래를 비운다.
         area.offsetMin = new Vector2(panel.rect.width + 2 * Margin, hpHud.Height + 2 * Margin);
-        // 로딩 화면은 화면을 덮는 검은 바탕과 글자다. 전체 맵 화면보다 뒤에 만들어 그 위에 그린다.
-        loading = Cover<Image>("Loading", canvas.transform);
-        loading.color = Color.black;
-        theme.Label(loading.transform, "맵을 받는 중").alignment = TextAnchor.MiddleCenter;
-        // 로그인 화면은 화면을 덮는 검은 바탕과 가운데의 서버 주소 입력칸, [접속]이다. 로딩 화면보다 뒤에 만들어 그 위에 그린다.
         login = Cover<Image>("Login", canvas.transform);
         login.color = Color.black;
-        var form = theme.Row(theme.Panel(login.transform));
-        theme.Label(form, "서버");
-        var address = theme.Field(form, 200);
+        var form = theme.Panel(login.transform);
+        var server = theme.Row(form);
+        theme.Label(server, "서버");
+        address = theme.Field(server, 200);
         address.text = gwAddress;
-        theme.Button(form, "접속", () => Login(address.text));
+        var identity = theme.Row(form);
+        theme.Label(identity, "닉네임");
+        nickname = theme.Field(identity, 120);
+        var sprites = theme.Row(form);
+        theme.Label(sprites, "캐릭터 스프라이트");
+        preview = new GameObject("Preview").AddComponent<Image>();
+        preview.transform.SetParent(sprites, false);
+        preview.sprite = entityPictures.Preview(0);
+        theme.Button(sprites, "다음", () => SelectSprite((selectedSprite % (uint)ninjas.Length + 1) % (uint)ninjas.Length));
+        connect = theme.Button(form, "접속", () => Login(address.text, nickname.text, selectedSprite));
+        connect.interactable = false;
+        nickname.onValueChanged.AddListener(value => {
+            int end = 0;
+            for (int n = 0; end < value.Length && n < 12; n++)
+                end += char.IsSurrogatePair(value, end) ? 2 : 1;
+            if (end < value.Length) nickname.SetTextWithoutNotify(value.Substring(0, end));
+            connect.interactable = !sendLogin && !awaitingSpawn && !string.IsNullOrWhiteSpace(nickname.text);
+        });
+        loginStatus = theme.Label(form, "");
         OpenControl();
     }
 
-    /// 로그인 화면의 [접속]. 주소 gw에 붙고 로딩 화면으로 넘어간다. 주소를 읽지 못하면 로그인 화면에 남고 false다.
-    bool Login(string gw)
+    void SelectSprite(uint sprite)
     {
-        client = x2_connect(gw);
+        selectedSprite = sprite;
+        preview.sprite = entityPictures.Preview(sprite);
+    }
+
+    bool Login(string gw, string name, uint sprite)
+    {
         if (client == IntPtr.Zero)
         {
-            Debug.LogError($"x2_connect failed: {gw}");
-            return false;
+            client = x2_connect(gw);
+            if (client == IntPtr.Zero) return false;
+            gwAddress = address.text = gw;
+            address.interactable = false;
         }
-        gwAddress = gw;
-        login.gameObject.SetActive(false);
+        nickname.SetTextWithoutNotify(name);
+        requestedNickname = name;
+        requestedSprite = sprite;
+        SelectSprite(sprite);
+        sendLogin = true;
+        connect.interactable = false;
+        loginStatus.text = "접속 중";
         return true;
     }
 
@@ -336,7 +366,7 @@ public partial class X2Client : MonoBehaviour
         var npc = new Player { Npc = new Npc() }.ToByteString();
         foreach (var (x, y) in view.Scatter(pickedAt.x, pickedAt.y, n, SpawnRadius))
         {
-            var packet = new Packet { Spawn = new Spawn { X = x, Y = y, Content = npc } }.ToByteArray();
+            var packet = new Packet { Spawn = new Spawn { X = x, Y = y, Content = npc, Nickname = $"주민{UnityEngine.Random.Range(10000, 100000)}" } }.ToByteArray();
             x2_send(client, Ordered, packet, (UIntPtr)packet.Length);
         }
     }
@@ -436,13 +466,11 @@ public partial class X2Client : MonoBehaviour
             switch (packet.BodyCase)
             {
                 case Packet.BodyOneofCase.Map:
-                    // 받은 맵으로 얹는 그림과 전체 맵 그림의 가로세로 비를 정하고, 시작 지점 둘레의 타일을 먼저 채우고 로딩 화면을 걷는다.
                     view = new MapView(MapContent.Parser.ParseFrom(packet.Map.Content));
                     Props();
                     fullMap.GetComponent<AspectRatioFitter>().aspectRatio = (float)view.Width / view.Height;
                     cam.transform.position = new Vector3(view.Start.x, view.Start.y, -10);
                     FillAround(new Vector2(view.Start.x, view.Start.y));
-                    loading.gameObject.SetActive(false);
                     break;
                 case Packet.BodyOneofCase.EntityState:
                     // 맵을 받기 전에는 게임 화면이 없다(docs/adr/0017). node가 tick마다 모든 entity의 상태를 보내니 버려도 다음 것이 채운다.
@@ -455,11 +483,23 @@ public partial class X2Client : MonoBehaviour
                     if (mine == null)
                     {
                         mine = packet.Spawned.Id;
+                        awaitingSpawn = false;
+                        login.gameObject.SetActive(false);
                         prediction = new Prediction(view, packet.Spawned.Id, Debug.Log);
                         // Unreliable인 첫 상태가 Spawned보다 먼저 왔어도 곧바로 내 HUD를 보인다.
                         if (entities.TryGetValue(packet.Spawned.Id, out var existing))
                             hpHud.Show(existing.Received, view);
                         spawnButton.interactable = picked.enabled;
+                    }
+                    break;
+                case Packet.BodyOneofCase.SpawnRejected:
+                    rejected = packet.SpawnRejected.Reason.ToString();
+                    if (mine != null) Debug.LogWarning($"NPC spawn: {rejected}");
+                    else
+                    {
+                        awaitingSpawn = false;
+                        loginStatus.text = rejected;
+                        connect.interactable = !string.IsNullOrWhiteSpace(nickname.text);
                     }
                     break;
                 case Packet.BodyOneofCase.Despawn:
@@ -480,15 +520,35 @@ public partial class X2Client : MonoBehaviour
             Debug.LogWarning($"x2_poll: {n}, disconnected from {gwAddress}");
             x2_close(client);
             client = IntPtr.Zero;
+            if (mine == null)
+            {
+                sendLogin = awaitingSpawn = false;
+                view = null;
+                loginStatus.text = "연결 끊김";
+                address.interactable = true;
+                connect.interactable = !string.IsNullOrWhiteSpace(nickname.text);
+            }
             return;
         }
         // 맵을 받기 전에는 게임 화면에 들어가지 않는다(docs/adr/0017).
         if (view == null)
             return;
-        if (!spawnSent)
+        if (mine == null)
         {
-            var spawn = new Packet { Spawn = new Spawn { X = view.Start.x, Y = view.Start.y } }.ToByteArray();
-            spawnSent = x2_send(client, Ordered, spawn, (UIntPtr)spawn.Length) == X2_OK;
+            if (sendLogin)
+            {
+                var spawn = new Packet { Spawn = new Spawn { X = view.Start.x, Y = view.Start.y,
+                    Nickname = requestedNickname, Content = new Player { Sprite = requestedSprite }.ToByteString() } }.ToByteArray();
+                sendLogin = false;
+                int result = x2_send(client, Ordered, spawn, (UIntPtr)spawn.Length);
+                awaitingSpawn = result == X2_OK;
+                if (!awaitingSpawn)
+                {
+                    loginStatus.text = $"접속 요청 전송 실패 ({result})";
+                    connect.interactable = !string.IsNullOrWhiteSpace(nickname.text);
+                }
+            }
+            return;
         }
         ReadKeys();
         RunLogicTicks();

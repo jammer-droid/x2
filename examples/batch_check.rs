@@ -128,9 +128,13 @@ async fn main() -> Result<()> {
     };
 
     // 구역마다 같은 수가 가도록 x를 고르게 펴고 y는 아래 절반과 위 절반을 번갈아 고른다. 2×2 구역 배치에서는 entity 수가 4의 배수일 때 같다.
+    let first_name = rand::random::<u64>();
     for i in 0..entities {
         let spawn = Spawn {
-            id: 0,
+            nickname: format!(
+                "{:012x}",
+                first_name.wrapping_add(u64::from(i)) & 0xffff_ffff_ffff
+            ),
             x: WORLD_MAX * (i as f32 + 0.5) / entities as f32,
             y: WORLD_MAX * if i % 2 == 0 { 0.25 } else { 0.75 },
             ..Default::default()
@@ -152,8 +156,15 @@ async fn main() -> Result<()> {
 
     let mut spawned = HashSet::new();
     while spawned.len() < entities as usize {
-        if let Body::Spawned(s) = recv(&mut events).await? {
-            spawned.insert(s.id);
+        match recv(&mut events).await? {
+            Body::Spawned(s) => {
+                spawned.insert(s.id);
+            }
+            Body::SpawnRejected(r) => {
+                eprintln!("spawn rejected: {:?}", r.reason());
+                std::process::exit(1);
+            }
+            _ => {}
         }
     }
 
