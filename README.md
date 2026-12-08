@@ -29,8 +29,7 @@ flowchart LR
 cargo rustc --lib --release --crate-type cdylib && cp target/release/libx2.dylib client/x2-visualizer/Assets/Plugins/
 ```
 
-- 스프라이트(`Assets/Tiles`, `Assets/Characters`, `Assets/Effects`)는 [Ninja Adventure pack](https://pixel-boy.itch.io/ninja-adventure-asset-pack)(CC0)을 사용한다.
-- 몬스터 스프라이트(`Assets/Creatures`)는 Clint Bellanger의 [Tiny Creatures](https://opengameart.org/content/tiny-creatures)(CC0)를 사용한다.
+- 스프라이트(`Assets/Tiles`, `Assets/Characters`, `Assets/Creatures`, `Assets/Effects`)와 공격·피격 효과음(`Assets/Audio/Slash.wav`, `Assets/Audio/Hit1.wav`)은 Pixel-Boy와 AAA의 [Ninja Adventure pack](https://pixel-boy.itch.io/ninja-adventure-asset-pack)(CC0)을 사용한다.
 
 ### 툴(`tools/`)
 

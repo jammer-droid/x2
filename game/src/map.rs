@@ -1,5 +1,7 @@
 //! visualizer 게임의 맵을 만든다. 바닥을 깔고, 마을을 놓고, 남은 풀밭에 자연을 놓는다. 마을의 NPC와 사냥터의 몬스터를 두는 spawn 목록도 만든다.
 
+use std::sync::LazyLock;
+
 use prost::Message;
 use x2::SIM_TICK;
 use x2::proto::{Spawn, Spawns};
@@ -133,6 +135,13 @@ fn in_village(x: i32, y: i32, reach: i32) -> bool {
         .any(|&(cx, cy)| (x - cx).abs() <= reach && (y - cy).abs() <= reach)
 }
 
+/// 사냥터 안이거나, 사냥터에서 왼쪽이나 아래로 reach칸 안인가. 큰 그림은 놓인 칸에서 오른쪽과 위로 뻗어, 그 칸에 놓은 것이 사냥터를 덮는다.
+fn in_hunting_ground(x: i32, y: i32, reach: i32) -> bool {
+    GROUNDS.iter().any(|&(x0, y0, x1, y1)| {
+        (x0 as i32 - reach..=x1 as i32).contains(&x) && (y0 as i32 - reach..=y1 as i32).contains(&y)
+    })
+}
+
 /// 월드를 가로지르는 길 한가운데에서 가로나 세로로 reach칸 안인가
 fn by_road(x: i32, y: i32, reach: i32) -> bool {
     (x - START.0).abs() <= reach || (y - START.1).abs() <= reach
@@ -146,7 +155,7 @@ fn street(x: i32, y: i32) -> bool {
     })
 }
 
-/// kind가 맵에 놓이는 모양: 그림이 덮는 칸 수(가로, 세로)와 그 밑에 깔린 바닥.
+/// kind가 맵에 놓이는 모양: 그림이 덮는 칸 수(가로, 세로)와 그 밑에 깔린 바닥, 걸음을 막는지.
 /// 이 표가 원본이다. 맵 파일에 실어 클라이언트도 이것을 읽는다. 종류를 더하면 여기에 적어야 빌드된다.
 fn spec(kind: TileKind) -> TileSpec {
     let (width, height, ground) = match kind {
@@ -165,7 +174,32 @@ fn spec(kind: TileKind) -> TileSpec {
         width,
         height,
         ground: ground as i32,
+        blocks: matches!(kind, Water | Tree | BigTree | House | Shop),
     }
+}
+
+/// 막힌 칸들. (x, y) 칸이 y × SIZE + x번째다. 걸음을 막는 종류의 그림이 덮는 칸이 모두 막힌 칸이다.
+/// 맵을 만드는 데 debug 빌드로 1초쯤 들어, node가 시작할 때 한 번 펼친다. 클라이언트는 받은 맵에서 같은 것을 펼친다(MapView).
+pub static BLOCKED: LazyLock<Vec<bool>> = LazyLock::new(|| {
+    let map = generate();
+    let mut blocked = vec![false; map.tiles.len()];
+    for (i, &kind) in map.tiles.iter().enumerate() {
+        let spec = &map.kinds[kind as usize];
+        if spec.blocks {
+            for dy in 0..spec.height as usize {
+                for dx in 0..spec.width as usize {
+                    blocked[i + dy * SIZE as usize + dx] = true;
+                }
+            }
+        }
+    }
+    blocked
+});
+
+/// (x, y)가 막힌 칸 안인가. 월드 끝(WORLD_MAX)은 마지막 칸으로 본다.
+pub(crate) fn blocked(x: f32, y: f32) -> bool {
+    let cell = |v: f32| (v as i32).min(SIZE - 1);
+    BLOCKED[(cell(y) * SIZE + cell(x)) as usize]
 }
 
 struct Map {
@@ -174,7 +208,7 @@ struct Map {
 }
 
 impl Map {
-    /// 바닥을 깐다. 길은 3칸 폭이다. 물은 길과 마을에서 떨어진 곳에 고인다.
+    /// 바닥을 깐다. 길은 3칸 폭이다. 물은 길과 마을과 사냥터에서 떨어진 곳에 고인다.
     fn ground(&mut self) {
         for y in 0..SIZE {
             for x in 0..SIZE {
@@ -182,6 +216,7 @@ impl Map {
                     Road
                 } else if !by_road(x, y, 4)
                     && !in_village(x, y, VILLAGE)
+                    && !in_hunting_ground(x, y, 0)
                     && 0.7 * noise(x, y, 32, 1) + 0.3 * noise(x, y, 8, 2) > 0.72
                 {
                     Water
@@ -236,13 +271,15 @@ impl Map {
         for y in 0..SIZE {
             for x in 0..SIZE {
                 let h = hash(x, y);
-                let wild = !by_road(x, y, 4) && !in_village(x, y, VILLAGE);
+                // 사냥터에는 나무를 두지 않는다. 몬스터가 사냥터 어디서든 되살아나 걷는다.
+                let open = !by_road(x, y, 4) && !in_hunting_ground(x, y, 2);
+                let wild = open && !in_village(x, y, VILLAGE);
                 let wood = wild && 0.75 * noise(x, y, 48, 3) + 0.25 * noise(x, y, 12, 4) > 0.58;
                 let kind = if wood && y % 2 == 0 && (x + y / 2) % 2 == 0 && !h.is_multiple_of(7) {
                     Tree
                 } else if wild && h % 2500 == 3 {
                     BigTree
-                } else if !by_road(x, y, 4) && h % 300 == 4 {
+                } else if open && h % 300 == 4 {
                     Tree
                 } else if hash(x >> 4, y >> 4).is_multiple_of(4) && h % 5 == 1 {
                     Flower
@@ -317,18 +354,18 @@ fn noise(x: i32, y: i32, cell: i32, seed: i32) -> f32 {
     below + (above - below) * fy
 }
 
+/// 맵을 만드는 데 debug 빌드로 1초쯤 들어, 테스트들이 한 번 만든 것을 나눠 본다.
+#[cfg(test)]
+pub(crate) static MAP: LazyLock<MapContent> = LazyLock::new(generate);
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use prost::Message;
     use std::collections::BTreeMap;
-    use std::sync::LazyLock;
     use x2::net::MAX_LARGE_LEN;
     use x2::proto::packet::Body;
     use x2::proto::{Map, Packet};
-
-    /// 맵을 만드는 데 debug 빌드로 1초쯤 들어, 테스트들이 한 번 만든 것을 나눠 본다.
-    static MAP: LazyLock<MapContent> = LazyLock::new(generate);
 
     fn at(x: i32, y: i32) -> u8 {
         MAP.tiles[(y * SIZE + x) as usize]
@@ -455,6 +492,52 @@ mod tests {
     #[test]
     fn generating_twice_gives_the_same_map() {
         assert!(generate() == *MAP);
+    }
+
+    /// 사냥터 안에는 막힌 칸이 없다. 몬스터는 사냥터의 아무 데서나 생기고 되살아난다.
+    #[test]
+    fn hunting_grounds_have_no_blocked_tile() {
+        for (x0, y0, x1, y1) in GROUNDS {
+            for y in y0 as i32..=y1 as i32 {
+                for x in x0 as i32..=x1 as i32 {
+                    assert!(!blocked(x as f32, y as f32), "({x}, {y})");
+                }
+            }
+        }
+    }
+
+    /// spawn 목록의 모든 자리는 막힌 칸이 아니다.
+    #[test]
+    fn nothing_spawns_on_a_blocked_tile() {
+        for s in spawns().spawns {
+            assert!(!blocked(s.x, s.y), "({}, {})", s.x, s.y);
+        }
+    }
+
+    /// 걸음을 막는 그림이 덮는 칸만 막힌다. 꽃과 시작 지점에서는 걸을 수 있다.
+    #[test]
+    fn only_tiles_covered_by_blocking_pictures_are_blocked() {
+        let mut blocking = 0;
+        for y in 0..SIZE {
+            for x in 0..SIZE {
+                let kind = at(x, y);
+                if kind == Flower as u8 {
+                    assert!(!blocked(x as f32, y as f32), "꽃 ({x}, {y})");
+                }
+                let spec = kind_spec(kind);
+                if !spec.blocks {
+                    continue;
+                }
+                for cy in y..y + spec.height as i32 {
+                    for cx in x..x + spec.width as i32 {
+                        assert!(blocked(cx as f32 + 0.5, cy as f32 + 0.5), "({cx}, {cy})");
+                        blocking += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(BLOCKED.iter().filter(|&&b| b).count(), blocking);
+        assert!(!blocked(START.0 as f32, START.1 as f32));
     }
 
     #[test]

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Google.Protobuf;
 using X2.Visualizer;
 
@@ -24,9 +25,11 @@ public class MapView
     static readonly (int x, int y)[] around = { (0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1) };
 
     readonly ByteString tiles; // (x, y) 칸의 타일 종류가 y × Width + x번째 바이트다.
-    readonly TileSpec[] specs; // 타일 종류마다 그림이 덮는 칸 수와 그 밑에 깔린 바닥. TileKind 순서다.
+    readonly TileSpec[] specs; // 타일 종류마다 그림이 덮는 칸 수와 그 밑에 깔린 바닥, 걸음을 막는지. TileKind 순서다.
+    readonly bool[] blocked; // 막힌 칸. (x, y) 칸이 y × Width + x번째다. 걸음을 막는 종류의 그림이 덮는 칸이 모두 막힌 칸이다.
     readonly int reach; // 그림이 가장 큰 타일 종류의 한 변(타일)
     readonly float speed; // 맵에 실려 온 서버의 걸음 속도(1초에 가는 칸 수)
+    bool[] reachable; // 시작 지점에서 걸어 닿는 칸. 처음 흩을 때 채운다.
 
     static MapView()
     {
@@ -52,6 +55,15 @@ public class MapView
         SimTick = content.SimTick;
         AttackTicks = content.AttackTicks;
         MaxHp = content.MaxHp;
+        blocked = new bool[Width * Height];
+        for (int i = 0; i < tiles.Length; i++)
+        {
+            var spec = specs[tiles[i]];
+            if (spec.Blocks)
+                for (int dy = 0; dy < spec.Height; dy++)
+                    for (int dx = 0; dx < spec.Width; dx++)
+                        blocked[i + dy * Width + dx] = true;
+        }
     }
 
     /// 맵에 적힌 가로세로 칸 수. 월드 끝이기도 하다.
@@ -77,11 +89,12 @@ public class MapView
     };
 
     /// 서버의 걸음(game/src/visualizer.rs의 step)을 옮긴 것: 한 sim tick에 네 방향 가운데 하나로 맵에 실려 온 속도 × sim tick칸 가고,
-    /// 월드 끝(맵 크기)에서 멈춘다. 장애물이 생기면 서버와 같은 맵으로 같은 검사를 여기서 한다.
+    /// 월드 끝(맵 크기)에서 멈춘다. 한 걸음이 닿을 자리가 막힌 칸이면 걷지 않는다.
     public (float x, float y) Step(float x, float y, Direction direction)
     {
         var (dx, dy) = Toward(direction);
-        return (Math.Clamp(x + dx * speed * SimTick, 0, Width), Math.Clamp(y + dy * speed * SimTick, 0, Height));
+        float nx = Math.Clamp(x + dx * speed * SimTick, 0, Width), ny = Math.Clamp(y + dy * speed * SimTick, 0, Height);
+        return blocked[Cell(nx, ny)] ? (x, y) : (nx, ny);
     }
 
     /// attackUntil에 끝나는 공격이 시작된 뒤, tick에서 since tick이 더 지난 때까지 지난 tick 수. 공격이 시작되기 전이면 음수다.
@@ -98,16 +111,57 @@ public class MapView
 
     /// (x, y)에서 radius 안에 고르게 흩은 count개의 서로 다른 자리. 해바라기 씨처럼 안에서부터 황금각만큼 돌며 놓는다.
     /// 월드 밖으로 나간 자리는 월드 끝에 비춰 안으로 들인다. 비춘 자리는 (x, y)에 더 가까워 radius 안에 남는다.
+    /// 시작 지점에서 걸어 닿는 칸의 자리만 고른다. 걸러서 모자라면 같은 radius 안에 더 촘촘히 흩어 count개를 채운다.
+    /// 닿는 칸이 드물어 count의 64배를 흩고도 모자라면 찾은 만큼만 준다.
     public (float x, float y)[] Scatter(float x, float y, int count, float radius)
     {
-        var at = new (float, float)[count];
-        for (int i = 0; i < count; i++)
+        reachable ??= Reachable();
+        var at = new List<(float, float)>(count);
+        for (long seeds = count; ; seeds = at.Count == 0 ? seeds * 2 : seeds * count / at.Count + 1)
         {
-            double r = radius * Math.Sqrt((i + 0.5) / count), angle = i * Math.PI * (3 - Math.Sqrt(5));
-            at[i] = (Fold(x + (float)(r * Math.Cos(angle)), Width), Fold(y + (float)(r * Math.Sin(angle)), Height));
+            at.Clear();
+            for (long i = 0; i < seeds && at.Count < count; i++)
+            {
+                double r = radius * Math.Sqrt((i + 0.5) / seeds), angle = i * Math.PI * (3 - Math.Sqrt(5));
+                float px = Fold(x + (float)(r * Math.Cos(angle)), Width), py = Fold(y + (float)(r * Math.Sin(angle)), Height);
+                if (reachable[Cell(px, py)])
+                    at.Add((px, py));
+            }
+            if (at.Count == count || seeds >= count * 64L)
+                return at.ToArray();
         }
-        return at;
     }
+
+    /// 시작 지점에서 막힌 칸을 지나지 않고 상하좌우로 걸어 닿는 칸들. (x, y) 칸이 y × Width + x번째다.
+    bool[] Reachable()
+    {
+        var reached = new bool[blocked.Length];
+        var open = new Stack<int>();
+        void Reach(int i)
+        {
+            if (blocked[i] || reached[i])
+                return;
+            reached[i] = true;
+            open.Push(i);
+        }
+        Reach(Start.y * Width + Start.x);
+        while (open.Count > 0)
+        {
+            int i = open.Pop(), x = i % Width;
+            if (x > 0)
+                Reach(i - 1);
+            if (x < Width - 1)
+                Reach(i + 1);
+            if (i >= Width)
+                Reach(i - Width);
+            if (i + Width < reached.Length)
+                Reach(i + Width);
+        }
+        return reached;
+    }
+
+    /// (x, y)가 든 칸의 번호. 월드 끝은 마지막 칸으로 본다.
+    int Cell(float x, float y) => Math.Min((int)y, Height - 1) * Width + Math.Min((int)x, Width - 1);
 
     static float Fold(float v, float max) => v < 0 ? -v : v > max ? 2 * max - v : v;
 

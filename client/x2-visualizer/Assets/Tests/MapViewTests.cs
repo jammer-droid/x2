@@ -10,7 +10,7 @@ public class MapViewTests
     // 이웃의 비트. 위부터 시계 방향이다.
     const int N = 1, NE = 2, E = 4, SE = 8, S = 16, SW = 32, W = 64, NW = 128;
 
-    // 글자로 그린 맵의 글자마다 타일 종류. 조각상은 길 위에 서고, 큰 나무는 2×2, 집은 3×2다.
+    // 글자로 그린 맵의 글자마다 타일 종류. 조각상은 길 위에 서고, 큰 나무는 2×2, 집은 3×2다. 물과 큰 나무와 집이 걸음을 막는다. 한 tick에 0.25칸 간다.
     static readonly (char letter, TileKind kind)[] letters =
     {
         ('.', TileKind.Grass), ('#', TileKind.Road), ('~', TileKind.Water), ('s', TileKind.Statue), ('*', TileKind.Flower),
@@ -25,23 +25,27 @@ public class MapViewTests
         for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
                 tiles[y * width + x] = (byte)letters.First(l => l.letter == rows[height - 1 - y][x]).kind;
-        var content = new MapContent { Tiles = ByteString.CopyFrom(tiles), Width = (uint)width, Height = (uint)height };
+        var content = new MapContent
+        {
+            Tiles = ByteString.CopyFrom(tiles), Width = (uint)width, Height = (uint)height, Speed = 4, SimTick = 0.0625f,
+        };
         foreach (TileKind kind in Enum.GetValues(typeof(TileKind)))
             content.Kinds.Add(new TileSpec { Kind = kind, Width = 1, Height = 1, Ground = TileKind.Grass });
         Spec(content, TileKind.Road, 1, 1, TileKind.Road);
-        Spec(content, TileKind.Water, 1, 1, TileKind.Water);
+        Spec(content, TileKind.Water, 1, 1, TileKind.Water, true);
         Spec(content, TileKind.Statue, 1, 1, TileKind.Road);
-        Spec(content, TileKind.BigTree, 2, 2, TileKind.Grass);
-        Spec(content, TileKind.House, 3, 2, TileKind.Grass);
+        Spec(content, TileKind.BigTree, 2, 2, TileKind.Grass, true);
+        Spec(content, TileKind.House, 3, 2, TileKind.Grass, true);
         return new MapView(content);
     }
 
-    static void Spec(MapContent content, TileKind kind, uint width, uint height, TileKind ground)
+    static void Spec(MapContent content, TileKind kind, uint width, uint height, TileKind ground, bool blocks = false)
     {
         var spec = content.Kinds[(int)kind];
         spec.Width = width;
         spec.Height = height;
         spec.Ground = ground;
+        spec.Blocks = blocks;
     }
 
     /// 맵 전체에서 보이는 타일 종류를 Map의 글자로 되그린 것. 첫 줄이 맨 위다.
@@ -175,6 +179,21 @@ public class MapViewTests
     }
 
     [Test]
+    public void StepStandsBeforeEveryTileABlockingThingCoversAndWalksOverTheRest()
+    {
+        var map = Map(
+            "......",
+            "H.....",
+            "...T..",
+            "#*~...");
+        // 길에서 꽃을 지나 물 앞에 선다.
+        Assert.AreEqual((1.75f, 0.5f), map.Walk(0.5f, 0.5f, Direction.Right, 0, 10));
+        // 큰 나무와 집은 적힌 칸이 아닌 덮인 칸에서도 막는다.
+        Assert.AreEqual((4.5f, 3f), map.Walk(4.5f, 3.5f, Direction.Down, 0, 10));
+        Assert.AreEqual((3f, 3.5f), map.Walk(3.5f, 3.5f, Direction.Left, 0, 10));
+    }
+
+    [Test]
     public void ChunksReachLeftAndDownByTheBiggestThing()
     {
         // 75×75칸은 조각 3×3이다. 가장 큰 것은 집이고 한 변이 3칸이다.
@@ -200,6 +219,7 @@ public class MapViewTests
     /// width×height 풀밭. 한 tick에 0.25칸 간다.
     static MapView Field(int width, int height) => new(new MapContent
     {
+        Kinds = { new TileSpec { Kind = TileKind.Grass, Width = 1, Height = 1 } },
         Tiles = ByteString.CopyFrom(new byte[width * height]), Width = (uint)width, Height = (uint)height, Speed = 4, SimTick = 0.0625f,
     });
 
@@ -243,5 +263,28 @@ public class MapViewTests
                 Assert.That(Math.Sqrt((px - x) * (px - x) + (py - y) * (py - y)), Is.LessThanOrEqualTo(20), $"({px}, {py}) from ({x}, {y})");
             }
         }
+    }
+
+    [Test]
+    public void ScatterFillsTheCountFromTilesReachableFromTheStart()
+    {
+        // 물이 둘러싼 빈틈은 막히지 않았지만 시작 지점 (0, 0)에서 걸어 닿지 못한다.
+        var map = Map(
+            "............",
+            "....~~~~~...",
+            "....~...~...",
+            "....~...~...",
+            "....~~~~~...",
+            "............");
+        var at = map.Scatter(6.5f, 3, 30, 5);
+        Assert.AreEqual(30, at.Length);
+        Assert.AreEqual(30, at.Distinct().Count());
+        foreach (var (px, py) in at)
+        {
+            Assert.IsFalse(px >= 4 && px < 9 && py >= 1 && py < 5, $"({px}, {py})");
+            Assert.That(Math.Sqrt((px - 6.5f) * (px - 6.5f) + (py - 3) * (py - 3)), Is.LessThanOrEqualTo(5), $"({px}, {py})");
+        }
+        // 반경 안이 모두 빈틈이면 놓을 자리가 없다.
+        Assert.IsEmpty(map.Scatter(6.5f, 3, 10, 1));
     }
 }
