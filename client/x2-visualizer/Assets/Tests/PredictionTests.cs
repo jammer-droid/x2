@@ -23,6 +23,25 @@ public class PredictionTests
     static Player Alive(Direction direction) => new() { Direction = direction, Hp = 100 };
 
     [Test]
+    public void StopsAtTheLatestNpcPositionAndCanWalkOutOfOverlap()
+    {
+        var map = TestMap.Create();
+        var npc = new EntityView(map);
+        map.Npcs.Add(npc);
+        var deadNpc = new Player { Npc = new Npc() };
+        npc.Receive(new X2.EntityState { Update = At(10, 8.25f, 5) }, deadNpc, 0);
+        npc.Receive(new X2.EntityState { Update = At(9, 20, 5) }, deadNpc, 0);
+        var prediction = new Prediction(map, Me, _ => { });
+        prediction.Receive(At(10, 5, 5), Alive(Direction.Right));
+        prediction.Run(14, 1, 0, Direction.Right);
+        Assert.AreEqual((6f, 5f), prediction.At);
+
+        npc.Receive(new X2.EntityState { Update = At(15, 6.25f, 5) }, deadNpc, 1);
+        prediction.Run(15, 1, 0, Direction.Left);
+        Assert.AreEqual((5f, 5f), prediction.At);
+    }
+
+    [Test]
     public void AfterALongPauseRestartsFromTheServerPositionWithoutSendingTheSkippedTicks()
     {
         var prediction = Start();

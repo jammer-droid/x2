@@ -29,6 +29,8 @@ public class MapView
     readonly bool[] blocked; // 막힌 칸. (x, y) 칸이 y × Width + x번째다.
     readonly int reach; // 그림이 가장 큰 타일 종류의 한 변(타일)
     readonly float speed; // 맵에 실려 온 서버의 걸음 속도(1초에 가는 칸 수)
+    public readonly List<EntityView> Npcs = new();
+    readonly float npcSpacingSquared;
     bool[] reachable; // 시작 지점에서 걸어 닿는 칸. 처음 흩을 때 채운다.
 
     static MapView()
@@ -51,6 +53,7 @@ public class MapView
         Width = (int)content.Width;
         Height = (int)content.Height;
         Start = ((int)content.StartX, (int)content.StartY);
+        npcSpacingSquared = content.NpcSpacing * content.NpcSpacing;
         speed = content.Speed;
         SimTick = content.SimTick;
         AttackTicks = content.AttackTicks;
@@ -97,7 +100,16 @@ public class MapView
     {
         var (dx, dy) = Toward(direction);
         float nx = Math.Clamp(x + dx * speed * SimTick, 0, Width), ny = Math.Clamp(y + dy * speed * SimTick, 0, Height);
-        return blocked[Cell(nx, ny)] ? (x, y) : (nx, ny);
+        if ((nx == x && ny == y) || blocked[Cell(nx, ny)])
+            return (x, y);
+        foreach (var npc in Npcs)
+        {
+            var (ox, oy) = npc.LatestPosition;
+            float rx = nx - ox, ry = ny - oy;
+            if (rx * rx + ry * ry < npcSpacingSquared && dx * (ox - x) + dy * (oy - y) > 0)
+                return (x, y);
+        }
+        return (nx, ny);
     }
 
     /// attackUntil에 끝나는 공격이 시작된 뒤, tick에서 since tick이 더 지난 때까지 지난 tick 수. 공격이 시작되기 전이면 음수다.
