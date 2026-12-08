@@ -83,6 +83,7 @@ pub struct Entities {
     heads: BytesMut,
     receivers: Vec<PeerId>, // Update 하나의 새 위치를 받을 node. Update마다 비우고 다시 쓴다.
     updates_received: Counter,
+    update_tick_gaps: Counter,
     unknown_id: Dropped,
     not_authority: Dropped,
     late_or_duplicate: Dropped,
@@ -115,6 +116,7 @@ impl Entities {
             heads: BytesMut::with_capacity(HEAD_BUF),
             receivers: Vec::new(),
             updates_received: counter!("updates_received_total"),
+            update_tick_gaps: counter!("update_tick_gaps_total"),
             // 이유마다 미리 등록해 0부터 낸다. 처음 나타난 시계열의 첫 증가는 rate에 잡히지 않는다.
             unknown_id: Dropped::new("unknown_id"),
             not_authority: Dropped::new("not_authority"),
@@ -330,6 +332,10 @@ impl Entities {
         });
         if to != from {
             info!(id = u.id, from, to, tick = u.tick, "zone crossed");
+        }
+        // spawn 때의 tick 0은 받아들인 Update가 아니다.
+        if e.update.tick != 0 && u.tick - e.update.tick - 1 > 2 {
+            self.update_tick_gaps.increment(1);
         }
         e.update = u;
         Ok(self.out.drain(..))
@@ -953,6 +959,37 @@ mod tests {
         }
         .encode_to_vec()
         .into()
+    }
+
+    #[test]
+    fn tick_gaps_count_only_when_more_than_two_ticks_are_missing() {
+        let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
+        let handle = recorder.handle();
+        metrics::with_local_recorder(&recorder, || {
+            let (zones, now) = owned_grid();
+            let first = now / SIM_TICK.as_micros() as u64 + 1;
+            let mut entities = Entities::new(Vec::new());
+            let assert_count = |count| {
+                let expected = format!("update_tick_gaps_total {count}");
+                assert!(handle.render().lines().any(|line| line == expected));
+            };
+            assert_count(0);
+            spawn(&mut entities, &zones, (peer(100), 1), 100.0, 100.0);
+            for (tick, count) in [(first, 0), (first + 3, 0), (first + 7, 1)] {
+                let u = Update {
+                    tick,
+                    x: 100.0,
+                    y: 100.0,
+                    ..Default::default()
+                };
+                drop(
+                    entities
+                        .update(&zones, peer(1), payload(&u), u, tick)
+                        .unwrap(),
+                );
+                assert_count(count);
+            }
+        });
     }
 
     /// 권한 node가 보낸 제때의 Update만 받아 gw에 넘기고 table을 고친다. 버리는 이유가 여럿이면 없는 id, 권한 node 아님, 늦음·중복, 너무 앞섬, 필드 하나가 아님의 순서로 처음 걸린 것이다.
