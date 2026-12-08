@@ -24,6 +24,7 @@ services:
   hub:
     image: ubuntu:24.04
     command: /x2/hub --config /hub.toml
+    ports: ["127.0.0.1:19004:9004/tcp"]
     volumes:
       - ../../target/aarch64-unknown-linux-gnu/release:/x2:ro
       - ./hub.toml:/hub.toml:ro
