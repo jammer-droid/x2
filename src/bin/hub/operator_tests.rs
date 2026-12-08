@@ -118,7 +118,7 @@ async fn only_operator_requests_change_layout_and_notify_observers() {
     let (gw, gw_events) = entrance(GW_TIMEOUT).await;
     let (zones, entities) = world();
     let (node_events, nodes) = mpsc::unbounded_channel();
-    tokio::spawn(run(zones, nodes, gw_events, events, entities));
+    tokio::spawn(run(zones, nodes, gw_events, events, entities, None));
     let mut observer = FrameReader::new(TcpStream::connect(addr).await.unwrap());
     assert!(
         matches!(receive(&mut observer).await, Body::ZoneLayout(layout) if layout.zones.len() == 3 && layout.standby_nodes == 0)
@@ -204,6 +204,7 @@ async fn requests_without_standby_nodes_return_the_reason() {
         mpsc::unbounded_channel().1,
         events,
         entities,
+        None,
     ));
     let (read, write) = TcpStream::connect(addr).await.unwrap().into_split();
     let mut reader = FrameReader::new(read);

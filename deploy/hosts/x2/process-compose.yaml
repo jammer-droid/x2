@@ -17,9 +17,9 @@ processes:
 
   node:
     command: /opt/x2/bin/node --config /opt/x2/config/node.toml
-    replicas: 2 # 구역보다 더 띄우면 대기 node가 된다.
+    replicas: 2 # 처음 구역 배치의 구역 수. 대기 node는 hub가 더 띄운다(docs/adr/0025).
     depends_on:
       hub:
         condition: process_log_ready
     availability:
-      restart: always
+      restart: on_failure # 구역을 넘기고 0으로 끝난 node는 다시 뜨지 않는다.

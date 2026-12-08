@@ -24,9 +24,9 @@ processes: # processes에 작성한 build, hub, gw, node가 TUI에 표시된다.
 
   node:
     command: ./target/debug/node --config config/node-$${PC_REPLICA_NUM}.toml # replica마다 파일 하나
-    replicas: 4 # config/hub.toml의 구역 수만큼 같은 명령을 실행한다.
+    replicas: 4 # config/hub.toml의 구역 수만큼 같은 명령을 실행한다. 대기 node는 hub가 더 띄운다(docs/adr/0025).
     depends_on:
       hub:
         condition: process_log_ready # ready_log_line 출력을 기다린다.
     availability:
-      restart: always
+      restart: on_failure # 구역을 넘기고 0으로 끝난 node는 다시 뜨지 않는다.

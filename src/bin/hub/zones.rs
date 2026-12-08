@@ -354,12 +354,9 @@ impl Zones {
             n.node = Some(node);
             n.zone
         } else {
-            let z = self.slots.iter().enumerate().position(|(z, s)| {
-                s.in_layout(LATEST..=LATEST)
-                    && s.owner.node.is_none()
-                    && s.owner.from_tick <= now / TICK_US
-                    && !self.procedures.iter().any(|p| p.holds(z))
-            })?;
+            let (z, _) = self
+                .unowned()
+                .find(|(_, s)| s.owner.from_tick <= now / TICK_US)?;
             let mut p = Procedure::new(vec![z], [z]);
             p.new[0].node = Some(node);
             self.procedures.push(p);
@@ -371,16 +368,29 @@ impl Zones {
 
     pub fn next_assignment_time(&self) -> Option<u64> {
         self.standby.front()?;
-        self.slots
-            .iter()
-            .enumerate()
-            .filter(|(z, s)| {
-                s.in_layout(LATEST..=LATEST)
-                    && s.owner.node.is_none()
-                    && !self.procedures.iter().any(|p| p.holds(*z))
-            })
+        self.unowned()
             .map(|(_, s)| s.owner.from_tick * TICK_US)
             .min()
+    }
+
+    /// 대기 node를 기다리는 자리 수. 진행 중인 절차에서 node가 없는 새 구역과, 절차 밖에서 소유 node가 없는 구역이다.
+    pub fn vacancies(&self) -> u32 {
+        let new = self
+            .procedures
+            .iter()
+            .flat_map(|p| &p.new)
+            .filter(|n| n.node.is_none())
+            .count();
+        (new + self.unowned().count()) as u32
+    }
+
+    /// 절차 밖에서 가장 최근 구역 배치의 소유 node가 없는 구역
+    fn unowned(&self) -> impl Iterator<Item = (usize, &Slot)> {
+        self.slots.iter().enumerate().filter(|(z, s)| {
+            s.in_layout(LATEST..=LATEST)
+                && s.owner.node.is_none()
+                && !self.procedures.iter().any(|p| p.holds(*z))
+        })
     }
 
     pub fn replace(&mut self, zone: u32, now: u64) -> Result<(), Rejected> {

@@ -16,6 +16,7 @@ metrics = "0.24.6" # metrics-process가 ^0.24를 요구한다.
 # CPU 시간을 정수 초 counter 대신 f64 gauge로 낸다. 1초 scrape에서 정수 초로는 CPU 사용률이 계단이 된다.
 metrics-process = { version = "2.4.3", features = ["use-gauge-on-cpu-seconds-total"] }
 metrics-exporter-prometheus = { version = "0.18.3", default-features = false, features = ["http-listener"] }
+serde_json = "1.0.157" # hub가 process-compose의 프로세스 목록을 읽는다.
 
 [dev-dependencies]
 rand = "0.10.4"

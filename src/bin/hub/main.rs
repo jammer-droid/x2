@@ -1,4 +1,5 @@
 mod entities;
+mod launcher;
 mod zones;
 
 use std::collections::HashMap;
@@ -7,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use entities::{Entities, Out, SpawnRequest, To};
+use launcher::Launcher;
 use metrics::gauge;
 use prost::Message;
 use serde::Deserialize;
@@ -36,13 +38,14 @@ const OPERATOR_IDLE: Duration = Duration::from_secs(100 * 365 * 24 * 3600);
 #[derive(Deserialize)]
 #[serde(default)]
 struct Config {
-    node_addr: String,                // node가 붙는 bind 주소
-    gw_addr: String,                  // gw가 붙는 bind 주소
-    operator_addr: String,            // 운영자가 붙는 TCP bind 주소
-    zones: Vec<Zone>,                 // 처음 구역 배치. 목록 순서가 구역 번호다.
-    metrics_addr: Option<SocketAddr>, // `/metrics`를 여는 주소. 없으면 열지 않는다.
-    spawns: Option<String>,           // 시작할 때 읽을 spawn 목록 파일. 없으면 읽지 않는다(0021).
-    halo: f32,                        // halo의 폭(0022)
+    node_addr: String,                  // node가 붙는 bind 주소
+    gw_addr: String,                    // gw가 붙는 bind 주소
+    operator_addr: String,              // 운영자가 붙는 TCP bind 주소
+    zones: Vec<Zone>,                   // 처음 구역 배치. 목록 순서가 구역 번호다.
+    metrics_addr: Option<SocketAddr>,   // `/metrics`를 여는 주소. 없으면 열지 않는다.
+    spawns: Option<String>,             // 시작할 때 읽을 spawn 목록 파일. 없으면 읽지 않는다(0021).
+    halo: f32,                          // halo의 폭(0022)
+    launcher: Option<launcher::Config>, // 대기 node를 채울 process-compose. 없으면 node를 띄우지 않는다(0025).
 }
 
 impl Default for Config {
@@ -58,6 +61,7 @@ impl Default for Config {
             metrics_addr: None,
             spawns: None,
             halo: 16.0,
+            launcher: None,
         }
     }
 }
@@ -107,6 +111,16 @@ fn assign_nodes(
         }
     }
     zones.next_assignment_time()
+}
+
+/// 구역을 맡은 node와 대기 node를 기다리는 자리로 바라는 node 수를 launcher에 알린다.
+fn want_nodes(launcher: &Option<Launcher>, zones: &Zones, nodes: &HashMap<PeerId, Node>) {
+    if let Some(l) = launcher {
+        l.want(
+            nodes.values().filter(|n| n.assigned).count() as u32,
+            zones.vacancies(),
+        );
+    }
 }
 
 /// tick에 끝나지 않은 구역 배치와 생길 구역을 담은 ZoneLayout Packet
@@ -282,6 +296,7 @@ async fn run(
     mut gw_events: mpsc::UnboundedReceiver<Event>,
     mut operator_events: mpsc::UnboundedReceiver<Event>,
     mut entities: Entities,
+    launcher: Option<Launcher>,
 ) {
     let start = Instant::now(); // hub 시계의 0. tick 번호 = 흐른 시간 ÷ SIM_TICK
     let micros = || start.elapsed().as_micros() as u64;
@@ -292,6 +307,7 @@ async fn run(
     let mut operators = HashMap::new();
     let entity_count = gauge!("entities");
     let mut next_assignment: Option<u64> = None;
+    want_nodes(&launcher, &zones, &nodes);
     loop {
         tokio::select! {
             _ = async { tokio::time::sleep_until((start + Duration::from_micros(next_assignment.unwrap())).into()).await }, if next_assignment.is_some() => {
@@ -481,6 +497,7 @@ async fn run(
         }
         // entity table을 바꾸는 곳이 여럿이라 묶음마다 크기를 적는다.
         entity_count.set(entities.len() as f64);
+        want_nodes(&launcher, &zones, &nodes);
     }
 }
 
@@ -545,7 +562,16 @@ async fn main() -> Result<()> {
         OPERATOR_IDLE,
         mpsc::channel(1).0,
     ));
-    run(zones, node_rx, gw_rx, operator_rx, Entities::new(held)).await;
+    let launcher = config.launcher.map(Launcher::spawn);
+    run(
+        zones,
+        node_rx,
+        gw_rx,
+        operator_rx,
+        Entities::new(held),
+        launcher,
+    )
+    .await;
     operator_serve
         .await
         .expect("operator tcp::serve panicked")?;

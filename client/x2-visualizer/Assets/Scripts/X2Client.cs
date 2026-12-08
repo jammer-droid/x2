@@ -651,7 +651,7 @@ public class X2Client : MonoBehaviour
         }
     }
 
-    /// 부하 시험 환경에서 아직 뜨지 않은 node 서비스를 하나만 시작한다.
+    /// 부하 시험 환경에서 아직 뜨지 않았거나 끝난 node 서비스를 하나만 시작한다.
     async void ScaleOut()
     {
         scaleOutButton.interactable = false;

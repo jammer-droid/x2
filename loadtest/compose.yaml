@@ -10,7 +10,6 @@ x-x2: &x2
 
 x-node: &node
   <<: *x2
-  restart: always
   depends_on: [hub]
 
 services:
