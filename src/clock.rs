@@ -47,10 +47,10 @@ pub struct Sample {
 /// 묶음을 보내고 받는 즉시 답을 적어, 묶음마다 RTT가 가장 작은 답으로 offset을 정한다.
 pub struct Clock {
     start: Instant,
-    best: Option<Sample>,     // 모으는 묶음에서 RTT가 가장 작은 답
-    used: Option<Sample>,     // 쓰는 offset과 마지막 묶음의 RTT. 첫 동기화 전에는 None
-    batch_start: Option<u64>, // 이전 묶음의 늦은 답은 쓰지 않는다.
-    due: Instant,
+    best: Option<Sample>, // 모으는 묶음에서 RTT가 가장 작은 답
+    used: Option<Sample>, // 쓰는 offset과 마지막 묶음의 RTT. 첫 동기화 전에는 None
+    collecting: bool,     // 보낸 묶음의 답을 모으는 중. 마감하면 다음 묶음을 보낼 때까지 false
+    due: Instant,         // 모으는 묶음을 마감할 때, 마감한 뒤에는 다음 묶음을 보낼 때
 }
 
 impl Clock {
@@ -60,7 +60,7 @@ impl Clock {
             start,
             best: None,
             used: None,
-            batch_start: None,
+            collecting: false,
             due: Instant::now(),
         };
         clock.send(hub);
@@ -74,9 +74,6 @@ impl Clock {
 
     /// TimeSyncReply를 받는 즉시 부른다. 미루면 그 대기가 RTT에 섞인다.
     pub fn reply(&mut self, reply: TimeSyncReply) {
-        if self.batch_start.is_none_or(|t| reply.sender_time < t) {
-            return;
-        }
         let recv = micros(self.start);
         let rtt = recv - reply.sender_time;
         let offset = (reply.hub_time + rtt / 2) as i64 - recv as i64;
@@ -97,7 +94,8 @@ impl Clock {
                 _ => best,
             });
         }
-        if self.batch_start.take().is_some() && self.used.is_some() {
+        if self.collecting && self.used.is_some() {
+            self.collecting = false;
             self.due += RESYNC_EVERY - SYNC_WINDOW;
         } else {
             self.send(hub);
@@ -105,8 +103,9 @@ impl Clock {
         self.used
     }
 
+    /// TimeSync 묶음을 보내고 마감할 때를 정한다.
     fn send(&mut self, hub: &PeerSender) {
-        self.batch_start = Some(micros(self.start));
+        self.collecting = true;
         self.due = Instant::now() + SYNC_WINDOW;
         let (hub, start) = (hub.clone(), self.start);
         tokio::spawn(async move {
