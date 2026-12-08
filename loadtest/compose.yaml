@@ -11,6 +11,9 @@ x-x2: &x2
 x-node: &node
   <<: *x2
   depends_on: [hub]
+  labels: ["x2.loadtest.node"]
+  cpus: 1
+  mem_limit: 32m # 관측한 node RSS(최대 6 MiB)에 부하 여유를 둔다.
 
 services:
   hub:
@@ -21,6 +24,7 @@ services:
       - ../target/aarch64-unknown-linux-gnu/release:/x2:ro
       - ./config:/config:ro
       - ../config/spawns.bin:/spawns.bin:ro
+      - /var/run/docker.sock:/var/run/docker.sock
 
   # 호스트의 클라이언트는 colima VM의 주소로 붙는다(<VM 주소>:9003, X2-58). 맵은 로컬 실행과 같은 파일을 보낸다.
   gw:
@@ -46,22 +50,17 @@ services:
     <<: *node
     command: /x2/node --config /config/node-3.toml
 
-  # [증설]은 아직 뜨지 않은 node 서비스를 하나씩 시작한다.
   node-4:
     <<: *node
-    profiles: [scale]
     command: /x2/node --config /config/node-4.toml
   node-5:
     <<: *node
-    profiles: [scale]
     command: /x2/node --config /config/node-5.toml
   node-6:
     <<: *node
-    profiles: [scale]
     command: /x2/node --config /config/node-6.toml
   node-7:
     <<: *node
-    profiles: [scale]
     command: /x2/node --config /config/node-7.toml
 
   # 시험 도구. up으로는 뜨지 않고 docker compose run으로 돈다.

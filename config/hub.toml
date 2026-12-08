@@ -8,6 +8,7 @@ halo = 16                       # halo의 폭. node는 Welcome으로 받는다
 
 # 대기 node를 채울 process-compose(docs/adr/0025). 빼면 hub는 node를 띄우지 않는다.
 [launcher]
+mode = "process-compose"
 addr = "127.0.0.1:8080" # process-compose REST 주소
 standby = 2             # 늘 띄워 둘 대기 node 수. 분할 한 번이 둘을 쓴다
 max_nodes = 8           # node 프로세스 수 상한. 늘리면 config/node-N.toml과 monitoring/prometheus.yml의 수집 대상도 추가한다
