@@ -103,10 +103,8 @@ pub fn spawns() -> Spawns {
                 let y = y0 as i32 + ((h >> 16) % (y1 - y0) as u32) as i32;
                 let monster = Monster {
                     ground: ground as u32,
-                    ticks: 0,
                     seed: h | 1,
-                    target: None,
-                    attack_target: None,
+                    ..Default::default()
                 };
                 spawn(
                     x,

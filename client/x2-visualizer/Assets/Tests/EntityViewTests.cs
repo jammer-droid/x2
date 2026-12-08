@@ -18,6 +18,23 @@ public class EntityViewTests
         Assert.AreEqual(0f, entity.LungeDistance(4));
     }
 
+    [Test]
+    public void CancelledPreparationEndsImmediatelyWhileKnockbackInterpolates()
+    {
+        var entity = new EntityView(TestMap.Create());
+        var monster = new Player { Monster = new Monster(), Hp = 30, AttackHitAt = 13 };
+        entity.Receive(State(10, 5, 5), monster, 0);
+        Assert.Less(entity.LungeDistance(entity.Attacked(0)), 0);
+
+        monster.ClearAttackHitAt();
+        monster.Hp = 20;
+        entity.Receive(State(11, 5, 6), monster, 0.1f);
+        Assert.AreEqual(0f, entity.LungeDistance(entity.Attacked(0.1f)));
+        Assert.AreEqual(5f, entity.At(0.1f).y);
+        Assert.AreEqual(5.5f, entity.At(0.15f).y, 0.0001f);
+        Assert.AreEqual(6f, entity.At(0.2f).y);
+    }
+
     [TestCase(Direction.Down, 0, 1, 2, 3)]
     [TestCase(Direction.Up, 4, 5, 6, 7)]
     [TestCase(Direction.Left, 8, 9, 10, 11)]

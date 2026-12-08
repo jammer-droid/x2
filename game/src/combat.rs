@@ -1,4 +1,4 @@
-use crate::proto::Player;
+use crate::proto::{Damage, Direction, Player};
 use crate::visualizer::MAX_HP;
 
 /// 공격 한 번의 피해
@@ -36,13 +36,22 @@ pub(crate) fn start_attack(player: &mut Player, tick: u64, prepare_ticks: u64) {
     }
 }
 
-pub(crate) fn apply_damage(player: &mut Player, from: u32, tick: u64) {
+pub(crate) fn apply_damage(player: &mut Player, damage: Damage, tick: u64) {
     if player.hp == 0 || tick < player.invulnerable_until {
         return;
     }
     player.hp = player.hp.saturating_sub(DAMAGE);
+    let preparing = attack_phase(player, tick) == AttackPhase::Preparing;
     if let Some(monster) = &mut player.monster {
-        monster.target = Some(from);
+        monster.target = Some(damage.from);
+        if preparing {
+            player.attack_hit_at = None;
+            monster.attack_target = None;
+            monster.knockback = damage.facing;
+        }
+        if player.hp == 0 {
+            monster.knockback = Direction::None as i32;
+        }
     } else if player.npc.is_none() {
         player.invulnerable_until = tick + INVULNERABLE_TICKS;
     }
@@ -71,6 +80,13 @@ mod tests {
     use super::*;
     use crate::proto::Monster;
 
+    fn hit(from: u32) -> Damage {
+        Damage {
+            from,
+            facing: Direction::Right as i32,
+        }
+    }
+
     #[test]
     fn only_the_contact_tick_hits_with_or_without_preparation() {
         use AttackPhase::*;
@@ -87,13 +103,28 @@ mod tests {
     }
 
     #[test]
+    fn damage_cancels_only_before_contact() {
+        use AttackPhase::*;
+        for (tick, expected) in [(109, Idle), (110, Hit), (111, Recovering)] {
+            let mut monster = Player {
+                hp: MAX_HP,
+                monster: Some(Monster::default()),
+                ..Default::default()
+            };
+            start_attack(&mut monster, 100, 10);
+            apply_damage(&mut monster, hit(7), tick);
+            assert_eq!(attack_phase(&monster, tick), expected, "tick {tick}");
+        }
+    }
+
+    #[test]
     fn monster_respawns_at_the_deadline_without_a_chase_target() {
         let mut monster = Player {
             hp: 1,
             monster: Some(Monster::default()),
             ..Player::default()
         };
-        apply_damage(&mut monster, 7, 100);
+        apply_damage(&mut monster, hit(7), 100);
         assert!(!respawn_if_due(&mut monster, 159));
         assert_eq!(monster.hp, 0);
         assert!(respawn_if_due(&mut monster, 160));
@@ -108,10 +139,10 @@ mod tests {
             hp: 30,
             ..Player::default()
         };
-        apply_damage(&mut player, 1, 100);
-        apply_damage(&mut player, 1, 119);
+        apply_damage(&mut player, hit(1), 100);
+        apply_damage(&mut player, hit(1), 119);
         assert_eq!(player.hp, 20);
-        apply_damage(&mut player, 1, 120);
+        apply_damage(&mut player, hit(1), 120);
         assert_eq!(player.hp, 10);
     }
 
@@ -122,8 +153,8 @@ mod tests {
             monster: Some(Monster::default()),
             ..Player::default()
         };
-        apply_damage(&mut monster, 4, 100);
-        apply_damage(&mut monster, 5, 101);
+        apply_damage(&mut monster, hit(4), 100);
+        apply_damage(&mut monster, hit(5), 101);
 
         assert_eq!(monster.hp, 0);
         assert!(died_this_tick(&monster, 100));
