@@ -181,7 +181,8 @@ public partial class X2Client : MonoBehaviour
     Sprite frame; // 구역 테두리. 한 픽셀 테두리를 9-slice로 늘린다.
     RectTransform zoneLayer; // 맵 그림을 덮고 구역 테두리를 담는다. entity의 점과 찍은 지점은 그 위에 그린다.
     EntityPictures entityPictures;
-    Tilemap ground, decor;
+    Tilemap ground, decor, roofs;
+    TileBase gateRoof;
     TileBase[] grass; // 풀 바닥의 그림들. 칸마다 하나를 고른다.
     TileBase[] road, lake; // 길과 물의 그림. 이웃의 비트(Neighbors)마다 하나다.
     TileBase ripple; // 물결
@@ -199,6 +200,7 @@ public partial class X2Client : MonoBehaviour
         var grid = new GameObject("Map").AddComponent<Grid>();
         ground = Layer(grid, "Ground", 0);
         decor = Layer(grid, "Decor", 1);
+        roofs = Layer(grid, "Roofs", 3);
         // 풀은 절반이 민무늬다.
         var plain = Still(Cell(floor, 0, 12));
         grass = new TileBase[] { plain, plain, plain, plain, Still(Cell(floor, 1, 12)), Still(Cell(floor, 2, 12)), Still(Cell(floor, 3, 12)), Still(Cell(floor, 4, 12)) };
@@ -209,7 +211,7 @@ public partial class X2Client : MonoBehaviour
         var canvas = new GameObject("UI").AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceCamera;
         canvas.worldCamera = cam;
-        canvas.sortingOrder = 3;
+        canvas.sortingOrder = 5;
         canvas.pixelPerfect = true;
         canvas.gameObject.AddComponent<GraphicRaycaster>();
         new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
@@ -384,6 +386,13 @@ public partial class X2Client : MonoBehaviour
         for (int k = 0; k < pictures.Length; k++)
         {
             var spec = view.Spec((TileKind)k);
+            if ((TileKind)k == TileKind.Gate)
+            {
+                var (_, col, row) = pictures[k][0];
+                gateRoof = Still(Cell(house, col, row, (int)spec.Width));
+                props[k] = new TileBase[] { Still(Cell(house, col, row + 1, (int)spec.Width)) };
+                continue;
+            }
             props[k] = Array.ConvertAll(pictures[k], p => p.sheet switch
             {
                 Sheet.Plant => bloom,
@@ -737,6 +746,8 @@ public partial class X2Client : MonoBehaviour
             uint h = MapView.Hash(x, y);
             below[i] = Ground(x, y, h);
             above[i] = props[kind].Length == 0 ? null : props[kind][h % props[kind].Length];
+            if (kind == (int)TileKind.Gate)
+                roofs.SetTile(new Vector3Int(x, y + 1, 0), gateRoof);
         }
         ground.SetTilesBlock(bounds, below);
         decor.SetTilesBlock(bounds, above);

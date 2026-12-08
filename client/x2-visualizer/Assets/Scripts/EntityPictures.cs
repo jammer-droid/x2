@@ -62,7 +62,7 @@ public sealed class EntityPictures
                 label.text = $"npc {id}";
                 nameRenderer = label.GetComponent<MeshRenderer>();
                 nameRenderer.sharedMaterial = label.font.material;
-                nameRenderer.sortingOrder = body.sortingOrder + 1;
+                nameRenderer.sortingOrder = 4;
             }
             if (slashes != null)
                 slash = Child("slash");
@@ -86,6 +86,7 @@ public sealed class EntityPictures
         SpriteRenderer Bar(Sprite sprite, float z, Color color)
         {
             var layer = Child("hp");
+            layer.sortingOrder = 4;
             layer.transform.localPosition = new Vector3(-0.5f, 0.65f, z);
             layer.transform.localScale = new Vector3(1, BarHeight, 1);
             layer.sprite = sprite;

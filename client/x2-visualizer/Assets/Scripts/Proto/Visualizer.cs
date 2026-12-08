@@ -39,26 +39,26 @@ namespace X2.Visualizer {
             "dHRhY2sYASABKAsyFS54Mi52aXN1YWxpemVyLkF0dGFja0gAEicKBmRhbWFn",
             "ZRgCIAEoCzIVLngyLnZpc3VhbGl6ZXIuRGFtYWdlSAASIwoEa2lsbBgDIAEo",
             "CzITLngyLnZpc3VhbGl6ZXIuS2lsbEgAQgYKBGtpbmQiCAoGQXR0YWNrIhYK",
-            "BkRhbWFnZRIMCgRmcm9tGAEgASgNIhMKBEtpbGwSCwoDZXhwGAEgASgNIokB",
+            "BkRhbWFnZRIMCgRmcm9tGAEgASgNIhMKBEtpbGwSCwoDZXhwGAEgASgNIpYB",
             "CghUaWxlU3BlYxIlCgRraW5kGAEgASgOMhcueDIudmlzdWFsaXplci5UaWxl",
             "S2luZBINCgV3aWR0aBgCIAEoDRIOCgZoZWlnaHQYAyABKA0SJwoGZ3JvdW5k",
-            "GAQgASgOMhcueDIudmlzdWFsaXplci5UaWxlS2luZBIOCgZibG9ja3MYBSAB",
-            "KAgi4AEKCk1hcENvbnRlbnQSJgoFa2luZHMYASADKAsyFy54Mi52aXN1YWxp",
-            "emVyLlRpbGVTcGVjEg0KBXRpbGVzGAIgASgMEg0KBXdpZHRoGAMgASgNEg4K",
-            "BmhlaWdodBgEIAEoDRIPCgdzdGFydF94GAUgASgNEg8KB3N0YXJ0X3kYBiAB",
-            "KA0SDQoFc3BlZWQYByABKAISEAoIc2ltX3RpY2sYCCABKAISFAoMYXR0YWNr",
-            "X3RpY2tzGAkgASgNEg4KBm1heF9ocBgKIAEoDRITCgtleHBfc2VnbWVudBgL",
-            "IAEoDSpuCglEaXJlY3Rpb24SEgoORElSRUNUSU9OX05PTkUQABIQCgxESVJF",
-            "Q1RJT05fVVAQARISCg5ESVJFQ1RJT05fRE9XThACEhIKDkRJUkVDVElPTl9M",
-            "RUZUEAMSEwoPRElSRUNUSU9OX1JJR0hUEAQq2AIKCFRpbGVLaW5kEhMKD1RJ",
-            "TEVfS0lORF9HUkFTUxAAEhIKDlRJTEVfS0lORF9ST0FEEAESEwoPVElMRV9L",
-            "SU5EX1dBVEVSEAISFAoQVElMRV9LSU5EX0ZMT1dFUhADEhIKDlRJTEVfS0lO",
-            "RF9UVUZUEAQSEgoOVElMRV9LSU5EX0JVU0gQBRISCg5USUxFX0tJTkRfUk9D",
-            "SxAGEhIKDlRJTEVfS0lORF9UUkVFEAcSFgoSVElMRV9LSU5EX0JJR19UUkVF",
-            "EAgSEwoPVElMRV9LSU5EX0hPVVNFEAkSEgoOVElMRV9LSU5EX1NIT1AQChIT",
-            "Cg9USUxFX0tJTkRfU1RBTEwQCxIUChBUSUxFX0tJTkRfQkFSUkVMEAwSEgoO",
-            "VElMRV9LSU5EX0ZMQUcQDRIUChBUSUxFX0tJTkRfU1RBVFVFEA4SEgoOVElM",
-            "RV9LSU5EX0dBVEUQD2IGcHJvdG8z"));
+            "GAQgASgOMhcueDIudmlzdWFsaXplci5UaWxlS2luZBIVCg1ibG9ja2VkX2Nl",
+            "bGxzGAYgASgNSgQIBRAGIuABCgpNYXBDb250ZW50EiYKBWtpbmRzGAEgAygL",
+            "MhcueDIudmlzdWFsaXplci5UaWxlU3BlYxINCgV0aWxlcxgCIAEoDBINCgV3",
+            "aWR0aBgDIAEoDRIOCgZoZWlnaHQYBCABKA0SDwoHc3RhcnRfeBgFIAEoDRIP",
+            "CgdzdGFydF95GAYgASgNEg0KBXNwZWVkGAcgASgCEhAKCHNpbV90aWNrGAgg",
+            "ASgCEhQKDGF0dGFja190aWNrcxgJIAEoDRIOCgZtYXhfaHAYCiABKA0SEwoL",
+            "ZXhwX3NlZ21lbnQYCyABKA0qbgoJRGlyZWN0aW9uEhIKDkRJUkVDVElPTl9O",
+            "T05FEAASEAoMRElSRUNUSU9OX1VQEAESEgoORElSRUNUSU9OX0RPV04QAhIS",
+            "Cg5ESVJFQ1RJT05fTEVGVBADEhMKD0RJUkVDVElPTl9SSUdIVBAEKtgCCghU",
+            "aWxlS2luZBITCg9USUxFX0tJTkRfR1JBU1MQABISCg5USUxFX0tJTkRfUk9B",
+            "RBABEhMKD1RJTEVfS0lORF9XQVRFUhACEhQKEFRJTEVfS0lORF9GTE9XRVIQ",
+            "AxISCg5USUxFX0tJTkRfVFVGVBAEEhIKDlRJTEVfS0lORF9CVVNIEAUSEgoO",
+            "VElMRV9LSU5EX1JPQ0sQBhISCg5USUxFX0tJTkRfVFJFRRAHEhYKElRJTEVf",
+            "S0lORF9CSUdfVFJFRRAIEhMKD1RJTEVfS0lORF9IT1VTRRAJEhIKDlRJTEVf",
+            "S0lORF9TSE9QEAoSEwoPVElMRV9LSU5EX1NUQUxMEAsSFAoQVElMRV9LSU5E",
+            "X0JBUlJFTBAMEhIKDlRJTEVfS0lORF9GTEFHEA0SFAoQVElMRV9LSU5EX1NU",
+            "QVRVRRAOEhIKDlRJTEVfS0lORF9HQVRFEA9iBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::X2.Visualizer.Direction), typeof(global::X2.Visualizer.TileKind), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -70,7 +70,7 @@ namespace X2.Visualizer {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Attack), global::X2.Visualizer.Attack.Parser, null, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Damage), global::X2.Visualizer.Damage.Parser, new[]{ "From" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Kill), global::X2.Visualizer.Kill.Parser, new[]{ "Exp" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.TileSpec), global::X2.Visualizer.TileSpec.Parser, new[]{ "Kind", "Width", "Height", "Ground", "Blocks" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.TileSpec), global::X2.Visualizer.TileSpec.Parser, new[]{ "Kind", "Width", "Height", "Ground", "BlockedCells" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.MapContent), global::X2.Visualizer.MapContent.Parser, new[]{ "Kinds", "Tiles", "Width", "Height", "StartX", "StartY", "Speed", "SimTick", "AttackTicks", "MaxHp", "ExpSegment" }, null, null, null, null)
           }));
     }
@@ -2460,7 +2460,7 @@ namespace X2.Visualizer {
   /// 타일 종류 하나가 맵에 놓이는 모양.
   /// 그림은 적힌 칸에서 오른쪽으로 width칸, 위로 height칸을 덮는다. 맵에는 그 한 칸에만 적고, 덮인 나머지 칸에는 바닥을 적는다.
   /// ground는 그 밑에 깔린 바닥이다. 바닥인 종류는 자기 자신이다.
-  /// blocks면 그림이 덮는 칸이 모두 걸음을 막는다.
+  /// blocked_cells는 왼쪽 아래가 비트 0이며, (dx, dy) 칸이 걸음을 막으면 dy × width + dx번째 비트가 1이다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TileSpec : pb::IMessage<TileSpec>
@@ -2501,7 +2501,7 @@ namespace X2.Visualizer {
       width_ = other.width_;
       height_ = other.height_;
       ground_ = other.ground_;
-      blocks_ = other.blocks_;
+      blockedCells_ = other.blockedCells_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -2559,15 +2559,15 @@ namespace X2.Visualizer {
       }
     }
 
-    /// <summary>Field number for the "blocks" field.</summary>
-    public const int BlocksFieldNumber = 5;
-    private bool blocks_;
+    /// <summary>Field number for the "blocked_cells" field.</summary>
+    public const int BlockedCellsFieldNumber = 6;
+    private uint blockedCells_;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool Blocks {
-      get { return blocks_; }
+    public uint BlockedCells {
+      get { return blockedCells_; }
       set {
-        blocks_ = value;
+        blockedCells_ = value;
       }
     }
 
@@ -2590,7 +2590,7 @@ namespace X2.Visualizer {
       if (Width != other.Width) return false;
       if (Height != other.Height) return false;
       if (Ground != other.Ground) return false;
-      if (Blocks != other.Blocks) return false;
+      if (BlockedCells != other.BlockedCells) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -2602,7 +2602,7 @@ namespace X2.Visualizer {
       if (Width != 0) hash ^= Width.GetHashCode();
       if (Height != 0) hash ^= Height.GetHashCode();
       if (Ground != global::X2.Visualizer.TileKind.Grass) hash ^= Ground.GetHashCode();
-      if (Blocks != false) hash ^= Blocks.GetHashCode();
+      if (BlockedCells != 0) hash ^= BlockedCells.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -2637,9 +2637,9 @@ namespace X2.Visualizer {
         output.WriteRawTag(32);
         output.WriteEnum((int) Ground);
       }
-      if (Blocks != false) {
-        output.WriteRawTag(40);
-        output.WriteBool(Blocks);
+      if (BlockedCells != 0) {
+        output.WriteRawTag(48);
+        output.WriteUInt32(BlockedCells);
       }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
@@ -2667,9 +2667,9 @@ namespace X2.Visualizer {
         output.WriteRawTag(32);
         output.WriteEnum((int) Ground);
       }
-      if (Blocks != false) {
-        output.WriteRawTag(40);
-        output.WriteBool(Blocks);
+      if (BlockedCells != 0) {
+        output.WriteRawTag(48);
+        output.WriteUInt32(BlockedCells);
       }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
@@ -2693,8 +2693,8 @@ namespace X2.Visualizer {
       if (Ground != global::X2.Visualizer.TileKind.Grass) {
         size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Ground);
       }
-      if (Blocks != false) {
-        size += 1 + 1;
+      if (BlockedCells != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(BlockedCells);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -2720,8 +2720,8 @@ namespace X2.Visualizer {
       if (other.Ground != global::X2.Visualizer.TileKind.Grass) {
         Ground = other.Ground;
       }
-      if (other.Blocks != false) {
-        Blocks = other.Blocks;
+      if (other.BlockedCells != 0) {
+        BlockedCells = other.BlockedCells;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -2758,8 +2758,8 @@ namespace X2.Visualizer {
             Ground = (global::X2.Visualizer.TileKind) input.ReadEnum();
             break;
           }
-          case 40: {
-            Blocks = input.ReadBool();
+          case 48: {
+            BlockedCells = input.ReadUInt32();
             break;
           }
         }
@@ -2797,8 +2797,8 @@ namespace X2.Visualizer {
             Ground = (global::X2.Visualizer.TileKind) input.ReadEnum();
             break;
           }
-          case 40: {
-            Blocks = input.ReadBool();
+          case 48: {
+            BlockedCells = input.ReadUInt32();
             break;
           }
         }

@@ -177,26 +177,28 @@ fn spec(kind: TileKind) -> TileSpec {
         width,
         height,
         ground: ground as i32,
-        blocks: matches!(
-            kind,
-            Water | Tree | BigTree | House | Shop | Barrel | Rock | Flag | Statue | Stall
-        ),
+        blocked_cells: match kind {
+            Gate => 0b000_101,
+            Water | Tree | BigTree | House | Shop | Barrel | Rock | Flag | Statue | Stall => {
+                (1 << (width * height)) - 1
+            }
+            Grass | Road | Flower | Tuft | Bush => 0,
+        },
     }
 }
 
-/// 막힌 칸들. (x, y) 칸이 y × SIZE + x번째다. 걸음을 막는 종류의 그림이 덮는 칸이 모두 막힌 칸이다.
+/// 막힌 칸들. (x, y) 칸이 y × SIZE + x번째다.
 /// 맵을 만드는 데 debug 빌드로 1초쯤 들어, node가 시작할 때 한 번 펼친다. 클라이언트는 받은 맵에서 같은 것을 펼친다(MapView).
 pub static BLOCKED: LazyLock<Vec<bool>> = LazyLock::new(|| {
     let map = generate();
     let mut blocked = vec![false; map.tiles.len()];
     for (i, &kind) in map.tiles.iter().enumerate() {
         let spec = &map.kinds[kind as usize];
-        if spec.blocks {
-            for dy in 0..spec.height as usize {
-                for dx in 0..spec.width as usize {
-                    blocked[i + dy * SIZE as usize + dx] = true;
-                }
-            }
+        let mut cells = spec.blocked_cells;
+        while cells != 0 {
+            let cell = cells.trailing_zeros();
+            blocked[i + (cell / spec.width * map.width + cell % spec.width) as usize] = true;
+            cells &= cells - 1;
         }
     }
     blocked
@@ -534,11 +536,15 @@ mod tests {
                     assert!(blocked(x as f32, (y + 1) as f32), "통 위 ({x}, {})", y + 1);
                 }
                 let spec = kind_spec(kind);
-                if !spec.blocks {
+                if spec.blocked_cells == 0 {
                     continue;
                 }
                 for cy in y..y + spec.height as i32 {
                     for cx in x..x + spec.width as i32 {
+                        if kind == Gate as u8 && (cy != y || cx == x + 1) {
+                            assert!(!blocked(cx as f32, cy as f32), "({cx}, {cy})");
+                            continue;
+                        }
                         assert!(blocked(cx as f32 + 0.5, cy as f32 + 0.5), "({cx}, {cy})");
                         blocking += 1;
                     }
