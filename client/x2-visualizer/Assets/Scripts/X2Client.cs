@@ -66,8 +66,6 @@ public class X2Client : MonoBehaviour
     const uint Ordered = 0;
     const uint Unordered = 1;
     const uint Unreliable = 2;
-    // HP 막대의 높이(칸). 너비는 entity 그림과 같은 한 칸이다.
-    const float BarHeight = 0.15f;
     // 움직이는 타일의 프레임이 1초에 넘어가는 장 수
     const float TileRate = 4;
     // 컨트롤 패널이 NPC를 흩는 반경(칸). 전체 맵에서 NPC 50의 표시가 덩어리로 뭉치지 않고 찍은 지점 둘레로 보이는 넓이다.
@@ -127,17 +125,6 @@ public class X2Client : MonoBehaviour
         new[] { (Sheet.House, 0, 5) }, // 문
     };
 
-    /// 화면의 entity 하나. 받은 EntityState에서 그릴 값은 received가 낸다.
-    class Entity
-    {
-        public SpriteRenderer renderer;
-        public Image marker; // 전체 맵 위의 점
-        public EntityView received;
-        public Sprite[] walk; // 캐릭터의 걷는 그림. 열 × 4 + 프레임 순서다.
-        public SpriteRenderer slash; // 공격하는 그림. 공격하는 동안만 켠다.
-        public SpriteRenderer hpBack, hpFill; // HP 막대의 바탕과 남은 HP. 다쳤을 때만 켠다.
-    }
-
     /// 프레임이 도는 타일. 칸마다 다른 때에 시작해 함께 움직이지 않는다.
     class Moving : TileBase
     {
@@ -161,7 +148,7 @@ public class X2Client : MonoBehaviour
 
     // net의 MAX_LARGE_LEN. 어느 채널로 온 메시지든 담긴다.
     readonly byte[] buf = new byte[1024 * 1024];
-    readonly Dictionary<uint, Entity> entities = new();
+    readonly Dictionary<uint, EntityPictures.Picture> entities = new();
     readonly List<Direction> held = new(); // 눌려 있는 방향 키. 누른 순서대로다.
     readonly HashSet<Vector2Int> filled = new(); // 타일을 채운 조각의 번호
     IntPtr client;
@@ -195,10 +182,7 @@ public class X2Client : MonoBehaviour
     RectTransform zoneList; // 패널에서 구역 줄을 늘어놓는 곳
     Sprite frame; // 구역 테두리. 한 픽셀 테두리를 9-slice로 늘린다.
     RectTransform zoneLayer; // 맵 그림을 덮고 구역 테두리를 담는다. entity의 점과 찍은 지점은 그 위에 그린다.
-    Sprite[][] walks, ninjaWalks; // 캐릭터마다 걷는 그림 16장. 열 × 4 + 프레임 순서다.
-    Sprite[] monsterWalk; // 모든 몬스터가 공유하는 걷는 그림
-    Sprite[] slashes; // 공격하는 그림의 프레임들. 가운데에 놓는다.
-    Sprite bar; // HP 막대를 그리는 흰 한 칸. 왼쪽 가운데에 놓아, 가로로 줄이면 오른쪽 끝이 줄어든다.
+    EntityPictures entityPictures;
     Tilemap ground, decor;
     TileBase[] grass; // 풀 바닥의 그림들. 칸마다 하나를 고른다.
     TileBase[] road, lake; // 길과 물의 그림. 이웃의 비트(Neighbors)마다 하나다.
@@ -209,13 +193,11 @@ public class X2Client : MonoBehaviour
     {
         cam = Camera.main;
         combatAudio = gameObject.AddComponent<AudioSource>();
-        walks = Array.ConvertAll(characters, Walk);
-        ninjaWalks = Array.ConvertAll(ninjas, Walk);
-        monsterWalk = Walk(monsterPicture);
-        slashes = new Sprite[slash.width / slash.height];
+        var slashes = new Sprite[slash.width / slash.height];
         for (int k = 0; k < slashes.Length; k++)
             slashes[k] = Sprite.Create(slash, new Rect(k * slash.height, 0, slash.height, slash.height), new Vector2(0.5f, 0.5f), 16, 0, SpriteMeshType.FullRect);
-        bar = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 4, 4), new Vector2(0, 0.5f), 4);
+        var bar = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 4, 4), new Vector2(0, 0.5f), 4);
+        entityPictures = new EntityPictures(Array.ConvertAll(ninjas, Walk), Array.ConvertAll(characters, Walk), Walk(monsterPicture), slashes, bar);
         var grid = new GameObject("Map").AddComponent<Grid>();
         ground = Layer(grid, "Ground", 0);
         decor = Layer(grid, "Decor", 1);
@@ -348,20 +330,6 @@ public class X2Client : MonoBehaviour
         return layer.GetComponent<Tilemap>();
     }
 
-    /// parent 위에 놓는 HP 막대 한 겹. 왼쪽 끝이 entity 그림의 왼쪽 끝이고, 가로 크기가 길이다. z가 작을수록 앞에 그린다.
-    SpriteRenderer Bar(Transform parent, float z, Color color)
-    {
-        var layer = new GameObject("hp").AddComponent<SpriteRenderer>();
-        layer.transform.SetParent(parent, false);
-        layer.transform.localPosition = new Vector3(-0.5f, 0.65f, z);
-        layer.transform.localScale = new Vector3(1, BarHeight, 1);
-        layer.sprite = bar;
-        layer.color = color;
-        layer.sortingOrder = 2;
-        layer.enabled = false;
-        return layer;
-    }
-
     /// parent를 다 덮는 UI 요소
     static T Cover<T>(string name, Transform parent) where T : Graphic
     {
@@ -454,16 +422,13 @@ public class X2Client : MonoBehaviour
                         prediction = new Prediction(view, packet.Spawned.Id, Debug.Log);
                         // Unreliable인 첫 상태가 Spawned보다 먼저 왔어도 곧바로 내 HP를 보인다.
                         if (entities.TryGetValue(packet.Spawned.Id, out var existing))
-                            hpHud.Show(existing.received.Hp, view.MaxHp);
+                            hpHud.Show(existing.Received.Hp, view.MaxHp);
                         spawnButton.interactable = picked.enabled;
                     }
                     break;
                 case Packet.BodyOneofCase.Despawn:
                     if (entities.Remove(packet.Despawn.Id, out var gone))
-                    {
-                        Destroy(gone.renderer.gameObject);
-                        Destroy(gone.marker.gameObject);
-                    }
+                        gone.Despawn();
                     break;
                 case Packet.BodyOneofCase.ZoneLayout:
                     standbyLabel.text = $"대기 node: {packet.ZoneLayout.StandbyNodes}";
@@ -519,7 +484,7 @@ public class X2Client : MonoBehaviour
         }
         zoneEntities.Clear();
         foreach (var e in entities.Values)
-            zoneEntities[e.received.Zone] = zoneEntities.GetValueOrDefault(e.received.Zone) + 1;
+            zoneEntities[e.Received.Zone] = zoneEntities.GetValueOrDefault(e.Received.Zone) + 1;
         for (int k = 0; k < drawnZones.Count; k++)
         {
             var (info, pending) = drawnZones[k];
@@ -651,32 +616,16 @@ public class X2Client : MonoBehaviour
         var player = Player.Parser.ParseFrom(u.State);
         if (!entities.TryGetValue(u.Id, out var e))
         {
-            var renderer = new GameObject($"entity {u.Id}").AddComponent<SpriteRenderer>();
-            renderer.sortingOrder = 2;
-            // 공격하는 그림은 entity를 따라다니고, 같은 순서에서 카메라 쪽으로 조금 앞에 놓아 entity들 위에 그린다.
-            var slash = new GameObject("slash").AddComponent<SpriteRenderer>();
-            slash.transform.SetParent(renderer.transform, false);
-            slash.sortingOrder = 2;
-            slash.enabled = false;
-            var marker = new GameObject($"marker {u.Id}").AddComponent<Image>();
-            marker.transform.SetParent(fullMap.transform, false);
-            marker.rectTransform.sizeDelta = new Vector2(8, 8);
-            marker.raycastTarget = false; // 점을 눌러도 맵 그림을 누른 것이다.
+            e = entityPictures.Create(u.Id, player, view, fullMap.transform);
             picked.transform.SetAsLastSibling(); // 찍은 지점은 점들 위에 그린다.
-            // 몬스터는 몬스터 그림이고, 플레이어는 닌자 가운데, NPC는 캐릭터 가운데 id로 하나를 고른다.
-            var sheets = player.Npc == null ? ninjaWalks : walks;
-            e = new Entity { renderer = renderer, slash = slash, marker = marker, received = new EntityView(view),
-                walk = player.Monster != null ? monsterWalk : sheets[u.Id % sheets.Length] };
-            e.hpBack = Bar(renderer.transform, -0.1f, new Color(0, 0, 0, 0.6f));
-            e.hpFill = Bar(renderer.transform, -0.2f, Color.red);
             entities.Add(u.Id, e);
         }
-        bool damaged = e.received.Receive(state, player, Time.time);
+        bool damaged = e.Received.Receive(state, player, Time.time);
         if (u.Id == mine)
         {
             if (damaged)
                 combatAudio.PlayOneShot(hitSound);
-            hpHud.Show(e.received.Hp, view.MaxHp);
+            hpHud.Show(e.Received.Hp, view.MaxHp);
             prediction.Receive(u, player);
         }
     }
@@ -720,15 +669,11 @@ public class X2Client : MonoBehaviour
 
     /// entity마다 받은 위치로 이어 그리고(EntityView.At), 카메라를 내 플레이어에 맞춘다.
     /// 로직 tick을 시작한 뒤의 내 플레이어는 예측이 낸 위치에 그리고, 보는 쪽과 걷는 그림을 로컬 입력의 방향으로 정한다.
-    /// 걷는 동안 보는 쪽의 걷는 프레임을 돌리고, 서 있으면 첫 프레임이다.
-    /// 공격하는 동안 보는 쪽 앞에 공격하는 그림을 그린다. 내 플레이어는 로직 tick으로, 다른 entity는 받은 tick에서 지난 시간으로 센다.
-    /// 다쳤으면 위에 남은 HP의 비율만큼 HP 막대를 그리고, 죽었으면 그림과 전체 맵의 점을 모두 숨긴다.
-    /// 전체 맵이 켜져 있으면 그 위의 점도 옮긴다. 내 플레이어의 점은 빨갛다.
     void Draw()
     {
         foreach (var (id, e) in entities)
         {
-            var r = e.received;
+            var r = e.Received;
             Vector2 p;
             Facing facing;
             float attacked; // 공격이 시작된 뒤 지난 tick 수
@@ -746,21 +691,7 @@ public class X2Client : MonoBehaviour
                 facing = r.Facing;
                 attacked = r.Attacked(Time.time);
             }
-            e.renderer.transform.position = p;
-            e.renderer.sprite = e.walk[facing.WalkFrame(Time.time)];
-            DrawSlash(e, facing.Look, attacked);
-            var alive = r.Hp > 0;
-            e.renderer.enabled = r.BodyVisible(Time.time);
-            e.marker.enabled = alive;
-            e.slash.enabled &= alive;
-            e.hpBack.enabled = e.hpFill.enabled = alive && r.Hp < view.MaxHp;
-            e.hpFill.transform.localScale = new Vector3((float)r.Hp / view.MaxHp, BarHeight, 1);
-            if (mapScreen.gameObject.activeSelf)
-            {
-                // 점의 anchor를 맵 그림 안의 비율로 둔다. 화면 크기가 바뀌어도 제자리다.
-                e.marker.rectTransform.anchorMin = e.marker.rectTransform.anchorMax = new Vector2(p.x / view.Width, p.y / view.Height);
-                e.marker.color = id == mine ? Color.red : Color.white;
-            }
+            e.Draw(p, facing, attacked, Time.time, mapScreen.gameObject.activeSelf, id == mine);
             if (id == mine)
             {
                 myFacing = facing;
@@ -769,20 +700,6 @@ public class X2Client : MonoBehaviour
                 status.text = $"구역 {r.Zone}  경험치 {r.Exp}";
             }
         }
-    }
-
-    /// 공격이 시작된 뒤 attacked tick이 지났으면 공격하는 그림의 프레임들을 공격하는 동안 차례로 보는 쪽 한 칸 앞에 그리고, 공격하지 않으면 끈다.
-    /// 그림은 오른쪽을 쳐서, 보는 쪽으로 돌려 놓는다.
-    void DrawSlash(Entity e, Direction look, float attacked)
-    {
-        var frame = (int)(attacked / view.AttackTicks * slashes.Length);
-        e.slash.enabled = attacked >= 0 && frame < slashes.Length;
-        if (!e.slash.enabled)
-            return;
-        e.slash.sprite = slashes[frame];
-        var (dx, dy) = MapView.Toward(look);
-        e.slash.transform.localPosition = new Vector3(dx, dy, -0.1f);
-        e.slash.transform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(dy, dx) * Mathf.Rad2Deg);
     }
 
     /// 화면에 걸친 조각 가운데 아직 채우지 않은 것을 채운다. 월드 전체는 타일 백만 칸이라 한 번에 채우지 않는다.
