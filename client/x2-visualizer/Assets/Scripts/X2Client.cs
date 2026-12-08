@@ -650,10 +650,18 @@ public class X2Client : MonoBehaviour
     }
 
     /// 시계를 맞춘 뒤 frame마다 지금 누른 방향으로 내 플레이어의 로직 tick을 돌리고(Prediction.Run), 낸 입력을 Unreliable로 보낸다.
+    double debugLastOffset; // [DEBUG-clk]
     void RunLogicTicks()
     {
         if (prediction == null || x2_clock(client, out var now, out var progress, out var rtt) != X2_OK)
             return;
+        // [DEBUG-clk] hub 시각 추정과 Unity 시계의 차가 5ms 넘게 바뀌면(재동기화가 offset을 바꾸면) 적는다.
+        var debugOffset = (now + (double)progress) * view.SimTick - Time.realtimeSinceStartupAsDouble;
+        if (Math.Abs(debugOffset - debugLastOffset) > 0.005)
+        {
+            Debug.Log($"[DEBUG-clk] clock jumped by={(debugOffset - debugLastOffset) * 1000:F1}ms hub_tick={now} rtt={rtt * 1000:F1}ms");
+            debugLastOffset = debugOffset;
+        }
         foreach (var input in prediction.Run(now, progress, rtt, held.Count > 0 ? held[^1] : Direction.None))
         {
             var packet = new Packet { Input = input }.ToByteArray();

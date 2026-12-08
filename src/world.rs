@@ -309,6 +309,9 @@ pub async fn run<G: Game>(
                         // 같은 tick의 것이 다시 오면 앞서 받은 것을 둔다(docs/adr/0018).
                         Body::Input(i) => {
                             if let Some(e) = entities.get_mut(&i.id) {
+                                if i.tick < n || i.tick > n + MAX_INPUT_LEAD {
+                                    info!(id = i.id, input_tick = i.tick, tick = n, late = n as i64 - i.tick as i64, "[DEBUG-clk] input out of window");
+                                }
                                 for (t, content) in (0..=i.tick).rev().zip(i.contents.into_iter().rev()) {
                                     if (n..=n + MAX_INPUT_LEAD).contains(&t) {
                                         e.inputs.entry(t).or_insert(content);

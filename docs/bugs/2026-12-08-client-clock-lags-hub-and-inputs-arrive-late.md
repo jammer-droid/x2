@@ -65,4 +65,4 @@ VM의 단조 시계가 호스트의 단조 시계보다 약 1.5% 빨리 간다. 
 2. 한 구역 안에서 30초쯤 걷고 서고 방향을 바꾼다.
 3. Unity 콘솔의 `reconciled`와, `[DEBUG-clk]` 로그를 넣었다면 node의 `input out of window`를 본다.
 
-`[DEBUG-clk]` 로그는 `src/world.rs`, `X2Client.cs`, `Prediction.cs`에 있고 커밋하지 않았다.
+`[DEBUG-clk]` 로그는 `src/world.rs`, `X2Client.cs`, `Prediction.cs`에 있다. X2-158을 고친 뒤에 지운다.
