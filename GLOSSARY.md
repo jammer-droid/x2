@@ -91,11 +91,11 @@ hub가 분할이나 병합 요청을 받아 번호와 범위를 정했지만 아
 _Avoid_: 대기 구역, 예정 구역
 
 **halo**:
-구역의 사각형을 상하좌우로 같은 폭만큼 넓힌 사각형에서 구역을 뺀 띠. 월드 밖으로는 넓히지 않는다. 폭은 hub 설정이 정한다. node는 구역과 halo 안의 entity만 든다.
+구역의 사각형을 상하좌우로 같은 폭만큼 넓힌 사각형에서 구역을 뺀 띠. 월드 밖으로는 넓히지 않는다. 폭은 hub 설정이 정한다. node는 구역과 halo 안의 entity만 관리한다.
 _Avoid_: 경계 영역, 버퍼, AOI
 
 **ghost**:
-다른 node가 권한 node인 entity를 node가 halo에 든 복제본. node는 ghost를 움직이지 않고 받은 상태로 통째로 덮어쓴다.
+다른 node가 권한 node인 entity를 node가 halo에서 관리하는 복제본. node는 ghost를 움직이지 않고 받은 상태로 통째로 덮어쓴다.
 _Avoid_: 복제 entity, 프록시, 그림자
 
 **월드 뷰**:
@@ -159,9 +159,79 @@ _Avoid_: game tick, frame
 _Avoid_: 클라이언트 tick, frame
 
 **tick 번호**:
-sim tick에 붙는 번호. hub 시각 ÷ sim tick 길이로 세어, node들이 같은 순간을 같은 번호로 부른다.
+sim tick에 붙는 번호. hub 시각 ÷ sim tick 간격으로 세어, node들이 같은 순간을 같은 번호로 부른다.
 _Avoid_: frame 번호, sequence
 
 **net tick**:
 net이 재전송, heartbeat, timeout을 처리하는 주기. sim tick과 따로 돈다.
 _Avoid_: 송신 tick
+
+### 부하 테스트
+
+**시나리오**:
+정해진 순서로 요청을 보내고 지표로 판정하는 부하 테스트 하나. 단계별로 진행된다.
+_Avoid_: 테스트 케이스, 시험 항목
+
+**대기 조건**:
+부하 테스트의 각 단계별로 요청을 보내고 참이 되기를 기다리는 조건. 시간 제한 내로 참이 되지 않으면 부하 테스트 실행은 종료된다.
+_Avoid_: 조건(홀로 쓸 때), 완료 조건, assert
+
+**측정 구간**:
+단계 안에서 판정에 사용할 값을 측정하는 구간. 시작과 종료 시점은 시나리오에서 정한다.
+_Avoid_: 측정 창, window, 구간(홀로 쓸 때)
+
+**측정 조건**:
+같은 시나리오의 실행 결과를 서로 비교 가능하게 만드는 조건. 커밋, VM의 CPU와 메모리, 프로세스의 CPU와 메모리 제한, 단계마다 늘리는 entity 수 등.
+_Avoid_: 환경, 설정, 스펙, 조건(홀로 쓸 때)
+
+**판정 기준**:
+지표 하나와 그 값이 지켜야 하는 범위.
+_Avoid_: 임계값, threshold, SLO
+
+**판정**:
+측정 값을 판정 기준과 비교해 통과와 실패로 가른 결과. 단계마다 판정하고, 최종 실행 결과에도 판정한다.
+_Avoid_: 결과, 성공, 합격, pass, fail
+
+**최대 수량**:
+node 하나가 판정 기준을 모두 지키며 맡을 수 있는 entity 수. 판정 기준을 처음 어긴 단계의 바로 앞 단계의 전체 entity 수다.
+_Avoid_: 수용량, capacity, 한계, 동접
+
+**전체 entity 수**:
+월드에 있는 entity의 수. ghost는 세지 않는다.
+_Avoid_: 인구, 동접
+
+**구역별 entity 수**:
+구역 하나에 위치가 있는 entity의 수. ghost는 세지 않아, 구역들의 합이 전체 entity 수다.
+_Avoid_: node별 entity 수
+
+**node별 entity 수**:
+node 하나에서 관리하는 entity의 수로, 맡은 구역의 구역별 entity 수에 halo의 ghost 수를 더한 값이다. 그래서 node들의 합은 전체 entity 수보다 크다.
+_Avoid_: 보유 수, held, 든 entity 수
+
+**sim tick 예산**:
+sim tick 하나의 처리 시간이 넘지 않아야 하는 길이. sim tick 간격과 같다.
+_Avoid_: deadline, 제한 시간, tick 길이
+
+**sim tick 처리 시간**:
+node가 sim tick 하나에 깬 때부터 바뀐 상태를 다 보낸 때까지 걸린 시간.
+_Avoid_: tick 시간, latency, 지연
+
+**sim tick 시작 지연**:
+sim tick이 시작할 시각보다 node가 늦게 깬 시간. 처리 시간이 sim tick 예산을 잇달아 넘으면 쌓인다.
+_Avoid_: lag, 밀림, 지터
+
+**예산을 넘긴 tick**:
+처리 시간이 sim tick 예산보다 길었던 sim tick. 측정 구간에서 실행된 sim tick 가운데 이 tick의 비율로 판정하며, 0이면 모든 sim tick이 예산 안에 끝났다.
+_Avoid_: 느린 tick, 초과 tick, overrun
+
+**받아들인 Update의 비율**:
+권한 node가 sim tick마다 entity 하나에 하나씩 보내는 `Update` 가운데 hub가 entity table에 반영한 것의 비율. 1이면 멈춘 entity가 없다.
+_Avoid_: 수신율, 성공률, 손실률
+
+**tick 공백**:
+hub가 받아들인 한 entity의 `Update`에서 앞의 것과 이번 것 사이에 빠진 tick 번호의 수. 2를 넘는 공백이 없으면 이양 동안 그 entity는 멈추지 않았다.
+_Avoid_: tick gap, 누락, 끊김
+
+**frame 시간**:
+클라이언트가 한 frame을 그리고 다음 frame을 그리기까지의 시간.
+_Avoid_: FPS, 렌더 시간, tick
