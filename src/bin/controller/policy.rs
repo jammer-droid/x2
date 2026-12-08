@@ -59,11 +59,16 @@ fn sustained(
     false
 }
 
+struct Attempt {
+    sent: Duration,
+    rejected: Option<Duration>,
+}
+
 pub(super) struct Policy {
     split: u32,
     merge: u32,
     hold: Duration,
-    attempted: HashMap<Request, Duration>,
+    attempted: HashMap<Request, Attempt>,
     inflight: Option<Request>,
 }
 
@@ -80,6 +85,12 @@ impl Policy {
 
     pub(super) fn request_finished(&mut self) {
         self.inflight = None;
+    }
+
+    pub(super) fn request_rejected(&mut self, now: Duration) {
+        if let Some(request) = self.inflight.take() {
+            self.attempted.get_mut(&request).unwrap().rejected = Some(now);
+        }
     }
 
     pub(super) fn layout_changed(&mut self, layout: &ZoneLayout) -> bool {
@@ -109,7 +120,11 @@ impl Policy {
         let start = now.checked_sub(self.hold)?;
         let mut next = None;
         let mut consider = |request| {
-            let attempted = self.attempted.get(&request).copied();
+            let attempt = self.attempted.get(&request);
+            if attempt.and_then(|a| a.rejected).is_some_and(|t| t > start) {
+                return;
+            }
+            let attempted = attempt.map(|a| a.sent);
             if next.is_none_or(|(previous, _)| attempted < previous) {
                 next = Some((attempted, request));
             }
@@ -143,7 +158,13 @@ impl Policy {
         }
         // 거절 답에는 구역 번호가 없어 직전 요청 하나와 짝짓는다.
         let (_, request) = next?;
-        self.attempted.insert(request, now);
+        self.attempted.insert(
+            request,
+            Attempt {
+                sent: now,
+                rejected: None,
+            },
+        );
         self.inflight = Some(request);
         Some(request)
     }
