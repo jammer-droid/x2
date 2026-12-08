@@ -13,7 +13,7 @@
 
 ## Consequences
 
-- hub 설정에 `spawns`가 없으면 읽지 않는다. loadtest의 hub는 읽지 않는다.
+- hub 설정에 `spawns`가 없으면 읽지 않는다.
 - NPC를 바꾸면 생성 도구를 다시 돌려 `config/spawns.bin`을 함께 커밋한다. `ship.sh`가 그 파일을 호스트에 설치한다.
 - hub를 다시 띄우면 NPC는 목록의 자리에서 다시 시작한다.
 - 게임 도중에 일어나는 spawn과 despawn은 이 길로 하지 못한다. 죽은 몬스터는 despawn하지 않고 같은 entity가 사냥터 안에서 되살아나므로 그 길이 들지 않는다. node가 hub에 요청하는 길은 그것이 드는 기능이 생길 때 만든다.
