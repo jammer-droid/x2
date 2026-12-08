@@ -26,7 +26,7 @@ public class MapView
 
     readonly ByteString tiles; // (x, y) 칸의 타일 종류가 y × Width + x번째 바이트다.
     readonly TileSpec[] specs; // 타일 종류마다 그림이 덮는 칸 수와 그 밑에 깔린 바닥, 걸음을 막는지. TileKind 순서다.
-    readonly bool[] blocked; // 막힌 칸. (x, y) 칸이 y × Width + x번째다. 걸음을 막는 종류의 그림이 덮는 칸이 모두 막힌 칸이다.
+    readonly bool[] blocked; // 막힌 칸. (x, y) 칸이 y × Width + x번째다.
     readonly int reach; // 그림이 가장 큰 타일 종류의 한 변(타일)
     readonly float speed; // 맵에 실려 온 서버의 걸음 속도(1초에 가는 칸 수)
     bool[] reachable; // 시작 지점에서 걸어 닿는 칸. 처음 흩을 때 채운다.
@@ -60,10 +60,11 @@ public class MapView
         for (int i = 0; i < tiles.Length; i++)
         {
             var spec = specs[tiles[i]];
-            if (spec.Blocks)
-                for (int dy = 0; dy < spec.Height; dy++)
-                    for (int dx = 0; dx < spec.Width; dx++)
-                        blocked[i + dy * Width + dx] = true;
+            uint cells = spec.BlockedCells;
+            int width = (int)spec.Width;
+            for (int cell = 0; cells != 0; cell++, cells >>= 1)
+                if ((cells & 1) != 0)
+                    blocked[i + cell / width * Width + cell % width] = true;
         }
     }
 

@@ -334,7 +334,7 @@ mod tests {
         assert_eq!(player.facing(), Direction::Left);
     }
 
-    /// 아래에서 걸어오면 막는 그림 앞에서는 서고, 문루와 풀꽃은 그림 전체를 지나간다.
+    /// 문은 아랫줄 양 끝의 기둥만 막고, 가운데 열은 끝까지 지나간다.
     #[test]
     fn a_player_stops_at_solid_tiles_but_walks_through_gates_and_plants() {
         use crate::proto::TileKind::*;
@@ -342,14 +342,18 @@ mod tests {
         let map = &*map::MAP;
         let width = map.width as usize;
         let stride = SPEED * SIM_TICK.as_secs_f32();
-        for kind in [
+        for (kind, dx) in [
             Water, Tree, House, Barrel, Rock, Flag, Statue, Stall, Gate, Flower, Tuft, Bush,
-        ] {
-            let passable = matches!(kind, Gate | Flower | Tuft | Bush);
+        ]
+        .into_iter()
+        .flat_map(|kind| {
+            let width = map.kinds[kind as usize].width as usize;
+            let first = if kind == Gate { 0 } else { width - 1 };
+            (first..width).map(move |dx| (kind, dx))
+        }) {
+            let passable = matches!(kind, Flower | Tuft | Bush) || (kind == Gate && dx == 1);
             let picture = &map.kinds[kind as usize];
             let height = picture.height as f32;
-            // 큰 그림은 종류가 적힌 원점 대신 오른쪽 가장자리에서 검사한다.
-            let dx = picture.width as usize - 1;
             let (cx, cy) = map
                 .tiles
                 .iter()
