@@ -22,7 +22,7 @@ public sealed class EntityPictures
     public Picture Create(uint id, Player player, MapView view, Transform map) => player switch
     {
         { Monster: not null } => new Picture(id, Kind.Monster, view, map, monster, null, bar),
-        { Npc: not null } => new Picture(id, Kind.Npc, view, map, characters[id % characters.Length], null, bar),
+        { Npc: not null } => new Picture(id, Kind.Npc, view, map, characters[id % characters.Length], slashes, bar),
         _ => new Picture(id, Kind.Player, view, map, ninjas[id % ninjas.Length], slashes, bar),
     };
 

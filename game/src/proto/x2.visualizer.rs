@@ -46,7 +46,7 @@ pub struct Npc {
     pub seed: u32,
 }
 /// 몬스터가 돌아다니고 쫓는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
-/// 사냥터는 게임 crate의 상수이고(game/src/visualizer.rs의 GROUNDS), 몬스터는 어느 tick에도 그 범위 안에 있다.
+/// 몬스터는 사냥터 안에서 돌아다니지만 대상을 쫓으면 밖으로 나가고, 놓치면 사냥터로 돌아온다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Monster {
     /// 사냥터 번호. GROUNDS에서의 순서다
@@ -58,7 +58,7 @@ pub struct Monster {
     /// 다음 걸음을 고르는 난수의 상태
     #[prost(uint32, tag = "3")]
     pub seed: u32,
-    /// 쫓는 플레이어의 id. 마지막으로 때린 entity다. 없으면 돌아다닌다
+    /// 마지막으로 때려서 쫓고 있는 entity의 id
     #[prost(uint32, optional, tag = "4")]
     pub target: ::core::option::Option<u32>,
     /// 준비를 시작할 때의 대상. 쫓는 대상이 바뀌어도 같은 대상을 친다
@@ -163,6 +163,9 @@ pub struct MapContent {
     /// 경험치 막대가 다시 비기까지의 구간
     #[prost(uint32, tag = "11")]
     pub exp_segment: u32,
+    /// NPC와 겹칠 걸음을 막는 거리(칸)
+    #[prost(float, tag = "12")]
+    pub npc_spacing: f32,
     /// 몬스터가 공격을 준비하는 tick 수
     #[prost(uint32, tag = "13")]
     pub monster_prepare_ticks: u32,

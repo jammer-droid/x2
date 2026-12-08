@@ -85,6 +85,12 @@ public class EntityPictureTests
             Assert.IsNotNull(fill, "Every living entity has an HP bar, even before taking damage.");
             Assert.IsTrue(fill.enabled);
             Assert.AreEqual(1f, fill.transform.localScale.x);
+            if (kind != "monster")
+            {
+                picture.Draw(new Vector2(250, 500), Facing.Down, 1, 0, true, false);
+                var slash = body.GetComponentsInChildren<SpriteRenderer>().Single(r => r.enabled && r.sprite == sprites[1] && r != body);
+                Assert.AreEqual(new Vector3(250, 499, -0.1f), slash.transform.position);
+            }
             player.Hp = 25;
             picture.Received.Receive(new X2.EntityState { Update = new X2.Update { Tick = 2 } }, player, 0);
             picture.Draw(Vector2.zero, Facing.Down, -1, 0, false, false);

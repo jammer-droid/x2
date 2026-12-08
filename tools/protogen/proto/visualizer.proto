@@ -34,12 +34,12 @@ message Npc {
 }
 
 // 몬스터가 돌아다니고 쫓는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
-// 사냥터는 게임 crate의 상수이고(game/src/visualizer.rs의 GROUNDS), 몬스터는 어느 tick에도 그 범위 안에 있다.
+// 몬스터는 사냥터 안에서 돌아다니지만 대상을 쫓으면 밖으로 나가고, 놓치면 사냥터로 돌아온다.
 message Monster {
   uint32 ground = 1; // 사냥터 번호. GROUNDS에서의 순서다
   uint32 ticks = 2; // 지금 걸음이나 서 있기가 남은 tick 수
   uint32 seed = 3; // 다음 걸음을 고르는 난수의 상태
-  optional uint32 target = 4; // 쫓는 플레이어의 id. 마지막으로 때린 entity다. 없으면 돌아다닌다
+  optional uint32 target = 4; // 마지막으로 때려서 쫓고 있는 entity의 id
   optional uint32 attack_target = 5; // 준비를 시작할 때의 대상. 쫓는 대상이 바뀌어도 같은 대상을 친다
 }
 
@@ -121,5 +121,6 @@ message MapContent {
   uint32 attack_ticks = 9; // 공격이 닿은 뒤 이어지는 tick 수
   uint32 max_hp = 10; // 가득 찬 HP. HP 막대가 이것에 대한 비율이다
   uint32 exp_segment = 11; // 경험치 막대가 다시 비기까지의 구간
+  float npc_spacing = 12; // NPC와 겹칠 걸음을 막는 거리(칸)
   uint32 monster_prepare_ticks = 13; // 몬스터가 공격을 준비하는 tick 수
 }

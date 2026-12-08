@@ -45,23 +45,23 @@ namespace X2.Visualizer {
             "BGtpbmQYASABKA4yFy54Mi52aXN1YWxpemVyLlRpbGVLaW5kEg0KBXdpZHRo",
             "GAIgASgNEg4KBmhlaWdodBgDIAEoDRInCgZncm91bmQYBCABKA4yFy54Mi52",
             "aXN1YWxpemVyLlRpbGVLaW5kEhUKDWJsb2NrZWRfY2VsbHMYBiABKA1KBAgF",
-            "EAYi/wEKCk1hcENvbnRlbnQSJgoFa2luZHMYASADKAsyFy54Mi52aXN1YWxp",
+            "EAYilAIKCk1hcENvbnRlbnQSJgoFa2luZHMYASADKAsyFy54Mi52aXN1YWxp",
             "emVyLlRpbGVTcGVjEg0KBXRpbGVzGAIgASgMEg0KBXdpZHRoGAMgASgNEg4K",
             "BmhlaWdodBgEIAEoDRIPCgdzdGFydF94GAUgASgNEg8KB3N0YXJ0X3kYBiAB",
             "KA0SDQoFc3BlZWQYByABKAISEAoIc2ltX3RpY2sYCCABKAISFAoMYXR0YWNr",
             "X3RpY2tzGAkgASgNEg4KBm1heF9ocBgKIAEoDRITCgtleHBfc2VnbWVudBgL",
-            "IAEoDRIdChVtb25zdGVyX3ByZXBhcmVfdGlja3MYDSABKA0qbgoJRGlyZWN0",
-            "aW9uEhIKDkRJUkVDVElPTl9OT05FEAASEAoMRElSRUNUSU9OX1VQEAESEgoO",
-            "RElSRUNUSU9OX0RPV04QAhISCg5ESVJFQ1RJT05fTEVGVBADEhMKD0RJUkVD",
-            "VElPTl9SSUdIVBAEKtgCCghUaWxlS2luZBITCg9USUxFX0tJTkRfR1JBU1MQ",
-            "ABISCg5USUxFX0tJTkRfUk9BRBABEhMKD1RJTEVfS0lORF9XQVRFUhACEhQK",
-            "EFRJTEVfS0lORF9GTE9XRVIQAxISCg5USUxFX0tJTkRfVFVGVBAEEhIKDlRJ",
-            "TEVfS0lORF9CVVNIEAUSEgoOVElMRV9LSU5EX1JPQ0sQBhISCg5USUxFX0tJ",
-            "TkRfVFJFRRAHEhYKElRJTEVfS0lORF9CSUdfVFJFRRAIEhMKD1RJTEVfS0lO",
-            "RF9IT1VTRRAJEhIKDlRJTEVfS0lORF9TSE9QEAoSEwoPVElMRV9LSU5EX1NU",
-            "QUxMEAsSFAoQVElMRV9LSU5EX0JBUlJFTBAMEhIKDlRJTEVfS0lORF9GTEFH",
-            "EA0SFAoQVElMRV9LSU5EX1NUQVRVRRAOEhIKDlRJTEVfS0lORF9HQVRFEA9i",
-            "BnByb3RvMw=="));
+            "IAEoDRITCgtucGNfc3BhY2luZxgMIAEoAhIdChVtb25zdGVyX3ByZXBhcmVf",
+            "dGlja3MYDSABKA0qbgoJRGlyZWN0aW9uEhIKDkRJUkVDVElPTl9OT05FEAAS",
+            "EAoMRElSRUNUSU9OX1VQEAESEgoORElSRUNUSU9OX0RPV04QAhISCg5ESVJF",
+            "Q1RJT05fTEVGVBADEhMKD0RJUkVDVElPTl9SSUdIVBAEKtgCCghUaWxlS2lu",
+            "ZBITCg9USUxFX0tJTkRfR1JBU1MQABISCg5USUxFX0tJTkRfUk9BRBABEhMK",
+            "D1RJTEVfS0lORF9XQVRFUhACEhQKEFRJTEVfS0lORF9GTE9XRVIQAxISCg5U",
+            "SUxFX0tJTkRfVFVGVBAEEhIKDlRJTEVfS0lORF9CVVNIEAUSEgoOVElMRV9L",
+            "SU5EX1JPQ0sQBhISCg5USUxFX0tJTkRfVFJFRRAHEhYKElRJTEVfS0lORF9C",
+            "SUdfVFJFRRAIEhMKD1RJTEVfS0lORF9IT1VTRRAJEhIKDlRJTEVfS0lORF9T",
+            "SE9QEAoSEwoPVElMRV9LSU5EX1NUQUxMEAsSFAoQVElMRV9LSU5EX0JBUlJF",
+            "TBAMEhIKDlRJTEVfS0lORF9GTEFHEA0SFAoQVElMRV9LSU5EX1NUQVRVRRAO",
+            "EhIKDlRJTEVfS0lORF9HQVRFEA9iBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::X2.Visualizer.Direction), typeof(global::X2.Visualizer.TileKind), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -74,7 +74,7 @@ namespace X2.Visualizer {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Damage), global::X2.Visualizer.Damage.Parser, new[]{ "From" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Kill), global::X2.Visualizer.Kill.Parser, new[]{ "Exp" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.TileSpec), global::X2.Visualizer.TileSpec.Parser, new[]{ "Kind", "Width", "Height", "Ground", "BlockedCells" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.MapContent), global::X2.Visualizer.MapContent.Parser, new[]{ "Kinds", "Tiles", "Width", "Height", "StartX", "StartY", "Speed", "SimTick", "AttackTicks", "MaxHp", "ExpSegment", "MonsterPrepareTicks" }, null, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.MapContent), global::X2.Visualizer.MapContent.Parser, new[]{ "Kinds", "Tiles", "Width", "Height", "StartX", "StartY", "Speed", "SimTick", "AttackTicks", "MaxHp", "ExpSegment", "NpcSpacing", "MonsterPrepareTicks" }, null, null, null, null)
           }));
     }
     #endregion
@@ -1004,7 +1004,7 @@ namespace X2.Visualizer {
 
   /// <summary>
   /// 몬스터가 돌아다니고 쫓는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
-  /// 사냥터는 게임 crate의 상수이고(game/src/visualizer.rs의 GROUNDS), 몬스터는 어느 tick에도 그 범위 안에 있다.
+  /// 몬스터는 사냥터 안에서 돌아다니지만 대상을 쫓으면 밖으로 나가고, 놓치면 사냥터로 돌아온다.
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class Monster : pb::IMessage<Monster>
@@ -1108,7 +1108,7 @@ namespace X2.Visualizer {
 
     private uint target_;
     /// <summary>
-    /// 쫓는 플레이어의 id. 마지막으로 때린 entity다. 없으면 돌아다닌다
+    /// 마지막으로 때려서 쫓고 있는 entity의 id
     /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
@@ -2936,6 +2936,7 @@ namespace X2.Visualizer {
       attackTicks_ = other.attackTicks_;
       maxHp_ = other.maxHp_;
       expSegment_ = other.expSegment_;
+      npcSpacing_ = other.npcSpacing_;
       monsterPrepareTicks_ = other.monsterPrepareTicks_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
@@ -3101,6 +3102,21 @@ namespace X2.Visualizer {
       }
     }
 
+    /// <summary>Field number for the "npc_spacing" field.</summary>
+    public const int NpcSpacingFieldNumber = 12;
+    private float npcSpacing_;
+    /// <summary>
+    /// NPC와 겹칠 걸음을 막는 거리(칸)
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public float NpcSpacing {
+      get { return npcSpacing_; }
+      set {
+        npcSpacing_ = value;
+      }
+    }
+
     /// <summary>Field number for the "monster_prepare_ticks" field.</summary>
     public const int MonsterPrepareTicksFieldNumber = 13;
     private uint monsterPrepareTicks_;
@@ -3142,6 +3158,7 @@ namespace X2.Visualizer {
       if (AttackTicks != other.AttackTicks) return false;
       if (MaxHp != other.MaxHp) return false;
       if (ExpSegment != other.ExpSegment) return false;
+      if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(NpcSpacing, other.NpcSpacing)) return false;
       if (MonsterPrepareTicks != other.MonsterPrepareTicks) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
@@ -3161,6 +3178,7 @@ namespace X2.Visualizer {
       if (AttackTicks != 0) hash ^= AttackTicks.GetHashCode();
       if (MaxHp != 0) hash ^= MaxHp.GetHashCode();
       if (ExpSegment != 0) hash ^= ExpSegment.GetHashCode();
+      if (NpcSpacing != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(NpcSpacing);
       if (MonsterPrepareTicks != 0) hash ^= MonsterPrepareTicks.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
@@ -3221,6 +3239,10 @@ namespace X2.Visualizer {
         output.WriteRawTag(88);
         output.WriteUInt32(ExpSegment);
       }
+      if (NpcSpacing != 0F) {
+        output.WriteRawTag(101);
+        output.WriteFloat(NpcSpacing);
+      }
       if (MonsterPrepareTicks != 0) {
         output.WriteRawTag(104);
         output.WriteUInt32(MonsterPrepareTicks);
@@ -3276,6 +3298,10 @@ namespace X2.Visualizer {
         output.WriteRawTag(88);
         output.WriteUInt32(ExpSegment);
       }
+      if (NpcSpacing != 0F) {
+        output.WriteRawTag(101);
+        output.WriteFloat(NpcSpacing);
+      }
       if (MonsterPrepareTicks != 0) {
         output.WriteRawTag(104);
         output.WriteUInt32(MonsterPrepareTicks);
@@ -3320,6 +3346,9 @@ namespace X2.Visualizer {
       }
       if (ExpSegment != 0) {
         size += 1 + pb::CodedOutputStream.ComputeUInt32Size(ExpSegment);
+      }
+      if (NpcSpacing != 0F) {
+        size += 1 + 4;
       }
       if (MonsterPrepareTicks != 0) {
         size += 1 + pb::CodedOutputStream.ComputeUInt32Size(MonsterPrepareTicks);
@@ -3366,6 +3395,9 @@ namespace X2.Visualizer {
       }
       if (other.ExpSegment != 0) {
         ExpSegment = other.ExpSegment;
+      }
+      if (other.NpcSpacing != 0F) {
+        NpcSpacing = other.NpcSpacing;
       }
       if (other.MonsterPrepareTicks != 0) {
         MonsterPrepareTicks = other.MonsterPrepareTicks;
@@ -3433,6 +3465,10 @@ namespace X2.Visualizer {
             ExpSegment = input.ReadUInt32();
             break;
           }
+          case 101: {
+            NpcSpacing = input.ReadFloat();
+            break;
+          }
           case 104: {
             MonsterPrepareTicks = input.ReadUInt32();
             break;
@@ -3498,6 +3534,10 @@ namespace X2.Visualizer {
           }
           case 88: {
             ExpSegment = input.ReadUInt32();
+            break;
+          }
+          case 101: {
+            NpcSpacing = input.ReadFloat();
             break;
           }
           case 104: {
