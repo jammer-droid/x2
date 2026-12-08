@@ -40,6 +40,77 @@ unit = ""
 aggregation = "평균"
 target = "hub"
 
+# 아래 열둘은 받아들인 Update의 비율이 1에서 모자란 몫이 어디서 빠지는지 가른다(X2-198). 판정하지 않는다.
+# 닿은 비율이 1보다 모자라면 hub에 닿기 전에 빠진 것이고, 버린 비율이 크면 hub가 버린 것이다.
+[metrics."hub에 닿은 Update의 비율"]
+expr = "sum(rate(updates_received_total[$window])) / (sum(avg_over_time(entities[$window])) * 20)"
+unit = ""
+aggregation = "평균"
+target = "hub"
+
+[metrics."버린 Update의 비율: late_or_duplicate"]
+expr = 'sum(rate(updates_dropped_total{reason="late_or_duplicate"}[$window])) / (sum(avg_over_time(entities[$window])) * 20)'
+unit = ""
+aggregation = "평균"
+target = "hub"
+
+[metrics."버린 Update의 비율: not_authority"]
+expr = 'sum(rate(updates_dropped_total{reason="not_authority"}[$window])) / (sum(avg_over_time(entities[$window])) * 20)'
+unit = ""
+aggregation = "평균"
+target = "hub"
+
+[metrics."버린 Update의 비율: too_far_ahead"]
+expr = 'sum(rate(updates_dropped_total{reason="too_far_ahead"}[$window])) / (sum(avg_over_time(entities[$window])) * 20)'
+unit = ""
+aggregation = "평균"
+target = "hub"
+
+[metrics."버린 Update의 비율: unknown_id"]
+expr = 'sum(rate(updates_dropped_total{reason="unknown_id"}[$window])) / (sum(avg_over_time(entities[$window])) * 20)'
+unit = ""
+aggregation = "평균"
+target = "hub"
+
+[metrics."버린 Update의 비율: not_single_field"]
+expr = 'sum(rate(updates_dropped_total{reason="not_single_field"}[$window])) / (sum(avg_over_time(entities[$window])) * 20)'
+unit = ""
+aggregation = "평균"
+target = "hub"
+
+# node가 hub로 보낸 datagram 가운데 hub가 받지 못한 몫. 대기 node가 보낸 것도 든다.
+[metrics."node와 hub 사이에서 잃은 datagram"]
+expr = '(1 - sum(rate(datagrams_received_total{process="hub",link="node"}[$window])) / sum(rate(datagrams_sent_total{process=~"node-.*",link="hub"}[$window]))) * 100'
+unit = "%"
+aggregation = "평균"
+target = "node → hub"
+
+# 20이면 소유 node가 sim tick을 거르지 않았다.
+[metrics."초당 sim tick 수"]
+expr = "min(sum by (zone) (rate(sim_tick_duration_seconds_count[$window])))"
+unit = "회"
+aggregation = "평균"
+target = "구역별 최솟값"
+
+[metrics."sim tick 시작 지연"]
+expr = "histogram_quantile(0.99, sum by (le) (rate(sim_tick_start_delay_seconds_bucket[$window]))) * 1000"
+unit = "ms"
+aggregation = "p99"
+target = "모든 구역"
+
+[metrics."sim tick 시작 지연 평균"]
+expr = "sum(rate(sim_tick_start_delay_seconds_sum[$window])) / sum(rate(sim_tick_start_delay_seconds_count[$window])) * 1000"
+unit = "ms"
+aggregation = "평균"
+target = "모든 구역"
+
+# 한 entity에서 Update가 3 tick 넘게 연달아 빠진 횟수. 손실이 흩어졌는지 몰렸는지 가른다.
+[metrics."2를 넘은 tick 공백"]
+expr = "sum(increase(update_tick_gaps_total[$window]))"
+unit = "회"
+aggregation = "합계"
+target = "hub"
+
 [metrics."sim tick 처리 시간"]
 expr = "histogram_quantile(0.99, sum by (le) (rate(sim_tick_duration_seconds_bucket[$window]))) * 1000"
 unit = "ms"
