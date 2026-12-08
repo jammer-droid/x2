@@ -436,7 +436,13 @@ async fn run(
             },
             Some(first) = operator_events.recv() => for event in batch(first, &mut operator_events) {
                 match event {
-                    Event::Connected { peer, tx } => { operators.insert(peer, tx); }
+                    // 붙은 운영자가 다음 변경을 기다리지 않고 구역 배치와 대기 node 수를 안다.
+                    Event::Connected { peer, tx } => {
+                        if let Err(e) = tx.send(Channel::Large, layout_packet(&zones, now_tick(), &nodes)) {
+                            warn!(?peer, error = %e, "send layout failed");
+                        }
+                        operators.insert(peer, tx);
+                    }
                     Event::Disconnected { peer, .. } => { operators.remove(&peer); }
                     Event::LargeAcked { .. } => {}
                     Event::Message { peer, payload, .. } => {

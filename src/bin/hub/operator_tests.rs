@@ -120,8 +120,12 @@ async fn only_operator_requests_change_layout_and_notify_observers() {
     let (node_events, nodes) = mpsc::unbounded_channel();
     tokio::spawn(run(zones, nodes, gw_events, events, entities));
     let mut observer = FrameReader::new(TcpStream::connect(addr).await.unwrap());
+    assert!(
+        matches!(receive(&mut observer).await, Body::ZoneLayout(layout) if layout.zones.len() == 3 && layout.standby_nodes == 0)
+    );
     let (read, write) = TcpStream::connect(addr).await.unwrap().into_split();
     let mut reader = FrameReader::new(read);
+    assert!(matches!(receive(&mut reader).await, Body::ZoneLayout(_)));
     let mut writer = FrameWriter::new(write);
     writer
         .write_frame(&packet(Body::Split(Split { zone: 99 })))
@@ -203,6 +207,7 @@ async fn requests_without_standby_nodes_return_the_reason() {
     ));
     let (read, write) = TcpStream::connect(addr).await.unwrap().into_split();
     let mut reader = FrameReader::new(read);
+    assert!(matches!(receive(&mut reader).await, Body::ZoneLayout(_)));
     let mut writer = FrameWriter::new(write);
     for body in [
         Body::Split(Split { zone: 0 }),
