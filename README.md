@@ -16,6 +16,7 @@ flowchart LR
 - `hub`: entity 상태를 보관하고, 구독한 `node`와 클라이언트에게 상태를 복제한다.
 - `node`: `hub`에 join해 특정 구역을 담당하며, 게임 로직을 처리한다. `node`는 자신이 담당한 구역에 있는 entity만 관리하며, 다른 node와 직접 통신하지 않고, `hub`를 통해 패킷을 주고 받는다. 바이너리는 게임 crate가 만든다.
 - `controller`: 부하 시험에서 구역 배치와 Prometheus의 entity 수를 보고 hub의 운영자 입구로 분할·병합을 요청한다. 실행 방법은 [부하 시험 환경](loadtest/README.md)에 있다.
+- 여러 호스트의 node 배치는 [Nomad 호스트 둘로 부하 시험하기](loadtest/README.md#nomad-호스트-둘로-부하-시험하기)에서 확인한다. hub는 필요한 node 수를 정하고, Nomad는 자리가 있는 호스트를 고른다.
 
 ### 게임(`game/`)
 
