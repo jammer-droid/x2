@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use entities::{Entities, Out, SpawnRequest, To};
+use entities::{Entities, Out, To};
 use launcher::Launcher;
 use metrics::gauge;
 use prost::Message;
@@ -512,17 +512,11 @@ async fn main() -> Result<()> {
     let zones = Zones::new(config.zones, config.halo)?;
     // 게임이 정한 spawn 요청은 요청한 클라이언트 없이 쥐고 시작해, 구역의 소유 node가 정해지면 넘긴다(docs/adr/0021).
     let held = match &config.spawns {
-        Some(path) => Spawns::decode(Bytes::from(std::fs::read(path)?))
-            .map_err(|e| Error::Config(format!("{path}: {e}")))?
-            .spawns
-            .into_iter()
-            .map(|s| SpawnRequest {
-                client: None,
-                x: s.x,
-                y: s.y,
-                content: s.content,
-            })
-            .collect(),
+        Some(path) => {
+            Spawns::decode(Bytes::from(std::fs::read(path)?))
+                .map_err(|e| Error::Config(format!("{path}: {e}")))?
+                .spawns
+        }
         None => Vec::new(),
     };
     let node_socket = UdpSocket::bind(&config.node_addr).await?;

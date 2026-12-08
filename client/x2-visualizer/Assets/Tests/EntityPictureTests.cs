@@ -16,7 +16,7 @@ public class EntityPictureTests
         var slash = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 1, 1), Vector2.zero);
         var view = TestMap.Create();
         var monster = new Player { Monster = new Monster(), Hp = 100, Facing = look, AttackHitAt = 10 };
-        var sheets = new EntityPictures(null, null, new Sprite[16], new[] { slash }, null);
+        var sheets = new EntityPictures(null, null, new Sprite[16], new[] { slash }, null, null);
         var picture = sheets.Create(42, monster, view, map.transform);
         try
         {
@@ -58,9 +58,9 @@ public class EntityPictureTests
             new Rect(0, 0, 1, 1), Vector2.zero)).ToArray();
         try
         {
-            var sheets = new EntityPictures(new[] { new[] { sprites[0] } }, new[] { new[] { sprites[1] } },
-                new[] { sprites[2] }, sprites, sprites[0]);
-            var player = new Player { Hp = 100 };
+            var sheets = new EntityPictures(new[] { new[] { sprites[0] }, new[] { sprites[2] } }, new[] { new[] { sprites[1] } },
+                new[] { sprites[2] }, sprites, sprites[0], Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"));
+            var player = new Player { Hp = 100, Sprite = 2, Nickname = "새봄" };
             if (kind == "npc") player.Npc = new Npc();
             if (kind == "monster") player.Monster = new Monster();
             var view = TestMap.Create();
@@ -73,9 +73,9 @@ public class EntityPictureTests
             Assert.AreEqual(new Vector3(250, 500, 0), body.transform.position);
             Assert.AreEqual(new Vector2(0.25f, 0.5f), map.GetComponentInChildren<Image>().rectTransform.anchorMin);
             var label = body.GetComponentInChildren<TextMesh>();
-            if (kind == "npc")
+            if (kind != "monster")
             {
-                Assert.AreEqual("npc 17", label?.text);
+                Assert.AreEqual("새봄", label?.text);
                 Assert.Greater(label.transform.position.y, body.transform.position.y);
                 Assert.IsTrue(label.GetComponent<MeshRenderer>().enabled);
             }
@@ -100,7 +100,7 @@ public class EntityPictureTests
             picture.Received.Receive(new X2.EntityState { Update = new X2.Update { Tick = 3 } }, player, 0);
             picture.Draw(Vector2.zero, Facing.Down, -1, 0, false, false);
             Assert.IsFalse(fill.enabled);
-            if (kind == "npc")
+            if (kind != "monster")
                 Assert.IsFalse(label.GetComponent<MeshRenderer>().enabled);
 
             picture.Despawn();

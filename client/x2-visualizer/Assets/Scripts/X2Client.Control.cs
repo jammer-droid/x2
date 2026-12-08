@@ -43,11 +43,12 @@ public partial class X2Client
         var q = c.Request.QueryString;
         switch (c.Request.HttpMethod, c.Request.Url.AbsolutePath)
         {
-            case ("POST", "/login") when client != IntPtr.Zero:
+            case ("POST", "/login") when mine != null:
                 Reply(c, 409, "이미 접속함");
                 break;
             case ("POST", "/login"):
-                if (Login(q["gw"] ?? "")) Reply(c, 200, "ok");
+                if (!uint.TryParse(q["sprite"] ?? "0", out var sprite)) Reply(c, 400, "캐릭터 스프라이트 번호를 읽지 못함");
+                else if (Login(q["gw"] ?? "", q["nickname"] ?? "", sprite)) Reply(c, 200, "ok");
                 else Reply(c, 400, "주소를 읽지 못함");
                 break;
             case ("POST", "/map" or "/spawn") when view == null:
@@ -117,12 +118,12 @@ public partial class X2Client
     /// 받은 entity마다 그리는 위치와 종류, HP를 담고 내 플레이어만 경험치를 싣는다.
     string State()
     {
-        var s = new StringBuilder(Invariant($"{{\"mine\":{(mine is uint m ? m.ToString() : "null")},\"entities\":["));
+        var s = new StringBuilder(Invariant($"{{\"mine\":{(mine is uint m ? m.ToString() : "null")},\"rejected\":{(rejected == null ? "null" : $"\"{rejected}\"")},\"entities\":["));
         foreach (var (id, e) in entities)
         {
             var r = e.Received;
             var (x, y) = DrawnPosition(id, r);
-            s.Append(Invariant($"{{\"id\":{id},\"kind\":\"{e.Kind}\",\"x\":{x:0.##},\"y\":{y:0.##},\"hp\":{r.Hp}"));
+            s.Append(Invariant($"{{\"id\":{id},\"kind\":\"{e.Kind}\",\"nickname\":{Google.Protobuf.WellKnownTypes.Value.ForString(e.Nickname)},\"sprite\":{e.SpriteNumber},\"x\":{x:0.##},\"y\":{y:0.##},\"hp\":{r.Hp}"));
             if (id == mine) s.Append(Invariant($",\"exp\":{r.Exp}"));
             s.Append("},");
         }

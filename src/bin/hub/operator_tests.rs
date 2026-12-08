@@ -32,6 +32,7 @@ fn world() -> (Zones, Entities) {
             (peer, 0),
             Spawn {
                 x,
+                nickname: format!("n{x}"),
                 ..Default::default()
             },
             0,
@@ -93,7 +94,10 @@ async fn assert_client_requests_leave_layout_unchanged(gw: SocketAddr, before: &
         Body::Split(Split { zone: 0 }),
         Body::Merge(Merge { a: 1, b: 2 }),
         Body::Replace(Replace { zone: 0 }),
-        Body::Spawn(Spawn::default()),
+        Body::Spawn(Spawn {
+            nickname: "observer".into(),
+            ..Default::default()
+        }),
     ] {
         writer
             .write_frame(&packet(Body::FromClient(FromClient {

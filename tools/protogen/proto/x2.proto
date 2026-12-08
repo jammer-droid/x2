@@ -69,6 +69,7 @@ message Spawn {
   // 클라이언트가 요청한 것인가. hub가 클라이언트의 요청을 넘길 때 켜고, 클라이언트가 적은 값은 덮어쓴다.
   // spawn 목록의 요청은 끈다. 게임은 이것으로 출처마다 받을 내용을 정한다(0021).
   bool from_client = 5;
+  string nickname = 6;
 }
 
 // spawn 목록 파일의 내용. 게임이 만들고 hub가 시작할 때 읽는다(0021). 요청한 클라이언트가 없는 spawn 요청들이다.
@@ -79,6 +80,16 @@ message Spawns {
 // hub→spawn한 클라이언트. Ordered. 클라이언트의 Spawn으로 만든 entity의 id다.
 message Spawned {
   uint32 id = 1;
+}
+
+// hub→요청한 클라이언트. Ordered. id를 매기지 않은 이유다.
+message SpawnRejected {
+  enum Reason {
+    EMPTY = 0;
+    TOO_LONG = 1;
+    DUPLICATE = 2;
+  }
+  Reason reason = 1;
 }
 
 // hub→모든 node와 gw. Ordered. entity를 spawn한 클라이언트나 gw가 끊겨 지웠다.
@@ -199,5 +210,6 @@ message Packet {
     EntityMessage entity_message = 21;
     RequestRejected request_rejected = 22;
     Replace replace = 23;
+    SpawnRejected spawn_rejected = 24;
   }
 }
