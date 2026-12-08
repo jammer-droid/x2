@@ -462,6 +462,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::X2Client
   gwAddress: 127.0.0.1:9003
+  operatorHost: 127.0.0.1
+  operatorPort: 9004
+  docker: /opt/homebrew/bin/docker
   theme: {fileID: 11400000, guid: 51e5e054c5cf541b0805866b8bac16e6, type: 2}
   floor: {fileID: 2800000, guid: aed9717ea6f4cac63381b2a6e732ac10, type: 3}
   water: {fileID: 2800000, guid: 112f1c5e0981ec04ab7bb78684466648, type: 3}
