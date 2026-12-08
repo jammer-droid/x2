@@ -466,7 +466,6 @@ public partial class X2Client : MonoBehaviour
             switch (packet.BodyCase)
             {
                 case Packet.BodyOneofCase.Map:
-                    // 맵을 받으면 로그인 화면 뒤에서 시작 지점 둘레의 타일을 채운다.
                     view = new MapView(MapContent.Parser.ParseFrom(packet.Map.Content));
                     Props();
                     fullMap.GetComponent<AspectRatioFitter>().aspectRatio = (float)view.Width / view.Height;
@@ -484,6 +483,7 @@ public partial class X2Client : MonoBehaviour
                     if (mine == null)
                     {
                         mine = packet.Spawned.Id;
+                        awaitingSpawn = false;
                         login.gameObject.SetActive(false);
                         prediction = new Prediction(view, packet.Spawned.Id, Debug.Log);
                         // Unreliable인 첫 상태가 Spawned보다 먼저 왔어도 곧바로 내 HUD를 보인다.
@@ -498,8 +498,8 @@ public partial class X2Client : MonoBehaviour
                     else
                     {
                         awaitingSpawn = false;
-                        loginStatus.text = sendLogin ? "접속 중" : rejected;
-                        connect.interactable = !sendLogin && !string.IsNullOrWhiteSpace(nickname.text);
+                        loginStatus.text = rejected;
+                        connect.interactable = !string.IsNullOrWhiteSpace(nickname.text);
                     }
                     break;
                 case Packet.BodyOneofCase.Despawn:
@@ -527,14 +527,17 @@ public partial class X2Client : MonoBehaviour
             return;
         if (mine == null)
         {
-            if (sendLogin && !awaitingSpawn)
+            if (sendLogin)
             {
                 var spawn = new Packet { Spawn = new Spawn { X = view.Start.x, Y = view.Start.y,
                     Nickname = requestedNickname, Content = new Player { Sprite = requestedSprite }.ToByteString() } }.ToByteArray();
-                if (x2_send(client, Ordered, spawn, (UIntPtr)spawn.Length) == X2_OK)
+                sendLogin = false;
+                int result = x2_send(client, Ordered, spawn, (UIntPtr)spawn.Length);
+                awaitingSpawn = result == X2_OK;
+                if (!awaitingSpawn)
                 {
-                    sendLogin = false;
-                    awaitingSpawn = true;
+                    loginStatus.text = $"접속 요청 전송 실패 ({result})";
+                    connect.interactable = !string.IsNullOrWhiteSpace(nickname.text);
                 }
             }
             return;

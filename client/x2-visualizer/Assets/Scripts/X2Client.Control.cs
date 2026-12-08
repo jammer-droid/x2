@@ -38,6 +38,21 @@ public partial class X2Client
         catch (Exception e) when (e is HttpListenerException || e is ObjectDisposedException) { }
     }
 
+    static string LoginNickname(string value)
+    {
+        string name = value.Trim();
+        if (name.Length <= 13) return name;
+        var elements = StringInfo.GetTextElementEnumerator(name);
+        int end = name.Length;
+        for (int i = 0; elements.MoveNext(); i++)
+            if (i == 13) { end = elements.ElementIndex; break; }
+        // 결합 문자가 몰린 한 글자도 패킷을 넘지 않게 한다.
+        if (end > 26) end = char.IsHighSurrogate(name[25]) ? 25 : 26;
+        if (end == name.Length) return name;
+        // 잘린 자리의 공백을 hub가 지워 12자 이하가 되지 않게 한다.
+        return char.IsWhiteSpace(name[end - 1]) ? name.Substring(0, end - 1) + "…" : name.Substring(0, end);
+    }
+
     async void Handle(HttpListenerContext c)
     {
         var q = c.Request.QueryString;
@@ -46,9 +61,12 @@ public partial class X2Client
             case ("POST", "/login") when mine != null:
                 Reply(c, 409, "이미 접속함");
                 break;
+            case ("POST", "/login") when awaitingSpawn:
+                Reply(c, 409, "접속 중");
+                break;
             case ("POST", "/login"):
                 if (!uint.TryParse(q["sprite"] ?? "0", out var sprite)) Reply(c, 400, "캐릭터 스프라이트 번호를 읽지 못함");
-                else if (Login(q["gw"] ?? "", q["nickname"] ?? "", sprite)) Reply(c, 200, "ok");
+                else if (Login(q["gw"] ?? "", LoginNickname(q["nickname"] ?? ""), sprite)) Reply(c, 200, "ok");
                 else Reply(c, 400, "주소를 읽지 못함");
                 break;
             case ("POST", "/map" or "/spawn") when view == null:

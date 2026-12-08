@@ -156,8 +156,15 @@ async fn main() -> Result<()> {
 
     let mut spawned = HashSet::new();
     while spawned.len() < entities as usize {
-        if let Body::Spawned(s) = recv(&mut events).await? {
-            spawned.insert(s.id);
+        match recv(&mut events).await? {
+            Body::Spawned(s) => {
+                spawned.insert(s.id);
+            }
+            Body::SpawnRejected(r) => {
+                eprintln!("spawn rejected: {:?}", r.reason());
+                std::process::exit(1);
+            }
+            _ => {}
         }
     }
 

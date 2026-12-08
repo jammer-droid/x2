@@ -39,7 +39,7 @@ cargo rustc --lib --release --crate-type cdylib && cp target/release/libx2.dylib
 unity command build status   # 빌드가 끝났는지 확인
 ```
 
-- 로그인 화면에서 닉네임과 캐릭터 스프라이트를 고른다. HTTP로는 `POST /login?gw=127.0.0.1:9003&nickname=Spring&sprite=0`을 보낸다. 거절 이유 확인과 재시도는 [agent control API](docs/guide/agent-control-api.md)에 있다.
+- 로그인 화면에서 닉네임과 캐릭터 스프라이트를 고른다. HTTP 로그인은 [agent control API](docs/guide/agent-control-api.md)를 참고한다.
 
 - 스프라이트(`Assets/Tiles`, `Assets/Characters`, `Assets/Creatures`, `Assets/Effects`)와 공격·피격 효과음(`Assets/Audio/Slash.wav`, `Assets/Audio/Hit1.wav`)은 Pixel-Boy와 AAA의 [Ninja Adventure pack](https://pixel-boy.itch.io/ninja-adventure-asset-pack)(CC0)을 사용한다.
 

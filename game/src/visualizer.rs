@@ -67,6 +67,7 @@ impl Game for Visualizer {
             request
         } else if request.npc.is_some() {
             Player {
+                sprite: request.sprite,
                 npc: Some(Npc {
                     home_x: x,
                     home_y: y,
@@ -513,7 +514,7 @@ mod tests {
     }
 
     #[test]
-    fn handoff_keeps_the_accepted_nickname_and_selected_sprite() {
+    fn protobuf_round_trip_and_local_step_keep_nickname_and_sprite() {
         let content = Player {
             nickname: "untrusted".into(),
             sprite: u32::MAX,
