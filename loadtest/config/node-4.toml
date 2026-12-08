@@ -1,4 +1,3 @@
 # 컨테이너 node 4 설정. 키는 src/node.rs의 Config
 hub_addr = "hub:9001"         # 붙을 hub 주소
-zone = 4                      # 맡을 구역 번호. 분할로 생길 구역의 번호다
 metrics_addr = "0.0.0.0:9114" # /metrics를 여는 주소

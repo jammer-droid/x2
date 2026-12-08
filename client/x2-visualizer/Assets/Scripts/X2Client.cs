@@ -29,7 +29,7 @@ using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.Player
 /// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다. 전체 맵 옆에는 컨트롤 패널이 함께 켜진다.
 /// 전체 맵을 누르면 그 자리를 찍고, 패널의 [spawn]으로 찍은 지점 둘레에 정한 수만큼 NPC를 spawn한다.
 /// 전체 맵 위에는 받은 구역 배치의 구역마다 범위의 테두리와 소유 node를, 패널에는 구역마다 소유 node와 entity 수를 적는다. 평소 화면에는 구역을 그리지 않는다.
-/// 패널의 구역 줄의 [분할]은 hub에 그 구역의 분할을 요청하고, 생길 구역 줄의 [증설]은 부하 시험 환경에 그 구역의 node를 띄운다.
+/// 패널의 구역 줄의 [분할]은 hub에 그 구역의 분할을 요청하고, 패널의 [증설]은 부하 시험 환경에 node 하나를 더 띄운다.
 public class X2Client : MonoBehaviour
 {
     [SerializeField] string gwAddress = "127.0.0.1:9003";
@@ -193,7 +193,8 @@ public class X2Client : MonoBehaviour
     readonly List<GameObject> zoneDrawings = new(); // 그리고 있는 구역의 테두리와 패널의 줄
     readonly List<Text> zoneRows = new(); // 패널의 구역 줄. drawnZones 순서다.
     readonly Dictionary<uint, int> zoneEntities = new(); // 구역 번호 → 받은 EntityState의 구역 번호가 그것인 entity 수
-    readonly HashSet<uint> scaledOut = new(); // [증설]을 누른 생길 구역. 줄을 다시 만들어도 버튼을 다시 누르지 못한다.
+    Button scaleOutButton;
+    Text standbyLabel;
     RectTransform zoneList; // 패널에서 구역 줄을 늘어놓는 곳
     Sprite frame; // 구역 테두리. 한 픽셀 테두리를 9-slice로 늘린다.
     RectTransform zoneLayer; // 맵 그림을 덮고 구역 테두리를 담는다. entity의 점과 찍은 지점은 그 위에 그린다.
@@ -300,6 +301,9 @@ public class X2Client : MonoBehaviour
         pickedLabel = theme.Label(spawn, "(-, -)", 80);
         spawnButton = theme.Button(spawn, "spawn", SpawnNpcs);
         spawnButton.interactable = false;
+        var capacity = theme.Row(panel);
+        scaleOutButton = theme.Button(capacity, "증설", ScaleOut);
+        standbyLabel = theme.Label(capacity, "대기 node: -");
         zoneList = theme.Column(panel);
         zoneList.gameObject.AddComponent<LayoutElement>().minWidth = ZoneRowWidth * theme.scale;
         LayoutRebuilder.ForceRebuildLayoutImmediate(panel);
@@ -467,6 +471,7 @@ public class X2Client : MonoBehaviour
                     }
                     break;
                 case Packet.BodyOneofCase.ZoneLayout:
+                    standbyLabel.text = $"대기 node: {packet.ZoneLayout.StandbyNodes}";
                     zones.Receive(packet.ZoneLayout);
                     break;
             }
@@ -550,17 +555,7 @@ public class X2Client : MonoBehaviour
         // 버튼을 줄의 앞에 두어 entity 수가 바뀌어도 제자리다.
         var row = theme.Row(zoneList);
         var zone = info.Zone;
-        if (pending)
-        {
-            Button scaleOutButton = null;
-            scaleOutButton = theme.Button(row, "증설", () =>
-            {
-                scaleOutButton.interactable = false;
-                ScaleOut(zone);
-            });
-            scaleOutButton.interactable = !scaledOut.Contains(zone);
-        }
-        else
+        if (!pending)
             theme.Button(row, "분할", () => Split(zone));
         zoneRows.Add(theme.Label(row, ""));
         zoneDrawings.Add(border.gameObject);
@@ -637,35 +632,40 @@ public class X2Client : MonoBehaviour
         }
     }
 
-    /// 생길 구역 zone을 맡을 node-zone 서비스를 부하 시험 환경의 compose로 띄운다(docker compose up -d node-zone).
-    /// docker가 끝나기를 기다리지 않고 화면을 그리며, 실패하면 그 출력을 콘솔에 남긴다.
-    void ScaleOut(uint zone)
+    /// 부하 시험 환경에서 아직 뜨지 않은 node 서비스를 하나만 시작한다.
+    async void ScaleOut()
     {
-        scaledOut.Add(zone);
-        // 프로젝트는 저장소의 client/x2-visualizer이고 compose 파일은 저장소의 loadtest에 있다.
+        scaleOutButton.interactable = false;
         var compose = Path.GetFullPath(Path.Combine(Application.dataPath, "../../../loadtest/compose.yaml"));
-        var run = new ProcessStartInfo(docker, $"compose -f \"{compose}\" up -d node-{zone}")
+        try
+        {
+            await Task.Run(() =>
+            {
+                string[] Services(string command) => Compose(compose, command).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                var available = Services("config --services").Where(name => name.StartsWith("node-"));
+                var next = available.Except(Services("ps --status running --services")).FirstOrDefault();
+                if (next == null) Debug.Log("증설할 node 서비스가 없습니다.");
+                else Compose(compose, $"up -d --no-deps {next}");
+            });
+        }
+        catch (Exception e) { Debug.LogError($"증설 실패: {e.Message}"); }
+        finally { if (scaleOutButton) scaleOutButton.interactable = true; }
+    }
+
+    string Compose(string file, string command)
+    {
+        var run = new ProcessStartInfo(docker, $"compose -f \"{file}\" --profile scale {command}")
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        Task.Run(() =>
-        {
-            try
-            {
-                using var process = Process.Start(run);
-                var output = process.StandardOutput.ReadToEndAsync();
-                var error = process.StandardError.ReadToEnd();
-                process.WaitForExit();
-                if (process.ExitCode != 0)
-                    Debug.LogError($"증설 node-{zone} 실패({process.ExitCode}): {output.Result}{error}");
-            }
-            catch (Exception e)
-            {
-                Debug.LogError($"증설 node-{zone} 실패: {docker}: {e.Message}");
-            }
-        });
+        using var process = Process.Start(run);
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        if (process.ExitCode != 0) throw new IOException(error);
+        return output.Result;
     }
 
     /// 그리는 값은 entity마다 EntityView가 tick이 가장 큰 EntityState에서 낸다. 내 플레이어의 예측과 조정은 Prediction이 한다.

@@ -8,8 +8,7 @@ hub, gw, node를 프로세스마다 Linux 컨테이너로 실행한다.
 - 호스트의 Unity 클라이언트는 `<VM 주소>:9003`으로 붙는다. VM 주소는 `colima start --network-address`로 띄운 VM의 `colima list` ADDRESS다.
 - [분할]은 게임 주소 대신 hub의 TCP 운영자 입구를 쓴다. compose는 이 포트를 루프백에만 열며, Unity의 Operator Host와 Operator Port 기본값은 `127.0.0.1`, `9004`다.
 - gw는 로컬 실행과 같은 맵(`config/map.bin`)을 보내고, hub는 같은 spawn 목록(`config/spawns.bin`)을 읽는다. `batch_check`가 세는 EntityState에는 그 NPC와 몬스터의 것도 들어간다.
-- 분할로 생길 구역의 node-4~7은 `up`으로는 뜨지 않고, 클라이언트 UI로 실행한다.
-    - 한 번 사용한 구역 번호는 현재 다시 사용하지 않는다. 한 번 실행한 환경에서 분할은 두 번까지만 가능하다.
+- [증설]을 누르면 아직 뜨지 않은 node 서비스 하나가 시작된다. 기본 서비스 넷 외에 node-4~7을 더 띄울 수 있다. 분할은 대기 node 둘을 쓰고, 구역을 넘긴 node는 다시 떠서 대기로 돌아온다.
 
 ```sh
 # zig를 링커로 사용해 aarch64 Linux용 release 바이너리 생성

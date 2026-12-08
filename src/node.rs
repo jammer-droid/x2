@@ -23,7 +23,6 @@ const HUB_NET_TICK: Duration = Duration::from_millis(50);
 #[serde(default)]
 struct Config {
     hub_addr: String, // 붙을 hub 주소. 손실 프록시를 거칠 때는 프록시 주소다.
-    zone: u32, // 맡을 구역 번호. 처음 구역 배치는 hub 설정의 순서이고, 분할과 병합이 만든 구역은 ZoneLayout이 알린다.
     metrics_addr: Option<SocketAddr>, // `/metrics`를 여는 주소. 없으면 열지 않는다.
 }
 
@@ -31,7 +30,6 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             hub_addr: "127.0.0.1:9001".into(),
-            zone: 0,
             metrics_addr: None,
         }
     }
@@ -72,22 +70,18 @@ async fn serve<G: Game>(game: G) -> Result<()> {
     // connect가 Connected 없이 끝나면(Timeout) None이 오고, connect가 Err를 돌려준다.
     let end = match events_rx.recv().await {
         Some(Event::Connected { tx: hub, .. }) => {
-            info!(addr = %hub_addr, zone = config.zone, "connected to hub");
-            Some(world::run(hub, &mut events_rx, start, config.zone, game).await)
+            info!(addr = %hub_addr, "connected to hub");
+            Some(world::run(hub, &mut events_rx, start, game).await)
         }
         _ => None,
     };
     drop(done);
     conn.await.expect("udp::connect panicked")?;
-    // hub를 잃었거나 join이 거절되었으면 0이 아닌 종료 코드로 끝나 supervisor가 다시 띄우게 한다. 구역을 넘겼거나 Ctrl-C면 0이다.
+    // hub를 잃었으면 0이 아닌 종료 코드로 끝난다. 구역을 넘겼거나 Ctrl-C면 0이다.
     match end {
         Some(End::Disconnected(reason)) if reason != DisconnectReason::Shutdown => {
             info!(?reason, "hub disconnected");
             Err(Error::Closed)
-        }
-        Some(End::Rejected) => {
-            info!(zone = config.zone, "join rejected");
-            Err(Error::Rejected)
         }
         _ => Ok(()),
     }

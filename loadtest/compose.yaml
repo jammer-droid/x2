@@ -10,6 +10,7 @@ x-x2: &x2
 
 x-node: &node
   <<: *x2
+  restart: always
   depends_on: [hub]
 
 services:
@@ -46,8 +47,7 @@ services:
     <<: *node
     command: /x2/node --config /config/node-3.toml
 
-  # 분할로 생길 구역 4~7의 node. up으로는 뜨지 않고 서비스 이름을 대어 up할 때만 뜬다(증설).
-  # 구역 번호는 다시 쓰지 않아(ADR 0020) 한 번 띄운 환경에서 분할은 두 번까지다.
+  # [증설]은 아직 뜨지 않은 node 서비스를 하나씩 시작한다.
   node-4:
     <<: *node
     profiles: [scale]

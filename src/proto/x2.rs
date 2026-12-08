@@ -37,12 +37,9 @@ pub struct TimeSyncReply {
     #[prost(uint64, tag = "2")]
     pub hub_time: u64,
 }
-/// node→hub. Ordered. 첫 시계 동기화를 마친 뒤 한 번, 설정의 구역 번호로 보낸다.
+/// node→hub. Ordered. 첫 시계 동기화를 마치고 구역을 받을 준비가 됐음을 알린다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct Join {
-    #[prost(uint32, tag = "1")]
-    pub zone: u32,
-}
+pub struct Join {}
 /// hub→node. Large. Join의 답. node id는 hub가 접속마다 매긴다. 맡은 구역은 x와 y 각각 min 이상 max 미만이고, max가 WORLD_MAX면 그것도 포함한다.
 /// halo는 구역을 상하좌우로 넓힐 폭이다(0022). entities는 위치가 그 구역+halo 안인 entity다. Spawn·Update와 채널이 달라 그것들보다 늦게 올 수 있다.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -61,11 +58,9 @@ pub struct Welcome {
     pub y_max: f32,
     #[prost(float, tag = "7")]
     pub halo: f32,
+    #[prost(uint32, tag = "8")]
+    pub zone: u32,
 }
-/// hub→node. Ordered. Join의 답으로 Welcome 대신 보낸다. 구역의 소유 변경이 진행 중이거나 없는 구역 번호다.
-/// node는 0이 아닌 종료 코드로 끝나고, supervisor의 재시작이 재시도다.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct JoinRejected {}
 /// hub→모든 node. Ordered. node id node가 tick 번호 from_tick부터 구역 zone을 맡는다. node가 없으면 구역 zone은 from_tick부터 없어진다(분할, 병합).
 /// hub는 새 node가 모두 Welcome을 받은 뒤에 보낸다. 옛 소유 node는 from_tick − 1까지 움직이고 끝낸다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -189,6 +184,12 @@ pub struct Merge {
     #[prost(uint32, tag = "2")]
     pub b: u32,
 }
+/// 운영자→hub. TCP. 구역 zone의 소유 node를 대기 node로 교체한다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Replace {
+    #[prost(uint32, tag = "1")]
+    pub zone: u32,
+}
 /// hub→요청한 운영자. TCP. 요청을 받지 않은 이유. 받은 요청의 생길 구역은 ZoneLayout으로 알린다.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RequestRejected {
@@ -216,9 +217,9 @@ pub struct ZoneInfo {
     #[prost(uint64, optional, tag = "8")]
     pub until_tick: ::core::option::Option<u64>,
 }
-/// hub→운영자(TCP), hub→gw→모든 클라이언트(Ordered). zones는 지금 tick에 끝나지 않은 구역이고, pending은 node의 join을 기다리는 생길 구역이다.
+/// hub→운영자(TCP), hub→gw→모든 클라이언트(Ordered). zones는 지금 tick에 끝나지 않은 구역이고, pending은 소유 변경을 준비하는 생길 구역이다.
 /// 클라이언트는 구역 번호마다 from_tick 전에는 앞서 받은 정보를 그리고, until_tick부터는 그 구역을 그리지 않는다.
-/// hub는 생길 구역을 만들었을 때, 소유 변경이 정해졌을 때, 가장 최근에 정해진 구역 배치에 든 구역의 소유 node가 끊겼을 때 보낸다.
+/// hub는 대기 node 수가 바뀌었을 때, 생길 구역을 만들었을 때, 소유 변경이 정해졌을 때, 가장 최근에 정해진 구역 배치에 든 구역의 소유 node가 끊겼을 때 보낸다.
 /// 늦게 붙은 클라이언트에게는 그 클라이언트의 첫 spawn 요청을 받았을 때 ToClient로 그 클라이언트에만 보낸다.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ZoneLayout {
@@ -226,13 +227,15 @@ pub struct ZoneLayout {
     pub zones: ::prost::alloc::vec::Vec<ZoneInfo>,
     #[prost(message, repeated, tag = "2")]
     pub pending: ::prost::alloc::vec::Vec<ZoneInfo>,
+    #[prost(uint32, tag = "3")]
+    pub standby_nodes: u32,
 }
 /// payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Packet {
     #[prost(
         oneof = "packet::Body",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23"
     )]
     pub body: ::core::option::Option<packet::Body>,
 }
@@ -268,8 +271,6 @@ pub mod packet {
         Join(super::Join),
         #[prost(message, tag = "14")]
         Probe(super::Probe),
-        #[prost(message, tag = "15")]
-        JoinRejected(super::JoinRejected),
         #[prost(message, tag = "16")]
         Input(super::Input),
         #[prost(message, tag = "17")]
@@ -284,5 +285,7 @@ pub mod packet {
         EntityMessage(super::EntityMessage),
         #[prost(message, tag = "22")]
         RequestRejected(super::RequestRejected),
+        #[prost(message, tag = "23")]
+        Replace(super::Replace),
     }
 }

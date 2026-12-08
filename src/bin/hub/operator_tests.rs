@@ -71,6 +71,7 @@ async fn client_split_and_merge_leave_layout_unchanged() {
     for body in [
         Body::Split(Split { zone: 0 }),
         Body::Merge(Merge { a: 0, b: 1 }),
+        Body::Replace(Replace { zone: 0 }),
         Body::Spawn(Spawn::default()),
     ] {
         writer
@@ -95,9 +96,10 @@ async fn client_split_and_merge_leave_layout_unchanged() {
 async fn operator_split_reaches_requester_and_silent_observer() {
     let (addr, events) = entrance(OPERATOR_IDLE).await;
     let (zones, entities) = world();
+    let (node_events, nodes) = mpsc::unbounded_channel();
     tokio::spawn(run(
         zones,
-        mpsc::unbounded_channel().1,
+        nodes,
         mpsc::unbounded_channel().1,
         events,
         entities,
@@ -113,13 +115,49 @@ async fn operator_split_reaches_requester_and_silent_observer() {
     assert!(
         matches!(receive(&mut reader).await, Body::RequestRejected(reply) if reply.reason == "NoSuchZone")
     );
+    // node 입구의 연결과 메시지를 보내고, 처음 세 구역은 Welcome과 Probe에 답한다.
+    let (node_addr, mut connections) = entrance(GW_TIMEOUT).await;
+    let mut sockets = Vec::new();
+    let mut last_tick = 0;
+    for i in 0..6 {
+        let socket = TcpStream::connect(node_addr).await.unwrap();
+        let event = connections.recv().await.unwrap();
+        let Event::Connected { peer, .. } = event else {
+            panic!("expected node connection")
+        };
+        node_events.send(event).unwrap();
+        let message = |body| Event::Message {
+            peer,
+            channel: Channel::Ordered,
+            payload: packet(body),
+        };
+        node_events
+            .send(message(Body::Join(x2::proto::Join {})))
+            .unwrap();
+        if i < 3 {
+            node_events.send(Event::LargeAcked { peer }).unwrap();
+            node_events
+                .send(message(Body::Probe(Probe { hub_time: 0 })))
+                .unwrap();
+        }
+        let layout = receive(&mut reader).await;
+        let Body::ZoneLayout(l) = &layout else {
+            panic!("expected layout")
+        };
+        assert_eq!(l.standby_nodes, (i + 1_u32).saturating_sub(3));
+        last_tick = l.zones.iter().map(|z| z.from_tick).max().unwrap();
+        assert_eq!(receive(&mut observer).await, layout);
+        sockets.push(socket);
+    }
+    // 첫 소유 변경이 적용된 뒤 요청한다.
+    tokio::time::sleep(SIM_TICK * (last_tick as u32 + 1)).await;
     writer
         .write_frame(&packet(Body::Merge(Merge { a: 1, b: 2 })))
         .await
         .unwrap();
     let merged = receive(&mut reader).await;
     assert!(
-        matches!(&merged, Body::ZoneLayout(layout) if layout.pending.iter().any(|z| z.zone == 3))
+        matches!(&merged, Body::ZoneLayout(layout) if layout.standby_nodes == 2 && layout.pending.iter().any(|z| z.zone == 3))
     );
     assert_eq!(receive(&mut observer).await, merged);
     tokio::time::pause();
@@ -131,7 +169,33 @@ async fn operator_split_reaches_requester_and_silent_observer() {
         .unwrap();
     let split = receive(&mut reader).await;
     assert!(
-        matches!(&split, Body::ZoneLayout(layout) if layout.pending.iter().any(|z| z.zone == 4 && z.x_max == 20.) && layout.pending.iter().any(|z| z.zone == 5 && z.x_min == 20.))
+        matches!(&split, Body::ZoneLayout(layout) if layout.standby_nodes == 0 && layout.pending.iter().any(|z| z.zone == 4 && z.x_max == 20.) && layout.pending.iter().any(|z| z.zone == 5 && z.x_min == 20.))
     );
     assert_eq!(receive(&mut observer).await, split);
+}
+
+#[tokio::test]
+async fn requests_without_standby_nodes_return_the_reason() {
+    let (addr, events) = entrance(OPERATOR_IDLE).await;
+    let (zones, entities) = world();
+    tokio::spawn(run(
+        zones,
+        mpsc::unbounded_channel().1,
+        mpsc::unbounded_channel().1,
+        events,
+        entities,
+    ));
+    let (read, write) = TcpStream::connect(addr).await.unwrap().into_split();
+    let mut reader = FrameReader::new(read);
+    let mut writer = FrameWriter::new(write);
+    for body in [
+        Body::Split(Split { zone: 0 }),
+        Body::Merge(Merge { a: 1, b: 2 }),
+        Body::Replace(Replace { zone: 0 }),
+    ] {
+        writer.write_frame(&packet(body)).await.unwrap();
+        assert!(
+            matches!(receive(&mut reader).await, Body::RequestRejected(reply) if reply.reason == "NotEnoughStandby")
+        );
+    }
 }

@@ -187,20 +187,17 @@ fn decode<S: Message + Default>(u: Update) -> Option<Entity<S>> {
 pub enum End {
     /// `Phase::Leaving`의 until_tick이 왔다.
     HandedOff,
-    /// hub가 join을 거절했다.
-    Rejected,
     /// hub 연결이 끝났다. Ctrl-C로 끝냈으면 `Shutdown`, connect가 소켓 I/O 오류로 끝났으면 `Error`다.
     Disconnected(DisconnectReason),
 }
 
-/// 첫 동기화를 마치고 구역 zone으로 join하고, hub 시계에 맞춰 tick을 돌며, hub가 정한 tick부터 위치가 맡은 구역 안인 entity를 game으로 움직인다.
-/// 연결이 끊기거나, join이 거절되거나, 구역을 떠나는 tick이 오면 그 이유를 돌려준다.
+/// 첫 동기화를 마치고 구역 번호 없이 join하고, hub 시계에 맞춰 tick을 돌며, hub가 정한 tick부터 위치가 맡은 구역 안인 entity를 game으로 움직인다.
+/// 연결이 끊기거나 구역을 떠나는 tick이 오면 그 이유를 돌려준다.
 /// events는 빌려 받는다. 돌아온 뒤에도 events가 열려 있어야 connect가 hub에 disconnect를 보내고 끝난다.
 pub async fn run<G: Game>(
     hub: PeerSender,
     events: &mut mpsc::UnboundedReceiver<Event>,
     start: Instant,
-    zone: u32,
     mut game: G,
 ) -> End {
     // 첫 동기화: 답이 하나라도 올 때까지 묶음을 보낸다. 그 전에는 시뮬레이션을 시작하지 않는다.
@@ -221,11 +218,12 @@ pub async fn run<G: Game>(
     info!(offset_us = offset, tick = n, "synced");
     // hub는 join한 node의 tick이 이미 돌고 있다고 보고 소유를 넘길 tick을 정한다. 그래서 동기화를 마친 뒤 보낸다.
     let join = Packet {
-        body: Some(Body::Join(Join { zone })),
+        body: Some(Body::Join(Join {})),
     };
     // 첫 sim tick의 flush에 실려 나간다. 송신이 실패하면 connect가 끝난 것이다. 끝난 이유는 events(Disconnected 또는 닫힘)로 온다.
     let _ = hub.send(Channel::Ordered, Bytes::from(join.encode_to_vec()));
 
+    let mut zone = None; // Welcome이 정한 구역 번호
     let mut me = None; // Welcome이 알려 준 내 node id
     let mut phase = Phase::Joining;
     let mut range = None; // 맡은 구역의 x 범위와 y 범위와 halo의 폭. Welcome을 반영하면 정해진다. 구역+halo 밖의 entity는 들지 않는다(docs/adr/0022).
@@ -246,7 +244,8 @@ pub async fn run<G: Game>(
                 for body in pending.drain(..) {
                     match body {
                         Body::Welcome(w) => {
-                            info!(node = w.node, zone, x_min = w.x_min, x_max = w.x_max, y_min = w.y_min, y_max = w.y_max, halo = w.halo, entities = w.entities.len(), tick = n, "welcome");
+                            info!(node = w.node, zone = w.zone, x_min = w.x_min, x_max = w.x_max, y_min = w.y_min, y_max = w.y_max, halo = w.halo, entities = w.entities.len(), tick = n, "welcome");
+                            zone = Some(w.zone);
                             me = Some(w.node);
                             let (xs, ys, halo) = ([w.x_min, w.x_max], [w.y_min, w.y_max], w.halo);
                             range = Some((xs, ys, halo));
@@ -312,12 +311,11 @@ pub async fn run<G: Game>(
                             }
                         }
                         // hub는 Welcome을 모두 받은 node에만 소유를 넘기므로, 내 node id는 이미 안다.
-                        Body::ZoneOwner(o) if o.zone == zone => {
+                        Body::ZoneOwner(o) if Some(o.zone) == zone => {
                             info!(zone, node = ?o.node, from_tick = o.from_tick, tick = n, "zone owner");
                             phase = if o.node == me { Phase::Owning { from_tick: o.from_tick } } else { Phase::Leaving { until_tick: o.from_tick } };
                         }
                         Body::ZoneOwner(_) => {}
-                        Body::JoinRejected(_) => return End::Rejected,
                         body => warn!(?body, "unexpected packet"),
                     }
                 }
@@ -505,9 +503,7 @@ mod tests {
         let (to_hub, hub) = mpsc::unbounded_channel();
         let (to_node, mut events) = mpsc::unbounded_channel();
         let start = Instant::now();
-        tokio::spawn(
-            async move { run(PeerSender::tcp(to_hub), &mut events, start, 0, game).await },
-        );
+        tokio::spawn(async move { run(PeerSender::tcp(to_hub), &mut events, start, game).await });
         (hub, to_node)
     }
 
@@ -538,6 +534,7 @@ mod tests {
             })]),
             Body::Join(_) => {
                 let welcome = Body::Welcome(Welcome {
+                    zone: 17,
                     node: 1,
                     x_min: 0.0,
                     x_max,
@@ -547,7 +544,7 @@ mod tests {
                     entities: vec![],
                 });
                 let owner = Body::ZoneOwner(ZoneOwner {
-                    zone: 0,
+                    zone: 17,
                     node: Some(1),
                     from_tick: 0,
                 });
@@ -659,7 +656,7 @@ mod tests {
                 Err(Body::Update(u)) => {
                     handed = true;
                     let owner = ZoneOwner {
-                        zone: 0,
+                        zone: 17,
                         node: Some(2),
                         from_tick: u.tick + 1,
                     };

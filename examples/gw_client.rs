@@ -10,7 +10,7 @@ use x2::error::Result;
 use x2::net::tcp::{FrameReader, FrameWriter};
 use x2::net::{Channel, Event, PeerSender, udp};
 use x2::proto::packet::Body;
-use x2::proto::{EntityState, Merge, Packet, Spawn, Split, ZoneInfo, ZoneLayout};
+use x2::proto::{EntityState, Merge, Packet, Replace, Spawn, Split, ZoneInfo, ZoneLayout};
 
 const GW_TIMEOUT: Duration = Duration::from_secs(10);
 const GW_NET_TICK: Duration = Duration::from_millis(50);
@@ -19,6 +19,7 @@ const GW_NET_TICK: Duration = Duration::from_millis(50);
 /// 명령:
 ///   spawn x y [n]  (x, y)부터 1 간격 격자에 entity n개(기본 1)를 spawn한다
 ///   split zone     구역 zone의 분할을 요청한다
+///   replace zone   구역 zone의 소유 node 교체를 요청한다
 ///   merge a b      구역 a와 b의 병합을 요청한다
 /// 사용: cargo run --example gw_client -- [gw 주소, 기본 127.0.0.1:9003] [운영자 주소, 기본 127.0.0.1:9004]
 #[tokio::main]
@@ -87,7 +88,12 @@ async fn main() -> Result<()> {
                     body: Some(Body::Despawn(d)),
                 }) => info!(id = d.id, "despawn"),
                 Ok(Packet {
-                    body: Some(Body::ZoneLayout(ZoneLayout { zones, pending })),
+                    body:
+                        Some(Body::ZoneLayout(ZoneLayout {
+                            zones,
+                            pending,
+                            standby_nodes,
+                        })),
                 }) => {
                     let show = |zones: Vec<ZoneInfo>| {
                         zones
@@ -107,7 +113,7 @@ async fn main() -> Result<()> {
                             })
                             .collect::<Vec<_>>()
                     };
-                    info!(zones = ?show(zones), pending = ?show(pending), "zone layout");
+                    info!(standby_nodes, zones = ?show(zones), pending = ?show(pending), "zone layout");
                 }
                 Ok(packet) => warn!(?packet, "unexpected packet"),
                 Err(e) => warn!(error = %e, "bad packet"),
@@ -168,6 +174,9 @@ fn commands(tx: PeerSender, requests: mpsc::UnboundedSender<Vec<u8>>) {
                     .collect()
             }
             Some(&"split") if let Ok(zone) = arg(1).parse() => vec![Body::Split(Split { zone })],
+            Some(&"replace") if let Ok(zone) = arg(1).parse() => {
+                vec![Body::Replace(Replace { zone })]
+            }
             Some(&"merge") if let (Ok(a), Ok(b)) = (arg(1).parse(), arg(2).parse()) => {
                 vec![Body::Merge(Merge { a, b })]
             }
@@ -179,7 +188,10 @@ fn commands(tx: PeerSender, requests: mpsc::UnboundedSender<Vec<u8>>) {
         info!(line, "sent");
         for body in packets {
             let packet = Packet { body: Some(body) };
-            if matches!(packet.body, Some(Body::Split(_) | Body::Merge(_))) {
+            if matches!(
+                packet.body,
+                Some(Body::Split(_) | Body::Merge(_) | Body::Replace(_))
+            ) {
                 if requests.send(packet.encode_to_vec()).is_err() {
                     return;
                 }
