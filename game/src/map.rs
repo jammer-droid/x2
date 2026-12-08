@@ -10,7 +10,7 @@ use x2::world::WORLD_MAX;
 use crate::combat::ATTACK_TICKS;
 use crate::proto::TileKind::{self, *};
 use crate::proto::{MapContent, Monster, Npc, Player, TileSpec};
-use crate::visualizer::{GROUNDS, MAX_HP, SPEED};
+use crate::visualizer::{EXP_SEGMENT, GROUNDS, MAX_HP, SPEED};
 
 /// 맵 한 변의 타일 수
 const SIZE: i32 = WORLD_MAX as i32;
@@ -65,6 +65,7 @@ pub fn generate() -> MapContent {
         sim_tick: SIM_TICK.as_secs_f32(),
         attack_ticks: ATTACK_TICKS as u32,
         max_hp: MAX_HP,
+        exp_segment: EXP_SEGMENT,
     }
 }
 

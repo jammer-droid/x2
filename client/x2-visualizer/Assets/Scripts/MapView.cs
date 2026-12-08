@@ -55,6 +55,7 @@ public class MapView
         SimTick = content.SimTick;
         AttackTicks = content.AttackTicks;
         MaxHp = content.MaxHp;
+        ExpSegment = content.ExpSegment;
         blocked = new bool[Width * Height];
         for (int i = 0; i < tiles.Length; i++)
         {
@@ -77,6 +78,7 @@ public class MapView
     public uint AttackTicks { get; }
     /// 맵에 실려 온 서버의 가득 찬 HP. HP 막대가 이것에 대한 비율이다.
     public uint MaxHp { get; }
+    public uint ExpSegment { get; }
 
     /// direction 쪽으로 한 칸 가는 (x, y)의 변화. 서버의 toward(game/src/visualizer.rs)를 옮긴 것이고, None이면 가지 않는다.
     public static (float dx, float dy) Toward(Direction direction) => direction switch

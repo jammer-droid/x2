@@ -1,38 +1,54 @@
 using UnityEngine;
 using UnityEngine.UI;
 
-/// 전체 맵과 죽은 플레이어 그림의 표시 여부에 관계없이 마지막으로 받은 내 HP를 보여 준다.
+/// 전체 맵과 죽은 플레이어 그림의 표시 여부에 관계없이 마지막으로 받은 내 HP와 경험치를 보여 준다.
 public class PlayerHpHud
 {
-    readonly Image back, fill;
+    readonly RectTransform root;
+    readonly Image hpFill, expFill;
     readonly Text label;
     uint? shown;
 
-    public float Height => back.rectTransform.rect.height;
+    public float Height => root.rect.height;
 
     public PlayerHpHud(Transform canvas, Theme theme, Sprite bar, float margin)
     {
-        back = new GameObject("Player HP").AddComponent<Image>();
-        var rect = back.rectTransform;
-        rect.SetParent(canvas, false);
-        rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.right;
-        rect.anchoredPosition = new Vector2(-margin, margin);
-        rect.sizeDelta = new Vector2(96, theme.fontSize + 2 * theme.spacing) * theme.scale;
-        back.color = theme.shadow;
-        back.raycastTarget = false;
-
-        fill = new GameObject("Remaining HP").AddComponent<Image>();
-        fill.rectTransform.SetParent(rect, false);
-        fill.sprite = bar;
-        fill.type = Image.Type.Filled;
-        fill.fillMethod = Image.FillMethod.Horizontal;
-        fill.color = Color.red;
-        fill.raycastTarget = false;
-        Stretch(fill.rectTransform);
-        label = theme.Label(rect, "");
+        root = new GameObject("Player HUD", typeof(RectTransform)).GetComponent<RectTransform>();
+        root.SetParent(canvas, false);
+        root.anchorMin = root.anchorMax = root.pivot = new Vector2(0.5f, 0);
+        root.anchoredPosition = new Vector2(0, margin);
+        float hpHeight = (theme.fontSize + 2 * theme.spacing) * theme.scale;
+        float expHeight = theme.spacing * theme.scale;
+        root.sizeDelta = new Vector2(96 * theme.scale, hpHeight + expHeight);
+        expFill = Bar("Experience", Color.yellow, 0, expHeight);
+        hpFill = Bar("HP", Color.red, expHeight, hpHeight);
+        label = theme.Label(hpFill.transform.parent, "");
         label.alignment = TextAnchor.MiddleCenter;
         Stretch(label.rectTransform);
-        back.gameObject.SetActive(false);
+        root.gameObject.SetActive(false);
+
+        Image Bar(string name, Color color, float bottom, float height)
+        {
+            var back = new GameObject(name).AddComponent<Image>();
+            var rect = back.rectTransform;
+            rect.SetParent(root, false);
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.right;
+            rect.offsetMin = new Vector2(0, bottom);
+            rect.offsetMax = new Vector2(0, bottom + height);
+            back.color = theme.shadow;
+            back.raycastTarget = false;
+
+            var fill = new GameObject("Fill").AddComponent<Image>();
+            fill.rectTransform.SetParent(rect, false);
+            Stretch(fill.rectTransform);
+            fill.sprite = bar;
+            fill.type = Image.Type.Filled;
+            fill.fillMethod = Image.FillMethod.Horizontal;
+            fill.color = color;
+            fill.raycastTarget = false;
+            return fill;
+        }
     }
 
     static void Stretch(RectTransform rect)
@@ -42,14 +58,15 @@ public class PlayerHpHud
         rect.sizeDelta = Vector2.zero;
     }
 
-    public void Show(uint hp, uint maxHp)
+    public void Show(uint hp, uint maxHp, uint exp, uint expSegment)
     {
+        expFill.fillAmount = (float)(exp % expSegment) / expSegment;
         if (hp == shown)
             return;
         if (shown == null)
-            back.gameObject.SetActive(true);
+            root.gameObject.SetActive(true);
         shown = hp;
-        fill.fillAmount = (float)hp / maxHp;
+        hpFill.fillAmount = (float)hp / maxHp;
         label.text = $"HP {hp}/{maxHp}";
     }
 }
