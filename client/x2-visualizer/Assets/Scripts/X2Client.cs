@@ -520,6 +520,14 @@ public partial class X2Client : MonoBehaviour
             Debug.LogWarning($"x2_poll: {n}, disconnected from {gwAddress}");
             x2_close(client);
             client = IntPtr.Zero;
+            if (mine == null)
+            {
+                sendLogin = awaitingSpawn = false;
+                view = null;
+                loginStatus.text = "연결 끊김";
+                address.interactable = true;
+                connect.interactable = !string.IsNullOrWhiteSpace(nickname.text);
+            }
             return;
         }
         // 맵을 받기 전에는 게임 화면에 들어가지 않는다(docs/adr/0017).
