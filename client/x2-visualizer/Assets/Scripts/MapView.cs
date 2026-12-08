@@ -26,9 +26,11 @@ public class MapView
 
     readonly ByteString tiles; // (x, y) 칸의 타일 종류가 y × Width + x번째 바이트다.
     readonly TileSpec[] specs; // 타일 종류마다 그림이 덮는 칸 수와 그 밑에 깔린 바닥, 걸음을 막는지. TileKind 순서다.
-    readonly bool[] blocked; // 막힌 칸. (x, y) 칸이 y × Width + x번째다. 걸음을 막는 종류의 그림이 덮는 칸이 모두 막힌 칸이다.
+    readonly bool[] blocked; // 막힌 칸. (x, y) 칸이 y × Width + x번째다.
     readonly int reach; // 그림이 가장 큰 타일 종류의 한 변(타일)
     readonly float speed; // 맵에 실려 온 서버의 걸음 속도(1초에 가는 칸 수)
+    public readonly List<EntityView> Npcs = new();
+    readonly float npcSpacingSquared;
     bool[] reachable; // 시작 지점에서 걸어 닿는 칸. 처음 흩을 때 채운다.
 
     static MapView()
@@ -51,19 +53,22 @@ public class MapView
         Width = (int)content.Width;
         Height = (int)content.Height;
         Start = ((int)content.StartX, (int)content.StartY);
+        npcSpacingSquared = content.NpcSpacing * content.NpcSpacing;
         speed = content.Speed;
         SimTick = content.SimTick;
         AttackTicks = content.AttackTicks;
+        MonsterPrepareTicks = content.MonsterPrepareTicks;
         MaxHp = content.MaxHp;
         ExpSegment = content.ExpSegment;
         blocked = new bool[Width * Height];
         for (int i = 0; i < tiles.Length; i++)
         {
             var spec = specs[tiles[i]];
-            if (spec.Blocks)
-                for (int dy = 0; dy < spec.Height; dy++)
-                    for (int dx = 0; dx < spec.Width; dx++)
-                        blocked[i + dy * Width + dx] = true;
+            uint cells = spec.BlockedCells;
+            int width = (int)spec.Width;
+            for (int cell = 0; cells != 0; cell++, cells >>= 1)
+                if ((cells & 1) != 0)
+                    blocked[i + cell / width * Width + cell % width] = true;
         }
     }
 
@@ -74,8 +79,9 @@ public class MapView
     public (int x, int y) Start { get; }
     /// 맵에 실려 온 서버의 sim tick 길이(초)
     public float SimTick { get; }
-    /// 맵에 실려 온 서버의 공격이 이어지는 tick 수. 공격 사이의 시간이기도 하다.
+    /// 공격이 닿은 뒤 이어지는 tick 수.
     public uint AttackTicks { get; }
+    public uint MonsterPrepareTicks { get; }
     /// 맵에 실려 온 서버의 가득 찬 HP. HP 막대가 이것에 대한 비율이다.
     public uint MaxHp { get; }
     public uint ExpSegment { get; }
@@ -96,11 +102,20 @@ public class MapView
     {
         var (dx, dy) = Toward(direction);
         float nx = Math.Clamp(x + dx * speed * SimTick, 0, Width), ny = Math.Clamp(y + dy * speed * SimTick, 0, Height);
-        return blocked[Cell(nx, ny)] ? (x, y) : (nx, ny);
+        if ((nx == x && ny == y) || blocked[Cell(nx, ny)])
+            return (x, y);
+        foreach (var npc in Npcs)
+        {
+            var (ox, oy) = npc.LatestPosition;
+            float rx = nx - ox, ry = ny - oy;
+            if (rx * rx + ry * ry < npcSpacingSquared && dx * (ox - x) + dy * (oy - y) > 0)
+                return (x, y);
+        }
+        return (nx, ny);
     }
 
-    /// attackUntil에 끝나는 공격이 시작된 뒤, tick에서 since tick이 더 지난 때까지 지난 tick 수. 공격이 시작되기 전이면 음수다.
-    public float SinceAttack(ulong tick, ulong attackUntil, float since) => (long)tick - ((long)attackUntil - AttackTicks) + since;
+    public float SinceAttack(ulong tick, ulong? hitAt, float since) =>
+        hitAt is ulong hit ? (long)tick - (long)hit + since : AttackTicks;
 
     /// tick from에 (x, y)에 있던 것이 from 다음 tick부터 until까지 tick마다 direction으로 한 걸음씩 간 자리.
     /// 걸음 수를 tick을 빼서 구하지 않고 한 tick씩 세어, from이 until 이상이면 0걸음이고 부호 없는 tick이 넘치지 않는다.

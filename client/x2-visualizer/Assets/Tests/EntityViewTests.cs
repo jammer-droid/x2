@@ -10,11 +10,29 @@ public class EntityViewTests
     public void LungePeaksHalfATileIntoTheSwingThenReturnsToZero()
     {
         var entity = new EntityView(TestMap.Create());
-        Assert.AreEqual(0f, entity.LungeDistance(-1));
+        Assert.AreEqual(0f, entity.LungeDistance(-5));
+        Assert.Less(entity.LungeDistance(-1), entity.LungeDistance(-4));
         Assert.AreEqual(0f, entity.LungeDistance(0));
         Assert.AreEqual(0.5f, entity.LungeDistance(1.5f));
         Assert.AreEqual(0f, entity.LungeDistance(3));
         Assert.AreEqual(0f, entity.LungeDistance(4));
+    }
+
+    [Test]
+    public void CancelledPreparationEndsImmediatelyWhileKnockbackInterpolates()
+    {
+        var entity = new EntityView(TestMap.Create());
+        var monster = new Player { Monster = new Monster(), Hp = 30, AttackHitAt = 13 };
+        entity.Receive(State(10, 5, 5), monster, 0);
+        Assert.Less(entity.LungeDistance(entity.Attacked(0)), 0);
+
+        monster.ClearAttackHitAt();
+        monster.Hp = 20;
+        entity.Receive(State(11, 5, 6), monster, 0.1f);
+        Assert.AreEqual(0f, entity.LungeDistance(entity.Attacked(0.1f)));
+        Assert.AreEqual(5f, entity.At(0.1f).y);
+        Assert.AreEqual(5.5f, entity.At(0.15f).y, 0.0001f);
+        Assert.AreEqual(6f, entity.At(0.2f).y);
     }
 
     [TestCase(Direction.Down, 0, 1, 2, 3)]
@@ -72,7 +90,7 @@ public class EntityViewTests
     {
         var entity = new EntityView(TestMap.Create());
         // tick 11에 (5, 5)에 서서 오른쪽을 친다.
-        entity.Receive(State(11, 5, 5), new Player { Facing = Direction.Right, AttackUntil = 13, Hp = 100 }, 0);
+        entity.Receive(State(11, 5, 5), new Player { Facing = Direction.Right, AttackHitAt = 10, Hp = 100 }, 0);
 
         // 한 tick 앞선 왼쪽 걸음이 늦게 온다.
         entity.Receive(State(10, 4, 5), new Player { Direction = Direction.Left, Facing = Direction.Left, Hp = 100 }, 0.05f);

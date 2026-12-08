@@ -1,0 +1,139 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Net;
+using System.Text;
+using UnityEngine;
+using X2;
+using X2.Visualizer;
+
+/// Editor의 Play 모드에서 에이전트가 HTTP로 컨트롤 패널과 키를 대신 누르고, 화면과 상태를 읽는 입구.
+/// await 뒤는 Unity의 SynchronizationContext로 메인 스레드에서 돌아, 요청은 Unity 객체를 그대로 만진다.
+public partial class X2Client
+{
+    [SerializeField] int controlPort = 9010;
+    HttpListener control;
+    readonly LinkedList<Direction> movePresses = new();
+    readonly float[] frameTimes = new float[120]; // 최근 frame 시간(초). frameCount로 돌려 쓴다.
+    int frameCount;
+
+    async void OpenControl()
+    {
+        if (!Application.isEditor)
+            return;
+        control = new HttpListener();
+        control.Prefixes.Add($"http://127.0.0.1:{controlPort}/");
+        control.Start();
+        try
+        {
+            while (true)
+                Handle(await control.GetContextAsync());
+        }
+        catch (Exception e) when (e is HttpListenerException || e is ObjectDisposedException) { }
+    }
+
+    async void Handle(HttpListenerContext c)
+    {
+        var q = c.Request.QueryString;
+        switch (c.Request.HttpMethod, c.Request.Url.AbsolutePath)
+        {
+            case ("POST", "/map" or "/spawn") when view == null:
+                Reply(c, 503, "맵을 받는 중");
+                break;
+            case ("POST", "/map"):
+                ShowMap(q["on"] == "1");
+                Reply(c, 200, "ok");
+                break;
+            case ("POST", "/spawn"):
+                if (mine == null)
+                {
+                    Reply(c, 409, "내 플레이어의 Spawned를 받기 전");
+                    return;
+                }
+                Pick(new Vector2(Number(q["x"]), Number(q["y"])));
+                SpawnNpcs(int.Parse(q["n"]));
+                Reply(c, 200, "ok");
+                break;
+            case ("POST", "/split"):
+                Request(new Packet { Split = new Split { Zone = uint.Parse(q["zone"]) } });
+                Reply(c, 200, "ok");
+                break;
+            case ("POST", "/merge"):
+                Request(new Packet { Merge = new Merge { A = uint.Parse(q["a"]), B = uint.Parse(q["b"]) } });
+                Reply(c, 200, "ok");
+                break;
+            case ("GET", "/zones"):
+                Reply(c, 200, ZonesJson(), "application/json");
+                break;
+            case ("POST", "/move"):
+                var press = movePresses.AddLast(Enum.Parse<Direction>(q["dir"], true));
+                await System.Threading.Tasks.Task.Delay(TimeSpan.FromMilliseconds(Number(q["ms"])));
+                movePresses.Remove(press);
+                if (this) Reply(c, 200, State(), "application/json");
+                break;
+            case ("POST", "/attack"):
+                Reply(c, 200, Attack() ? "attacked" : "ignored");
+                break;
+            case ("GET", "/state"):
+                Reply(c, 200, State(), "application/json");
+                break;
+            case ("GET", "/screenshot"):
+                await Awaitable.EndOfFrameAsync();
+                if (!this) return;
+                var shot = ScreenCapture.CaptureScreenshotAsTexture();
+                Reply(c, 200, shot.EncodeToPNG(), "image/png");
+                Destroy(shot);
+                break;
+            case ("GET", "/frame"):
+                int n = Math.Min(frameCount, frameTimes.Length);
+                var times = frameTimes.Take(n).DefaultIfEmpty();
+                Reply(c, 200, Invariant($"{{\"frames\":{n},\"avg_ms\":{times.Average() * 1000:0.##},\"max_ms\":{times.Max() * 1000:0.##}}}"), "application/json");
+                break;
+            default:
+                Reply(c, 404, "없는 요청");
+                break;
+        }
+    }
+
+    /// /move로 누른 방향. 누른 키가 있으면 키를 따른다.
+    Direction Pressed() =>
+        held.Count > 0 ? held[^1] : movePresses.Last?.Value ?? Direction.None;
+
+    void RecordFrame() => frameTimes[frameCount++ % frameTimes.Length] = Time.unscaledDeltaTime;
+
+    /// 받은 entity마다 그리는 위치와 종류, HP를 담고 내 플레이어만 경험치를 싣는다.
+    string State()
+    {
+        var s = new StringBuilder(Invariant($"{{\"mine\":{(mine is uint m ? m.ToString() : "null")},\"entities\":["));
+        foreach (var (id, e) in entities)
+        {
+            var r = e.Received;
+            var (x, y) = DrawnPosition(id, r);
+            s.Append(Invariant($"{{\"id\":{id},\"kind\":\"{e.Kind}\",\"x\":{x:0.##},\"y\":{y:0.##},\"hp\":{r.Hp}"));
+            if (id == mine) s.Append(Invariant($",\"exp\":{r.Exp}"));
+            s.Append("},");
+        }
+        if (entities.Count > 0) s.Length--;
+        return s.Append("]}").ToString();
+    }
+
+    /// 컨트롤 패널의 대기 node 줄과 구역 줄의 글. 구역 줄은 전체 맵을 켠 동안만 바뀐다.
+    string ZonesJson() =>
+        $"{{\"standby\":\"{standbyLabel.text}\",\"zones\":[{string.Join(",", zoneRows.Select(r => $"\"{r.text}\""))}]}}";
+
+    static float Number(string s) => float.Parse(s, CultureInfo.InvariantCulture);
+    static string Invariant(FormattableString s) => s.ToString(CultureInfo.InvariantCulture);
+
+    static void Reply(HttpListenerContext c, int status, string body, string type = "text/plain; charset=utf-8") =>
+        Reply(c, status, Encoding.UTF8.GetBytes(body), type);
+
+    static void Reply(HttpListenerContext c, int status, byte[] body, string type)
+    {
+        c.Response.StatusCode = status;
+        c.Response.ContentType = type;
+        c.Response.ContentLength64 = body.Length;
+        c.Response.OutputStream.Write(body, 0, body.Length);
+        c.Response.Close();
+    }
+}

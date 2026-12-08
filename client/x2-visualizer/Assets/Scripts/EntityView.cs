@@ -11,7 +11,7 @@ public class EntityView
     (float x, float y) from, to;
     float at; // to를 받은 시각(초)
     ulong tick; // 받아들인 EntityState의 tick
-    ulong attackUntil; // 그 게임 상태에서 공격이 끝나는 tick
+    ulong? attackHitAt;
     ulong invulnerableUntil; // 그 게임 상태에서 무적이 끝나는 tick
 
     public EntityView(MapView view) => this.view = view;
@@ -22,6 +22,7 @@ public class EntityView
     /// HP. 0이면 죽어 있다.
     public uint Hp { get; private set; }
     public uint Exp { get; private set; }
+    public (float x, float y) LatestPosition => to;
 
     /// now(초)에 받은 EntityState. player는 그 게임 상태를 푼 것이다. 받아들인 것보다 tick이 작으면 버린다.
     /// 더 최신인 상태에서 HP가 줄었으면 true다. 되살아나면 되살아난 자리에 바로 놓는다.
@@ -40,7 +41,7 @@ public class EntityView
         Facing = Facing.Face(player.Direction);
         if (player.Facing != Direction.None)
             Facing = Facing.Toward(player.Facing);
-        attackUntil = player.AttackUntil;
+        attackHitAt = player.HasAttackHitAt ? player.AttackHitAt : null;
         invulnerableUntil = player.InvulnerableUntil;
         Hp = player.Hp;
         Exp = player.Exp;
@@ -54,11 +55,13 @@ public class EntityView
         return (from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
     }
 
-    /// now에 공격이 시작된 뒤 지난 tick 수. 받은 tick에서 지난 시간으로 센다.
-    public float Attacked(float now) => view.SinceAttack(tick, attackUntil, Since(now));
+    /// 닿는 tick에서 지난 시간. 음수면 몬스터가 공격을 준비하고 있다.
+    public float Attacked(float now) => view.SinceAttack(tick, attackHitAt, Since(now));
 
     public float LungeDistance(float attacked)
     {
+        if (attacked < 0 && attacked >= -(float)view.MonsterPrepareTicks)
+            return -0.125f - 0.25f * (1 + attacked / view.MonsterPrepareTicks);
         if (attacked <= 0 || attacked >= view.AttackTicks)
             return 0;
         var phase = attacked / view.AttackTicks;

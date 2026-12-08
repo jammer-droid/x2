@@ -27,7 +27,7 @@ using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.Player
 /// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다. 전체 맵 옆에는 컨트롤 패널이 함께 켜진다.
 /// 전체 맵을 누르면 그 자리를 찍고, 패널의 [spawn]으로 찍은 지점 둘레에 정한 수만큼 NPC를 spawn한다.
 /// 전체 맵 위에는 받은 구역 배치의 구역마다 범위의 테두리와 소유 node를, 패널에는 구역마다 소유 node와 entity 수를 적는다. 평소 화면에는 구역을 그리지 않는다.
-public class X2Client : MonoBehaviour
+public partial class X2Client : MonoBehaviour
 {
     [SerializeField] string gwAddress = "127.0.0.1:9003";
     [SerializeField] string operatorHost = "127.0.0.1";
@@ -181,7 +181,8 @@ public class X2Client : MonoBehaviour
     Sprite frame; // 구역 테두리. 한 픽셀 테두리를 9-slice로 늘린다.
     RectTransform zoneLayer; // 맵 그림을 덮고 구역 테두리를 담는다. entity의 점과 찍은 지점은 그 위에 그린다.
     EntityPictures entityPictures;
-    Tilemap ground, decor;
+    Tilemap ground, decor, roofs;
+    TileBase gateRoof;
     TileBase[] grass; // 풀 바닥의 그림들. 칸마다 하나를 고른다.
     TileBase[] road, lake; // 길과 물의 그림. 이웃의 비트(Neighbors)마다 하나다.
     TileBase ripple; // 물결
@@ -199,17 +200,20 @@ public class X2Client : MonoBehaviour
         var grid = new GameObject("Map").AddComponent<Grid>();
         ground = Layer(grid, "Ground", 0);
         decor = Layer(grid, "Decor", 1);
-        // 풀은 절반이 민무늬다.
-        var plain = Still(Cell(floor, 0, 12));
-        grass = new TileBase[] { plain, plain, plain, plain, Still(Cell(floor, 1, 12)), Still(Cell(floor, 2, 12)), Still(Cell(floor, 3, 12)), Still(Cell(floor, 4, 12)) };
-        road = Edged(floor, 0, 7);
-        lake = Edged(water, 0, 6);
-        ripple = Moves(ripples);
+        roofs = Layer(grid, "Roofs", 3);
+        // 바닥은 둘레를 늘린 한 장에서 자른다. 풀은 절반이 민무늬다.
+        var atlas = new ExtrudedAtlas();
+        var plain = Still(atlas.Cell(floor, 0, 12));
+        grass = new TileBase[] { plain, plain, plain, plain, Still(atlas.Cell(floor, 1, 12)), Still(atlas.Cell(floor, 2, 12)), Still(atlas.Cell(floor, 3, 12)), Still(atlas.Cell(floor, 4, 12)) };
+        road = Edged(atlas, floor, 0, 7);
+        lake = Edged(atlas, water, 0, 6);
+        ripple = Moves(k => atlas.Cell(ripples, k, 0));
+        atlas.Apply();
         // UI 레이어. 카메라 앞에 그려 월드를 덮는다. 픽셀 그림이 뭉개지지 않게 화면 픽셀에 맞춰 그린다.
         var canvas = new GameObject("UI").AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceCamera;
         canvas.worldCamera = cam;
-        canvas.sortingOrder = 3;
+        canvas.sortingOrder = 5;
         canvas.pixelPerfect = true;
         canvas.gameObject.AddComponent<GraphicRaycaster>();
         new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
@@ -256,6 +260,7 @@ public class X2Client : MonoBehaviour
         client = x2_connect(gwAddress);
         if (client == IntPtr.Zero)
             Debug.LogError($"x2_connect failed: {gwAddress}");
+        OpenControl();
     }
 
     /// parent의 왼쪽 위에 놓는 컨트롤 패널. spawn 줄은 개수 입력칸(숫자만 받는다), 찍은 지점, [spawn] 버튼이다. 그 아래에 구역 줄을 늘어놓는다.
@@ -281,24 +286,34 @@ public class X2Client : MonoBehaviour
         return panel;
     }
 
-    /// 전체 맵에서 누른 자리의 서버 좌표를 찍은 지점으로 삼아 전체 맵과 패널에 표시하고, 내 플레이어의 Spawned를 받았으면 [spawn]을 누를 수 있게 한다.
+    /// 전체 맵에서 누른 자리를 찍는다.
     void Pick()
     {
         var rect = fullMap.rectTransform;
         RectTransformUtility.ScreenPointToLocalPointInRectangle(rect, Mouse.current.position.ReadValue(), cam, out var local);
         var at = Rect.PointToNormalized(rect.rect, local);
-        pickedAt = new Vector2(at.x * view.Width, at.y * view.Height);
-        picked.rectTransform.anchorMin = picked.rectTransform.anchorMax = at;
+        Pick(new Vector2(at.x * view.Width, at.y * view.Height));
+    }
+
+    /// 서버 좌표 at을 찍은 지점으로 삼아 전체 맵과 패널에 표시하고, 내 플레이어의 Spawned를 받았으면 [spawn]을 누를 수 있게 한다.
+    void Pick(Vector2 at)
+    {
+        pickedAt = at;
+        picked.rectTransform.anchorMin = picked.rectTransform.anchorMax = new Vector2(at.x / view.Width, at.y / view.Height);
         picked.enabled = true;
         pickedLabel.text = $"({pickedAt.x:0}, {pickedAt.y:0})";
         spawnButton.interactable = mine != null;
     }
 
-    /// 입력한 수만큼 NPC를 찍은 지점 둘레에 흩어 spawn 요청한다. 내용에는 종류만 적고 게임 상태는 게임이 만든다(docs/adr/0021).
     void SpawnNpcs()
     {
-        if (!int.TryParse(count.text, out var n))
-            return;
+        if (int.TryParse(count.text, out var n))
+            SpawnNpcs(n);
+    }
+
+    /// n개의 NPC를 찍은 지점 둘레에 흩어 spawn 요청한다. 내용에는 종류만 적고 게임 상태는 게임이 만든다(docs/adr/0021).
+    void SpawnNpcs(int n)
+    {
         var npc = new Player { Npc = new Npc() }.ToByteString();
         foreach (var (x, y) in view.Scatter(pickedAt.x, pickedAt.y, n, SpawnRadius))
         {
@@ -347,32 +362,39 @@ public class X2Client : MonoBehaviour
         return tile;
     }
 
-    /// from에 옆으로 놓인 프레임 4장이 도는 타일
-    static Moving Moves(Texture2D from)
+    /// frame(0)부터 frame(3)까지 4장이 도는 타일
+    static Moving Moves(Func<int, Sprite> frame)
     {
         var tile = ScriptableObject.CreateInstance<Moving>();
-        tile.frames = new[] { Cell(from, 0, 0), Cell(from, 1, 0), Cell(from, 2, 0), Cell(from, 3, 0) };
+        tile.frames = new[] { frame(0), frame(1), frame(2), frame(3) };
         return tile;
     }
 
     /// 시트 from의 (col, row) 칸부터 바닥 시트의 배치로 놓인 그림들. 이웃의 비트로 찾는다.
-    static TileBase[] Edged(Texture2D from, int col, int row)
+    static TileBase[] Edged(ExtrudedAtlas atlas, Texture2D from, int col, int row)
     {
         var tiles = new TileBase[256];
         for (int near = 0; near < tiles.Length; near++)
             if (MapView.Edge(near) is { } cell)
-                tiles[near] = Still(Cell(from, col + cell.col, row + cell.row));
+                tiles[near] = Still(atlas.Cell(from, col + cell.col, row + cell.row));
         return tiles;
     }
 
     /// 타일 종류마다 얹는 그림을 pictures대로 만든다. 그림의 크기가 맵에 실려 오므로 맵을 받은 뒤에 부른다.
     void Props()
     {
-        TileBase bloom = Moves(plant), waving = Moves(flag);
+        TileBase bloom = Moves(k => Cell(plant, k, 0)), waving = Moves(k => Cell(flag, k, 0));
         props = new TileBase[pictures.Length][];
         for (int k = 0; k < pictures.Length; k++)
         {
             var spec = view.Spec((TileKind)k);
+            if ((TileKind)k == TileKind.Gate)
+            {
+                var (_, col, row) = pictures[k][0];
+                gateRoof = Still(Cell(house, col, row, (int)spec.Width));
+                props[k] = new TileBase[] { Still(Cell(house, col, row + 1, (int)spec.Width)) };
+                continue;
+            }
             props[k] = Array.ConvertAll(pictures[k], p => p.sheet switch
             {
                 Sheet.Plant => bloom,
@@ -385,6 +407,7 @@ public class X2Client : MonoBehaviour
 
     void Update()
     {
+        if (control?.IsListening == true) RecordFrame();
         if (client == IntPtr.Zero)
             return;
         int n;
@@ -422,7 +445,10 @@ public class X2Client : MonoBehaviour
                     break;
                 case Packet.BodyOneofCase.Despawn:
                     if (entities.Remove(packet.Despawn.Id, out var gone))
+                    {
+                        view.Npcs.Remove(gone.Received);
                         gone.Despawn();
+                    }
                     break;
                 case Packet.BodyOneofCase.ZoneLayout:
                     standbyLabel.text = $"대기 node: {packet.ZoneLayout.StandbyNodes}";
@@ -447,16 +473,21 @@ public class X2Client : MonoBehaviour
         }
         ReadKeys();
         RunLogicTicks();
-        AttackKey();
+        if (Keyboard.current.spaceKey.wasPressedThisFrame)
+            Attack();
         if (Keyboard.current.mKey.wasPressedThisFrame)
-        {
-            if (fullMap.texture == null)
-                fullMap.texture = DrawMap();
-            mapScreen.gameObject.SetActive(!mapScreen.gameObject.activeSelf);
-        }
+            ShowMap(!mapScreen.gameObject.activeSelf);
         if (mapScreen.gameObject.activeSelf)
             DrawZones();
         Draw();
+    }
+
+    /// 전체 맵 화면을 켜고 끈다. 맵 그림은 처음 켤 때 그린다.
+    void ShowMap(bool on)
+    {
+        if (on && fullMap.texture == null)
+            fullMap.texture = DrawMap();
+        mapScreen.gameObject.SetActive(on);
     }
 
     /// hub 시계의 지금 tick에 그릴 구역이 바뀌었으면 전체 맵의 테두리와 패널의 구역 줄을 다시 만들고, 구역 줄의 entity 수를 센다.
@@ -613,6 +644,8 @@ public class X2Client : MonoBehaviour
             e = entityPictures.Create(u.Id, player, view, fullMap.transform);
             picked.transform.SetAsLastSibling(); // 찍은 지점은 점들 위에 그린다.
             entities.Add(u.Id, e);
+            if (player.Npc != null)
+                view.Npcs.Add(e.Received);
         }
         bool damaged = e.Received.Receive(state, player, Time.time);
         if (u.Id == mine)
@@ -624,16 +657,17 @@ public class X2Client : MonoBehaviour
         }
     }
 
-    /// Space를 누르면 내 플레이어에게 공격 메시지를 Unordered로 보내고, 그 로직 tick부터 공격하는 그림을 그린다(docs/adr/0023).
-    /// 공격이 끝나기 전이나 죽어 있을 때 누른 것은 서버도 무시하므로 보내지 않는다(Prediction.Attack). 피해는 예측하지 않는다.
-    void AttackKey()
+    /// 내 플레이어에게 공격 메시지를 Unordered로 보내고, 그 로직 tick부터 공격하는 그림을 그린다(docs/adr/0023).
+    /// 공격이 끝나기 전이나 죽어 있을 때는 서버도 무시하므로 보내지 않고 false다(Prediction.Attack). 피해는 예측하지 않는다.
+    bool Attack()
     {
-        if (!Keyboard.current.spaceKey.wasPressedThisFrame || mine is not uint id || !prediction.Attack())
-            return;
+        if (mine is not uint id || !prediction.Attack())
+            return false;
         combatAudio.PlayOneShot(slashSound);
         var content = new MessageContent { Attack = new Attack() }.ToByteString();
         var packet = new Packet { EntityMessage = new EntityMessage { Id = id, Content = content } }.ToByteArray();
         x2_send(client, Unordered, packet, (UIntPtr)packet.Length);
+        return true;
     }
 
     /// 눌린 방향 키를 누른 순서대로 적는다. 둘 이상 누르고 있으면 마지막에 누른 키를 따르고, 그 키를 떼면 아직 눌린 키로 돌아간다.
@@ -649,17 +683,20 @@ public class X2Client : MonoBehaviour
         }
     }
 
-    /// 시계를 맞춘 뒤 frame마다 지금 누른 방향으로 내 플레이어의 로직 tick을 돌리고(Prediction.Run), 낸 입력을 Unreliable로 보낸다.
+    /// 시계를 맞춘 뒤 frame마다 지금 누른 방향(Pressed)으로 내 플레이어의 로직 tick을 돌리고(Prediction.Run), 낸 입력을 Unreliable로 보낸다.
     void RunLogicTicks()
     {
         if (prediction == null || x2_clock(client, out var now, out var progress, out var rtt) != X2_OK)
             return;
-        foreach (var input in prediction.Run(now, progress, rtt, held.Count > 0 ? held[^1] : Direction.None))
+        foreach (var input in prediction.Run(now, progress, rtt, Pressed()))
         {
             var packet = new Packet { Input = input }.ToByteArray();
             x2_send(client, Unreliable, packet, (UIntPtr)packet.Length);
         }
     }
+
+    (float x, float y) DrawnPosition(uint id, EntityView received) =>
+        id == mine && prediction.Running ? prediction.At : received.At(Time.time);
 
     /// entity마다 받은 위치로 이어 그리고(EntityView.At), 카메라를 내 플레이어에 맞춘다.
     /// 로직 tick을 시작한 뒤의 내 플레이어는 예측이 낸 위치에 그리고, 보는 쪽과 걷는 그림을 로컬 입력의 방향으로 정한다.
@@ -668,20 +705,17 @@ public class X2Client : MonoBehaviour
         foreach (var (id, e) in entities)
         {
             var r = e.Received;
-            Vector2 p;
+            var (x, y) = DrawnPosition(id, r);
+            var p = new Vector2(x, y);
             Facing facing;
             float attacked; // 공격이 시작된 뒤 지난 tick 수
             if (id == mine && prediction.Running)
             {
-                var (x, y) = prediction.At;
-                p = new Vector2(x, y);
                 facing = myFacing.Face(prediction.Direction);
                 attacked = prediction.Attacked;
             }
             else
             {
-                var (x, y) = r.At(Time.time);
-                p = new Vector2(x, y);
                 facing = r.Facing;
                 attacked = r.Attacked(Time.time);
             }
@@ -719,6 +753,8 @@ public class X2Client : MonoBehaviour
             uint h = MapView.Hash(x, y);
             below[i] = Ground(x, y, h);
             above[i] = props[kind].Length == 0 ? null : props[kind][h % props[kind].Length];
+            if (kind == (int)TileKind.Gate)
+                roofs.SetTile(new Vector3Int(x, y + 1, 0), gateRoof);
         }
         ground.SetTilesBlock(bounds, below);
         decor.SetTilesBlock(bounds, above);
@@ -750,6 +786,7 @@ public class X2Client : MonoBehaviour
     void OnDestroy()
     {
         operatorClient?.Dispose();
+        control?.Close();
         if (client != IntPtr.Zero)
             x2_close(client);
     }

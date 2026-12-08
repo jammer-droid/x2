@@ -22,7 +22,7 @@ public sealed class EntityPictures
     public Picture Create(uint id, Player player, MapView view, Transform map) => player switch
     {
         { Monster: not null } => new Picture(id, Kind.Monster, view, map, monster, null, bar),
-        { Npc: not null } => new Picture(id, Kind.Npc, view, map, characters[id % characters.Length], null, bar),
+        { Npc: not null } => new Picture(id, Kind.Npc, view, map, characters[id % characters.Length], slashes, bar),
         _ => new Picture(id, Kind.Player, view, map, ninjas[id % ninjas.Length], slashes, bar),
     };
 
@@ -33,6 +33,7 @@ public sealed class EntityPictures
         static Font nameFont;
         readonly bool lunges;
         public EntityView Received { get; }
+        internal Kind Kind { get; }
         readonly MapView view;
         readonly Sprite[] walk, slashes;
         readonly SpriteRenderer body, slash, hpBack, hpFill;
@@ -42,6 +43,7 @@ public sealed class EntityPictures
         internal Picture(uint id, Kind kind, MapView view, Transform map, Sprite[] walk, Sprite[] slashes, Sprite bar)
         {
             Received = new EntityView(view);
+            Kind = kind;
             lunges = kind == Kind.Monster;
             this.view = view;
             this.walk = walk;
@@ -60,7 +62,7 @@ public sealed class EntityPictures
                 label.text = $"npc {id}";
                 nameRenderer = label.GetComponent<MeshRenderer>();
                 nameRenderer.sharedMaterial = label.font.material;
-                nameRenderer.sortingOrder = body.sortingOrder + 1;
+                nameRenderer.sortingOrder = 4;
             }
             if (slashes != null)
                 slash = Child("slash");
@@ -84,6 +86,7 @@ public sealed class EntityPictures
         SpriteRenderer Bar(Sprite sprite, float z, Color color)
         {
             var layer = Child("hp");
+            layer.sortingOrder = 4;
             layer.transform.localPosition = new Vector3(-0.5f, 0.65f, z);
             layer.transform.localScale = new Vector3(1, BarHeight, 1);
             layer.sprite = sprite;
@@ -96,7 +99,8 @@ public sealed class EntityPictures
             var hp = Received.Hp;
             var bodyPosition = position;
             var distance = lunges && hp > 0 ? Received.LungeDistance(attacked) : 0f;
-            if (distance > 0)
+            body.color = distance < 0 ? new Color(1f, 0.55f, 0.3f) : Color.white;
+            if (distance != 0)
             {
                 var (dx, dy) = MapView.Toward(facing.Look);
                 bodyPosition += new Vector2(dx, dy) * distance;

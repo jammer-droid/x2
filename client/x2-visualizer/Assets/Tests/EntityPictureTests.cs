@@ -15,23 +15,27 @@ public class EntityPictureTests
         var before = map.scene.GetRootGameObjects();
         var slash = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 1, 1), Vector2.zero);
         var view = TestMap.Create();
-        var monster = new Player { Monster = new Monster(), Hp = 100, Facing = look, AttackUntil = 13 };
+        var monster = new Player { Monster = new Monster(), Hp = 100, Facing = look, AttackHitAt = 10 };
         var sheets = new EntityPictures(null, null, new Sprite[16], new[] { slash }, null);
         var picture = sheets.Create(42, monster, view, map.transform);
         try
         {
-            picture.Received.Receive(new X2.EntityState { Update = new X2.Update { Tick = 10 } }, monster, 0);
+            picture.Received.Receive(new X2.EntityState { Update = new X2.Update { Tick = 9 } }, monster, 0);
             var body = map.scene.GetRootGameObjects().Except(before).Single();
             var origin = new Vector2(10, 20);
             void Draw(float now) => picture.Draw(origin, picture.Received.Facing, picture.Received.Attacked(now), now, true, false);
             Draw(0);
+            Assert.Less(Vector2.Dot((Vector2)body.transform.position - origin, new Vector2(dx, dy)), 0f);
+            Assert.AreNotEqual(Color.white, body.GetComponent<SpriteRenderer>().color);
+            Draw(view.SimTick);
             Assert.AreEqual((Vector3)origin, body.transform.position);
-            Draw(1.5f * view.SimTick);
+            Assert.AreEqual(Color.white, body.GetComponent<SpriteRenderer>().color);
+            Draw(2.5f * view.SimTick);
             Assert.AreEqual(new Vector3(10 + dx, 20 + dy), body.transform.position);
             Assert.IsFalse(body.GetComponentsInChildren<SpriteRenderer>().Any(r => r.enabled && r.sprite == slash));
-            Draw(3 * view.SimTick);
-            Assert.AreEqual((Vector3)origin, body.transform.position);
             Draw(4 * view.SimTick);
+            Assert.AreEqual((Vector3)origin, body.transform.position);
+            Draw(5 * view.SimTick);
             Assert.AreEqual((Vector3)origin, body.transform.position);
         }
         finally
@@ -62,7 +66,7 @@ public class EntityPictureTests
             var view = TestMap.Create();
             var picture = sheets.Create(17, player, view, map.transform);
             picture.Received.Receive(new X2.EntityState { Update = new X2.Update { Tick = 1 } }, player, 0);
-            picture.Draw(new Vector2(250, 500), Facing.Down, -1, 0, true, false);
+            picture.Draw(new Vector2(250, 500), Facing.Down, picture.Received.Attacked(0), 0, true, false);
 
             var body = scene.GetRootGameObjects().Except(before).Single().GetComponent<SpriteRenderer>();
             Assert.AreSame(sprites[expected], body.sprite);
@@ -81,6 +85,12 @@ public class EntityPictureTests
             Assert.IsNotNull(fill, "Every living entity has an HP bar, even before taking damage.");
             Assert.IsTrue(fill.enabled);
             Assert.AreEqual(1f, fill.transform.localScale.x);
+            if (kind != "monster")
+            {
+                picture.Draw(new Vector2(250, 500), Facing.Down, 1, 0, true, false);
+                var slash = body.GetComponentsInChildren<SpriteRenderer>().Single(r => r.enabled && r.sprite == sprites[1] && r != body);
+                Assert.AreEqual(new Vector3(250, 499, -0.1f), slash.transform.position);
+            }
             player.Hp = 25;
             picture.Received.Receive(new X2.EntityState { Update = new X2.Update { Tick = 2 } }, player, 0);
             picture.Draw(Vector2.zero, Facing.Down, -1, 0, false, false);

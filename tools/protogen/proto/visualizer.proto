@@ -17,11 +17,11 @@ message Player {
   Npc npc = 2; // 있으면 NPC다
   Monster monster = 3; // 있으면 몬스터다
   Direction facing = 4; // 보는 쪽. 마지막으로 걸은 쪽이고 쫓는 몬스터는 대상 쪽이다. 플레이어는 걷기 전에 아래다. 공격은 이쪽 앞을 친다
-  uint64 attack_until = 5; // 공격이 끝나는 tick 번호. 이 tick 전까지 공격하고, 그 전에 닿은 공격 메시지는 무시한다
   uint32 hp = 6; // 0이면 죽어 있다. 죽은 entity는 움직이지 않고 맞지 않는다
   uint64 respawn_at = 7; // 죽었으면 되살아나는 tick 번호
   uint32 exp = 8; // 플레이어가 몬스터를 잡아 모은 경험치. 게임 상태에만 있어 클라이언트가 끊기면 사라진다
   uint64 invulnerable_until = 9; // 플레이어의 무적이 끝나는 tick 번호. 그 전에는 피해를 받지 않는다
+  optional uint64 attack_hit_at = 10; // 공격이 닿는 tick. 시작과 끝은 준비와 공격의 tick 수로 정한다
 }
 
 // NPC가 돌아다니는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
@@ -33,12 +33,14 @@ message Npc {
 }
 
 // 몬스터가 돌아다니고 쫓는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
-// 사냥터는 게임 crate의 상수이고(game/src/visualizer.rs의 GROUNDS), 몬스터는 어느 tick에도 그 범위 안에 있다.
+// 몬스터는 사냥터 안에서 돌아다니지만 대상을 쫓으면 밖으로 나가고, 놓치면 사냥터로 돌아온다.
 message Monster {
   uint32 ground = 1; // 사냥터 번호. GROUNDS에서의 순서다
   uint32 ticks = 2; // 지금 걸음이나 서 있기가 남은 tick 수
   uint32 seed = 3; // 다음 걸음을 고르는 난수의 상태
-  optional uint32 target = 4; // 쫓는 플레이어의 id. 마지막으로 때린 entity다. 없으면 돌아다닌다
+  optional uint32 target = 4; // 마지막으로 때려서 쫓고 있는 entity의 id
+  optional uint32 attack_target = 5; // 준비를 시작할 때의 대상. 쫓는 대상이 바뀌어도 같은 대상을 친다
+  Direction knockback = 6; // 피해를 받은 tick의 step에서 한 번 밀릴 쪽
 }
 
 // 플레이어 입력의 내용 하나. Input.contents에 싣는다. 클라이언트가 그 tick에 누르고 있던 방향이다.
@@ -61,6 +63,7 @@ message Attack {}
 // 피해 하나. 받는 entity가 자기 HP를 깎는다.
 message Damage {
   uint32 from = 1; // 때린 entity의 id
+  Direction facing = 2; // 때린 entity가 보던 쪽
 }
 
 // 몬스터를 잡은 결과. 받는 플레이어가 자기 경험치에 더한다.
@@ -92,13 +95,13 @@ enum TileKind {
 // 타일 종류 하나가 맵에 놓이는 모양.
 // 그림은 적힌 칸에서 오른쪽으로 width칸, 위로 height칸을 덮는다. 맵에는 그 한 칸에만 적고, 덮인 나머지 칸에는 바닥을 적는다.
 // ground는 그 밑에 깔린 바닥이다. 바닥인 종류는 자기 자신이다.
-// blocks면 그림이 덮는 칸이 모두 걸음을 막는다.
+// blocked_cells는 왼쪽 아래가 비트 0이며, (dx, dy) 칸이 걸음을 막으면 dy × width + dx번째 비트가 1이다.
 message TileSpec {
   TileKind kind = 1;
   uint32 width = 2;
   uint32 height = 3;
   TileKind ground = 4;
-  bool blocks = 5;
+  uint32 blocked_cells = 6;
 }
 
 // 맵. Map.content에 싣는 맵 파일의 내용이다(0017).
@@ -115,7 +118,9 @@ message MapContent {
   uint32 start_y = 6;
   float speed = 7; // 1초에 걷는 칸 수
   float sim_tick = 8; // sim tick의 길이(초)
-  uint32 attack_ticks = 9; // 공격이 이어지는 tick 수. 공격 사이의 시간이기도 하다
+  uint32 attack_ticks = 9; // 공격이 닿은 뒤 이어지는 tick 수
   uint32 max_hp = 10; // 가득 찬 HP. HP 막대가 이것에 대한 비율이다
   uint32 exp_segment = 11; // 경험치 막대가 다시 비기까지의 구간
+  float npc_spacing = 12; // NPC와 겹칠 걸음을 막는 거리(칸)
+  uint32 monster_prepare_ticks = 13; // 몬스터가 공격을 준비하는 tick 수
 }
