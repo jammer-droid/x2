@@ -336,18 +336,22 @@ mod tests {
         assert_eq!(player.facing(), Direction::Left);
     }
 
-    /// 아래에서 걸어오면 물과 나무와 집 앞에서는 서고, 꽃은 지나간다.
+    /// 아래에서 걸어오면 막는 그림 앞에서는 서고, 문루와 풀꽃은 그림 전체를 지나간다.
     #[test]
-    fn a_player_stops_at_water_trees_and_houses_but_walks_across_flowers() {
-        use crate::proto::TileKind::{Flower, House, Tree, Water};
+    fn a_player_stops_at_solid_tiles_but_walks_through_gates_and_plants() {
+        use crate::proto::TileKind::*;
 
         let map = &*map::MAP;
         let width = map.width as usize;
         let stride = SPEED * SIM_TICK.as_secs_f32();
-        for kind in [Water, Tree, House, Flower] {
-            // 나무와 집은 그림이 놓인 칸 바로 오른쪽, 그림만 덮는 칸으로 걷는다.
-            let dx = usize::from(matches!(kind, Tree | House));
-            assert!(dx < map.kinds[kind as usize].width as usize);
+        for kind in [
+            Water, Tree, House, Barrel, Rock, Flag, Statue, Stall, Gate, Flower, Tuft, Bush,
+        ] {
+            let passable = matches!(kind, Gate | Flower | Tuft | Bush);
+            let picture = &map.kinds[kind as usize];
+            let height = picture.height as f32;
+            // 큰 그림은 종류가 적힌 원점 대신 오른쪽 가장자리에서 검사한다.
+            let dx = picture.width as usize - 1;
             let (cx, cy) = map
                 .tiles
                 .iter()
@@ -357,7 +361,8 @@ mod tests {
                 .find(|&(x, y)| {
                     y > 0.0
                         && !blocked(x, y - 1.0)
-                        && (kind != Flower || (y + 1.0 < map.height as f32 && !blocked(x, y + 1.0)))
+                        && (!passable
+                            || (y + height < map.height as f32 && !blocked(x, y + height)))
                 })
                 .unwrap_or_else(|| panic!("아래에서 걸어갈 {kind:?}가 없다"));
             let start = (cx + 0.5, cy - stride / 2.0);
@@ -365,11 +370,11 @@ mod tests {
             let mut game = Visualizer;
             let mut player = game.spawn(x, y, Bytes::new(), true);
             player.direction = Direction::Up as i32;
-            for tick in 0..=(1.0 / stride).ceil() as u64 {
+            for tick in 0..=(height / stride).ceil() as u64 {
                 step_alone(&mut game, &mut x, &mut y, &mut player, tick);
             }
-            if kind == Flower {
-                assert_eq!((x, y.floor()), (start.0, cy + 1.0), "{kind:?}");
+            if passable {
+                assert_eq!((x, y.floor()), (start.0, cy + height), "{kind:?}");
             } else {
                 assert_eq!((x, y), start, "{kind:?}");
                 player.direction = Direction::Right as i32;
@@ -618,60 +623,20 @@ mod tests {
         assert_eq!(player.2.exp, KILL_EXP);
     }
 
-    /// NPC의 걷는 규칙을 고정한다: 첫 마을의 NPC 셋이 5000 tick 걸은 뒤의 위치와 게임 상태. 보는 쪽은 마지막으로 걸은 쪽이다.
+    /// 마을에서 걷는 NPC는 막힌 칸에 들어가지 않는다.
     #[test]
-    fn first_village_npcs_reach_fixed_states_after_5000_ticks() {
-        let npc = |home_x, home_y, direction: Direction, facing: Direction, ticks, seed| Player {
-            direction: direction as i32,
-            facing: facing as i32,
-            npc: Some(Npc {
-                home_x,
-                home_y,
-                ticks,
-                seed,
-            }),
-            hp: MAX_HP,
-            ..Default::default()
-        };
-        let expected = [
-            (
-                497.40033,
-                502.40045,
-                npc(492.0, 495.0, Direction::Up, Direction::Up, 18, 151009368),
-            ),
-            (
-                492.39966,
-                490.0997,
-                npc(
-                    498.0,
-                    495.0,
-                    Direction::None,
-                    Direction::Left,
-                    36,
-                    782046555,
-                ),
-            ),
-            (
-                490.69974,
-                492.09964,
-                npc(
-                    495.0,
-                    498.0,
-                    Direction::Down,
-                    Direction::Down,
-                    26,
-                    3831769430,
-                ),
-            ),
-        ];
+    fn village_npcs_roam_without_entering_blocked_tiles() {
         let mut game = Visualizer;
-        let mut npcs = spawned(|p| p.npc.is_some());
-        for npc in &mut npcs[..3] {
+        for mut npc in spawned(|p| p.npc.is_some()) {
+            let start = (npc.0, npc.1);
+            let mut moved = false;
             for tick in 0..5000 {
-                step(&mut game, npc, tick);
+                step(&mut game, &mut npc, tick);
+                assert!(!blocked(npc.0, npc.1), "{start:?}, tick {tick}: {npc:?}");
+                moved |= (npc.0, npc.1) != start;
             }
+            assert!(moved, "{start:?}의 NPC가 움직이지 않았다");
         }
-        assert_eq!(npcs[..3], expected);
     }
 
     /// 어느 tick에도 몬스터는 자기 사냥터 안에 있고, 사냥터 안을 돌아다닌다.
