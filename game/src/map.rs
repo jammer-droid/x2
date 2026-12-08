@@ -71,7 +71,7 @@ pub fn generate() -> MapContent {
 /// NPC는 spawn되는 자리가 집이다.
 pub fn spawns() -> Spawns {
     let npcs = VILLAGES.iter().flat_map(|&(cx, cy)| {
-        [(-3, 0), (3, 0), (0, 3)].map(|(dx, dy)| {
+        [(-3, 0), (3, 0), (0, -3)].map(|(dx, dy)| {
             let (x, y) = (cx + dx, cy + dy);
             let npc = Npc {
                 home_x: x as f32,
@@ -174,7 +174,10 @@ fn spec(kind: TileKind) -> TileSpec {
         width,
         height,
         ground: ground as i32,
-        blocks: matches!(kind, Water | Tree | BigTree | House | Shop),
+        blocks: matches!(
+            kind,
+            Water | Tree | BigTree | House | Shop | Barrel | Rock | Flag | Statue | Stall
+        ),
     }
 }
 
@@ -287,7 +290,7 @@ impl Map {
                     Tuft
                 } else if h % 97 == 5 {
                     Bush
-                } else if h % 211 == 6 {
+                } else if h % 211 == 6 && !in_hunting_ground(x, y, 0) {
                     Rock
                 } else {
                     continue;
