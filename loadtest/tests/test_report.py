@@ -140,6 +140,7 @@ class ReportTest(unittest.TestCase):
         for field, change in [
             ("terms", lambda d: d["terms"].append("없는 표제어")),
             ("steps[1].verdict", lambda d: d["steps"][0].update(verdict="성공")),
+            ("steps[1].request", lambda d: d["steps"][0].pop("request")),
             ("steps[1].window", lambda d: d["steps"][0].pop("window")),
             ("answer.verdict", lambda d: d["answer"].update(verdict="완료")),
             ("answer.reasons[0].step", lambda d: d["answer"]["reasons"][0].update(step=4)),

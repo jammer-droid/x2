@@ -1,12 +1,13 @@
 """시나리오 파일(TOML)을 읽어 부하 시험 환경에서 실행하고 실행 디렉터리에 원본과 실행 요약을 남긴다.
 
-시나리오 파일의 꼴 · 예는 scenarios/*.toml이다.
-• name, question, kind, terms, [run]의 limits·initial·spawn은 실행 요약에 그대로 싣는다.
-• [metrics.지표명]의 expr은 PromQL이다. 대기 조건은 expr을 그때의 값으로 읽고, 측정값은
+시나리오 파일의 꼴 · 예는 scenarios/*.toml이다. 실행기는 부하 시험 환경을 건드리기 전에 이 꼴을 검사한다(check).
+• name, question, kind, terms, [run]의 limits·initial·spawn은 실행 요약에 그대로 싣는다. [run]의 다른 키는 실행이 잰 값이 덮는다.
+• [metrics.지표명]의 expr은 시계열 하나를 내는 PromQL이다. 대기 조건은 expr을 그때의 값으로 읽고, 측정값은
   $window를 측정 구간의 길이(요청 직전의 표본이 들도록 2초 더한 값)로 바꿔 구간의 끝에서 읽는다. expr이 "elapsed > limit"이면
   Prometheus가 아니라 실행기가 그 단계의 대기 조건이 시간 제한을 넘겼는지(0 또는 1)를 넣는다.
 • [criteria.기준명]은 metric·op·threshold와 선택 steps(판정할 단계 번호, 없으면 실행한 모든 단계),
-  선택 event다. event가 있는 기준은 그 사건이 일어나지 않으면 판정 불가다.
+  선택 event다. event가 있는 기준은 그 사건이 일어나지 않으면 판정 불가다. event가 없는 기준에 측정값이 없으면 실행은 실패다.
+  대기 조건이 시간 제한을 넘기면 steps·threshold와 상관없이 "elapsed > limit"에 걸리고 event가 없는 첫 기준이 그 단계에서 실패한다.
 • [[steps]]의 request는 "map on", "spawn N", "split 구역", "merge 구역 구역" 가운데 하나이거나 없다.
   spawn은 월드를 4×4로 나눈 칸의 중심 16곳에 나눠 한다. 한 지점에 몰면 분할 선이 무리 가운데를 지난다.
   wait는 "지표명 비교 값"이고 값은 수이거나 "이전 값 + N"(단계를 시작할 때의 값 기준)이다.
@@ -22,6 +23,7 @@
 import annotate
 from datetime import datetime
 import json
+import lt
 import math
 import operator
 import os
@@ -44,6 +46,8 @@ TIMEOUT = "elapsed > limit"
 EVENTS = {"split": "분할", "merge": "병합"}
 READY = 60  # 환경과 클라이언트가 뜨기를 기다리는 초
 MOMENTS = ("요청", "충족")  # 자막을 거는 단계의 순간
+WAIT = re.compile(r"(.+) (=|!=|<=|>=|<|>) (이전 값 \+ )?(-?[0-9]+(?:\.[0-9]+)?)")
+REQUEST = re.compile(r"map on|spawn [1-9][0-9]*|split [0-9]+|merge [0-9]+ [0-9]+")
 GRAFANA = "http://127.0.0.1:3000/"
 SCREEN = "Capture screen 0"  # avfoundation이 내장 화면에 붙인 이름
 # 내장 화면(1711×1106pt, 메뉴 막대 38pt)을 나눈 창 자리 (x, y, 너비, 높이). 대시보드는 FHD의 16:9 자리에 둔다.
@@ -58,8 +62,10 @@ def prometheus(path, **params):
 
 
 def instant(expr, at=None):
-    """값이 하나인 식의 그때 값. 시계열이 없으면 None이다."""
+    """값이 하나인 식의 그때 값. 시계열이 없으면 None이다. 둘 이상이면 어느 값으로 판정할지 몰라 거절한다."""
     result = prometheus("query", query=expr, **({"time": at} if at else {}))
+    if len(result) > 1:
+        raise ValueError(f"시계열이 {len(result)}개인 식: {expr} · 식이 값 하나로 모아야 한다")
     return float(result[0]["value"][1]) if result else None
 
 
@@ -103,8 +109,6 @@ class Client:
                 self.call("POST", "/split", zone=zone)
             case ["merge", a, b]:
                 self.call("POST", "/merge", a=a, b=b)
-            case _:
-                raise ValueError(f"없는 요청: {' '.join(words)}")
 
 
 def until(check, what):
@@ -220,13 +224,30 @@ def measure(expr, start, end):
     return instant(expr.replace("$window", window), end)
 
 
+def check(scenario, source):
+    """부하 시험 환경을 건드리기 전에 틀린 시나리오 파일을 거절하고, 시간 초과를 받치는 기준명을 돌려준다.
+    실행 요약과 같은 선언은 lt.declaration이, 실행기만 읽는 키는 여기서 본다."""
+    lt.declaration(scenario, source, lt.glossary())
+    lt.fields(scenario, source, name=str)
+    metrics, criteria = scenario["metrics"], scenario["criteria"]
+    # 사건이 걸린 기준은 사건 전에 실패로 적을 수 없다(판정 불가).
+    timeout = next((c for c, v in criteria.items() if metrics[v["metric"]]["expr"] == TIMEOUT and "event" not in v), None)
+    lt.require(timeout, "criteria", f"대기 조건이 시간 제한을 넘긴 실행을 실패로 가를, 사건이 걸리지 않은 판정 기준({TIMEOUT})이 없다")
+    for n, s in enumerate(scenario["steps"], 1):
+        p = f"steps[{n}]"
+        wait = WAIT.fullmatch(s["wait"])
+        lt.require(wait and wait[1] in metrics, p + ".wait", '"지표명 비교 값"이 필요하다. 지표는 선언한 것이고 값은 수이거나 "이전 값 + N"이다')
+        lt.require(REQUEST.fullmatch(s.get("request", "map on")), p + ".request", "map on, spawn N, split 구역, merge 구역 구역 가운데 하나다")
+        lt.require(s["measure"] == "단계 전체", p + ".measure", "단계 전체뿐이다")
+        lt.require(lt.typed(s.get("hold"), lt.NUMBER) and s["hold"] >= 0, p + ".hold", "0 이상의 초가 필요하다")
+        lt.require(all(c.get("at") in MOMENTS for c in s.get("captions", [])), p + ".captions", f"자막의 at은 {' 또는 '.join(MOMENTS)}다")
+    return timeout
+
+
 def run(args):
     scenario = tomllib.loads(args.scenario.read_text(encoding="utf-8"))
+    timeout = check(scenario, args.scenario.name)
     metrics, criteria = scenario["metrics"], scenario["criteria"]
-    if not any(metrics[c["metric"]]["expr"] == TIMEOUT for c in criteria.values()):
-        raise ValueError(f"대기 조건이 시간 제한을 넘긴 실행을 실패로 가를 판정 기준({TIMEOUT})이 없다")
-    if any(c["at"] not in MOMENTS for s in scenario["steps"] for c in s.get("captions", [])):
-        raise ValueError(f"자막의 at은 {' 또는 '.join(MOMENTS)}다")
     directory = REPO / "loadtest/runs" / f"{datetime.now():%Y%m%d-%H%M%S}-{args.scenario.stem}"
     (directory / "logs").mkdir(parents=True)
 
@@ -266,8 +287,8 @@ def run(args):
             if failed:
                 step.update(elapsed=None, window=None, values={}, verdict="실행 안 됨")
                 continue
-            name, op, value = re.fullmatch(r"(.+) (=|!=|<=|>=|<|>) (.+)", declared["wait"]).groups()
-            target = float(value.removeprefix("이전 값 +")) + (instant(metrics[name]["expr"]) if value.startswith("이전 값") else 0)
+            name, op, previous, value = WAIT.fullmatch(declared["wait"]).groups()
+            target = float(value) + (instant(metrics[name]["expr"]) if previous else 0)
             begin = time.time()
             words = (declared.get("request") or "").split()
             if words:
@@ -293,12 +314,19 @@ def run(args):
                 happened.add(event)
             verdicts = []
             for c, criterion in criteria.items():
-                if n in criterion.get("steps", [n]) and criterion["metric"] in values and criterion.get("event") in happened | {None}:
+                if n not in criterion.get("steps", [n]) or criterion.get("event") not in happened | {None}:
+                    continue
+                if criterion["metric"] in values:
                     ok = OPS[criterion["op"]](values[criterion["metric"]], criterion["threshold"])
                     results[c][str(n)] = "통과" if ok else "실패"
-                    verdicts.append(ok)
-                    if not ok:
-                        failed = failed or (c, n)
+                else:
+                    ok = "event" in criterion  # 사건이 걸리지 않은 기준에 값이 없으면 식이 깨진 것이라 실패다. 기준은 판정 불가로 남는다.
+                verdicts.append(ok)
+                if not ok:
+                    failed = failed or (c, n)
+            if not met:
+                results[timeout][str(n)] = "실패"
+                failed = failed or (timeout, n)
             step["verdict"] = "통과" if met and all(verdicts) else "실패"
             cites = next((c for c in criteria if n in criteria[c].get("steps", [])), next(iter(criteria)))  # 근거가 받치는 기준
             if not met:
@@ -307,7 +335,7 @@ def run(args):
                 evidence.append(
                     {
                         "kind": "timeout",
-                        "criterion": failed[0],
+                        "criterion": timeout,
                         "step": n,
                         "at": at(end),
                         "log": "\n".join(re.sub(r"\x1b\[[0-9;]*m", "", hub).splitlines()[-8:]) or "요청 뒤 hub 로그 없음",
@@ -355,12 +383,12 @@ def run(args):
     commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
     summary = {
         "run": {
+            **scenario["run"],
             "name": scenario["name"],
             "start": started.isoformat(timespec="seconds"),
             "duration": math.ceil((finished - t0) * 10) / 10,
             "commit": commit,
             "vm": f"{vm['cpus']} CPU, {vm['memory'] / 2**30:g} GiB",
-            **scenario["run"],
         },
         "question": scenario["question"],
         "kind": scenario["kind"],

@@ -1,0 +1,192 @@
+import json
+from pathlib import Path
+import sys
+import tempfile
+import tomllib
+from types import SimpleNamespace
+import unittest
+from unittest import mock
+
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import lt  # noqa: E402
+import runner  # noqa: E402
+
+
+SCENARIO = """
+name = "시험"
+question = "구역이 하나인가?"
+kind = "verify"
+terms = ["분할"]
+
+[run]
+limits = "제한"
+initial = "구역 하나"
+spawn = "없음"
+
+[metrics."구역 수"]
+expr = "zones"
+unit = "개"
+aggregation = "마지막"
+target = "월드"
+
+[metrics."대기 조건 초과"]
+expr = "elapsed > limit"
+unit = "회"
+aggregation = "합계"
+target = "단계"
+
+[criteria."시간 제한"]
+metric = "대기 조건 초과"
+op = "="
+threshold = 0
+
+[[steps]]
+request = "map on"
+wait = "구역 수 = 1"
+limit = 30
+hold = 0
+measure = "단계 전체"
+
+[[steps]]
+wait = "구역 수 >= 이전 값 + 0"
+limit = 30
+hold = 0
+measure = "단계 전체"
+"""
+
+# 3단계에서 구역이 둘이 되기를 기다리다 시간 제한을 넘긴다. 구역은 언제나 하나다.
+TIMEOUT_STEPS = """
+[[steps]]
+wait = "구역 수 = 2"
+limit = 0.05
+hold = 0
+measure = "단계 전체"
+
+[[steps]]
+wait = "구역 수 = 1"
+limit = 30
+hold = 0
+measure = "단계 전체"
+"""
+
+
+class CheckTest(unittest.TestCase):
+    def test_scenario_1_passes(self):
+        runner.check(tomllib.loads((HERE.parent / "scenarios/split-merge.toml").read_text()), "split-merge.toml")
+
+    def test_wrong_declarations_are_rejected_with_where(self):
+        def step(**change):
+            return lambda d: d["steps"][0].update(change)
+
+        for where, change in [
+            ("steps[1].wait", step(wait="구역 수 == 1")),
+            ("steps[1].wait", step(wait="없는 지표 = 1")),
+            ("steps[1].wait", lambda d: d["steps"][0].pop("wait")),
+            ("steps[1].hold", lambda d: d["steps"][0].pop("hold")),
+            ("steps[1].limit", lambda d: d["steps"][0].pop("limit")),
+            ("steps[1].measure", step(measure="요청 뒤 5초")),
+            ("steps[1].request", step(request="spawn many")),
+            ("steps[1].captions", step(captions=[{"at": "끝", "text": "자막"}])),
+            ("criteria.시간 제한.metric", lambda d: d["criteria"]["시간 제한"].update(metric="없는 지표")),
+            ("criteria.시간 제한.steps", lambda d: d["criteria"]["시간 제한"].update(steps=[3])),
+            ("criteria", lambda d: d["criteria"]["시간 제한"].update(event="분할")),
+            ("criteria", lambda d: d["metrics"]["대기 조건 초과"].update(expr="1")),
+            ("kind", lambda d: d.update(kind="smoke")),
+            ("terms", lambda d: d["terms"].append("없는 표제어")),
+            ("run.limits", lambda d: d["run"].pop("limits")),
+        ]:
+            with self.subTest(where=where):
+                scenario = tomllib.loads(SCENARIO)
+                change(scenario)
+                with self.assertRaises(ValueError) as e:
+                    runner.check(scenario, "시험.toml")
+                self.assertIn(where, str(e.exception))
+
+
+class Environment:
+    """부하 시험 환경 밖을 흉내 낸다: docker·colima·git 명령, Prometheus 조회, 클라이언트."""
+
+    def __init__(self, folder, series):
+        self.folder, self.series, self.commands = folder, series, []
+
+    def command(self, cmd, **_):
+        self.commands.append(cmd)
+        out = json.dumps({"name": "default", "address": "127.0.0.1", "cpus": 4, "memory": 2**31}) if cmd[0] == "colima" else "abc1234"
+        return SimpleNamespace(stdout=out if cmd[0] in ("colima", "git") else "")
+
+    def prometheus(self, path, query, **_):
+        if path == "query_range":
+            return []
+        if query == "zone_bound":
+            return [{"metric": {"zone": "0", "edge": e}, "value": [0, v]} for e, v in (("x_min", "0"), ("x_max", "1000"), ("y_min", "0"), ("y_max", "1000"))]
+        if query == "zone_entities":
+            return [{"metric": {"zone": "0"}, "value": [0, "0"]}]
+        return [{"metric": {}, "value": [0, str(v)]} for v in self.series.get(query, [])]
+
+    def run(self, scenario):
+        folder = Path(tempfile.mkdtemp(dir=self.folder))  # 실행 디렉터리 이름은 초 단위라 실행마다 저장소를 따로 둔다.
+        path = folder / "시험.toml"
+        path.write_text(scenario, encoding="utf-8")
+        client = mock.Mock(**{"return_value.call.return_value": "[]"})
+        with (
+            mock.patch.object(runner, "REPO", folder),
+            mock.patch.object(runner.subprocess, "run", self.command),
+            mock.patch.object(runner.subprocess, "Popen"),
+            mock.patch.object(runner, "prometheus", self.prometheus),
+            mock.patch.object(runner, "Client", client),
+            mock.patch.object(runner.time, "sleep"),
+        ):
+            return runner.run(SimpleNamespace(scenario=path, record=False, client="client", control=0))
+
+
+class RunTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.env = Environment(Path(tmp.name), series={"zones": [1]})
+
+    def test_wrong_scenario_leaves_environment_alone(self):
+        with self.assertRaises(ValueError):
+            self.env.run(SCENARIO.replace("구역 수 = 1", "구역 수 == 1"))
+        self.assertEqual(self.env.commands, [])
+
+    def summary(self, scenario):
+        directory, passed = self.env.run(scenario)
+        lt.report(directory)
+        return json.loads((directory / "run.json").read_text()), passed
+
+    def test_timeout_stops_the_run_whatever_the_timeout_criterion_covers(self):
+        timed_out = SCENARIO + TIMEOUT_STEPS
+        for case, scenario in [
+            ("기준이 다른 단계에만 걸림", timed_out.replace("threshold = 0\n", "threshold = 0\nsteps = [1]\n")),
+            ("기준이 1도 통과시킴", timed_out.replace('op = "="\nthreshold = 0', 'op = "<="\nthreshold = 1')),
+            ("다른 기준이 먼저 실패함", timed_out.replace('[criteria."시간 제한"]', '[criteria."구역 둘"]\nmetric = "구역 수"\nop = "="\nthreshold = 2\nsteps = [3]\n\n[criteria."시간 제한"]')),
+        ]:
+            with self.subTest(case):
+                self.assertNotEqual(scenario, timed_out)
+                d, passed = self.summary(scenario)
+                self.assertFalse(passed)
+                self.assertEqual([s["verdict"] for s in d["steps"]], ["통과", "통과", "실패", "실행 안 됨"])
+                self.assertEqual(d["answer"]["verdict"], "실패")
+                self.assertEqual([(e["criterion"], e["step"]) for e in d["evidence"] if e["kind"] == "timeout"], [("시간 제한", 3)])
+
+    def test_criterion_without_event_or_value_fails_the_run(self):
+        absent = '[metrics."빈 지표"]\nexpr = "absent"\nunit = "개"\naggregation = "마지막"\ntarget = "월드"\n\n[criteria."빈 값"]\nmetric = "빈 지표"\nop = "="\nthreshold = 0\n\n'
+        d, passed = self.summary(SCENARIO.replace('[criteria."시간 제한"]', absent + '[criteria."시간 제한"]'))
+        self.assertFalse(passed)
+        self.assertEqual(d["answer"], {"verdict": "실패", "reasons": [{"criterion": "빈 값", "step": 1}]})
+
+    def test_expression_with_two_series_fails_with_reason(self):
+        self.env.series["zones"] = [1, 2]
+        with self.assertRaisesRegex(ValueError, "zones"):
+            self.env.run(SCENARIO)
+
+    def test_measured_conditions_win_over_the_scenario(self):
+        d, _ = self.summary(SCENARIO.replace("[run]\n", '[run]\ncommit = "적은 커밋"\nvm = "적은 VM"\n'))
+        self.assertEqual((d["run"]["commit"], d["run"]["vm"]), ("abc1234", "4 CPU, 2 GiB"))
+
+
+if __name__ == "__main__":
+    unittest.main()

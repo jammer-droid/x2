@@ -63,16 +63,11 @@ def fields(obj, path, **spec):
         require(obj["verdict"] in VERDICTS, path + ".verdict", "넷 중 하나여야 한다: " + ", ".join(VERDICTS))
 
 
-def validate(d, definitions):
-    fields(d, "run.json", run=dict, question=str, kind=str, metrics=dict, criteria=dict, steps=list, answer=dict, evidence=list, terms=list, files=list)
-    run, metrics, criteria, steps = (d[k] for k in ("run", "metrics", "criteria", "steps"))
-    fields(run, "run", name=str, start=str, duration=NUMBER, commit=str, vm=str, limits=str, initial=str, spawn=str)
-    try:
-        datetime.fromisoformat(run["start"])
-    except ValueError:
-        raise ValueError("run.start: ISO 8601 시각이 필요하다") from None
-    duration = run["duration"]
-    require(duration >= 0, "run.duration", "음수 시간")
+def declaration(d, source, definitions):
+    """시나리오 파일이 선언하고 실행 요약이 그대로 싣는 부분. 실행기는 실행 전에 시나리오 파일을, report는 실행 요약을 이 규칙으로 검사한다."""
+    fields(d, source, run=dict, question=str, kind=str, metrics=dict, criteria=dict, steps=list, terms=list)
+    metrics, criteria, steps = d["metrics"], d["criteria"], d["steps"]
+    fields(d["run"], "run", limits=str, initial=str, spawn=str)
     require(d["kind"] in ("verify", "capacity"), "kind", "verify 또는 capacity여야 한다")
     for k in ("steps", "metrics", "criteria"):
         require(d[k], k, "하나 이상 필요하다")
@@ -81,8 +76,36 @@ def validate(d, definitions):
         require(metric.get("unit") == "" or typed(metric.get("unit"), str), f"metrics.{m}.unit", "단위 문자열이 필요하다")
     for n, s in enumerate(steps, 1):
         p = f"steps[{n}]"
-        fields(s, p, request=(str, NULL), wait=str, limit=NUMBER, measure=str, elapsed=(*NUMBER, NULL), window=(list, NULL), values=dict, verdict=str)
+        fields(s, p, wait=str, limit=NUMBER, measure=str)
+        require(typed(s.get("request"), (str, NULL)), p + ".request", "요청 문자열이 필요하다")
         require(s["limit"] > 0, p + ".limit", "양수 시간 제한이 필요하다")
+    for name, c in criteria.items():
+        p = f"criteria.{name}"
+        fields(c, p, metric=str, op=str, threshold=NUMBER)
+        require(c["metric"] in metrics, p + ".metric", "없는 지표")
+        require(c["op"] in ("=", "!=", "<", "<=", ">", ">="), p + ".op", "비교 연산자가 필요하다")
+        if "event" in c:
+            fields(c, p, event=str)
+        if "steps" in c:
+            require(isinstance(c["steps"], list) and all(typed(n, int) and 1 <= n <= len(steps) for n in c["steps"]), p + ".steps", "없는 단계 번호")
+    for term in d["terms"]:
+        require(typed(term, str) and term in definitions, "terms", f"용어집에 없는 표제어: {term}")
+
+
+def validate(d, definitions):
+    fields(d, "run.json", answer=dict, evidence=list, files=list)
+    declaration(d, "run.json", definitions)
+    run, metrics, criteria, steps = (d[k] for k in ("run", "metrics", "criteria", "steps"))
+    fields(run, "run", name=str, start=str, duration=NUMBER, commit=str, vm=str)
+    try:
+        datetime.fromisoformat(run["start"])
+    except ValueError:
+        raise ValueError("run.start: ISO 8601 시각이 필요하다") from None
+    duration = run["duration"]
+    require(duration >= 0, "run.duration", "음수 시간")
+    for n, s in enumerate(steps, 1):
+        p = f"steps[{n}]"
+        fields(s, p, request=(str, NULL), elapsed=(*NUMBER, NULL), window=(list, NULL), values=dict, verdict=str)
         if s["verdict"] == "실행 안 됨":
             require(s["elapsed"] is None and s["window"] is None and not s["values"], p, "실행하지 않은 단계에 측정값이 있다")
         else:
@@ -105,9 +128,7 @@ def validate(d, definitions):
 
     for name, c in criteria.items():
         p = f"criteria.{name}"
-        fields(c, p, metric=str, op=str, threshold=NUMBER, verdict=str, results=dict)
-        require(c["metric"] in metrics, p + ".metric", "없는 지표")
-        require(c["op"] in ("=", "!=", "<", "<=", ">", ">="), p + ".op", "비교 연산자가 필요하다")
+        fields(c, p, verdict=str, results=dict)
         for n, v in c["results"].items():
             require(re.fullmatch(r"[1-9][0-9]*", n) and v in VERDICTS, p + ".results", "단계 번호와 판정이 필요하다")
             s = step_ref(int(n), p + ".results")
@@ -184,12 +205,9 @@ def validate(d, definitions):
                 raise ValueError(p + ".kind: 없는 근거 종류")
     for name, c in criteria.items():
         if "event" in c:
-            fields(c, "criteria." + name, event=str)
             require(c["event"] in events or c["verdict"] == "판정 불가", f"criteria.{name}.verdict", "일어나지 않은 사건은 판정 불가다")
         if c["verdict"] in ("통과", "실패"):
             require(c["results"], f"criteria.{name}.results", "판정에 쓴 단계가 없다")
-    for term in d["terms"]:
-        require(typed(term, str) and term in definitions, "terms", f"용어집에 없는 표제어: {term}")
     for path in d["files"]:
         require(
             typed(path, str) and not Path(path).is_absolute() and ".." not in Path(path).parts and "\x00" not in path,
