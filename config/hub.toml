@@ -1,6 +1,7 @@
 # 로컬 hub 설정. 키는 src/bin/hub.rs의 Config
 node_addr = "127.0.0.1:9001"    # node가 붙는 bind 주소
 gw_addr = "127.0.0.1:9002"      # gw가 붙는 bind 주소
+operator_addr = "127.0.0.1:9004" # 운영자 TCP 입구
 metrics_addr = "127.0.0.1:9100" # /metrics를 여는 주소. 없으면 열지 않는다
 spawns = "config/spawns.bin"    # 시작할 때 읽을 spawn 목록 파일. `cargo run --bin map`이 쓴다. 없으면 읽지 않는다
 halo = 16                       # halo의 폭. node는 Welcome으로 받는다

@@ -1,6 +1,7 @@
 # x2 호스트 hub 설정. 키는 src/bin/hub.rs의 Config
 node_addr = "127.0.0.1:9001" # node가 붙는 bind 주소
 gw_addr = "0.0.0.0:9002"     # gw가 붙는 bind 주소. x2-gw가 VCN으로 붙고, 바깥은 iptables가 10.0.0.0/24만 연다.
+operator_addr = "x2.tail16e0fc.ts.net:9004" # Tailscale 주소에만 운영자 TCP 입구를 연다.
 spawns = "/opt/x2/config/spawns.bin" # 시작할 때 읽을 spawn 목록 파일. ship.sh가 config/spawns.bin을 설치한다
 
 # 구역 배치. 항목 하나가 구역 하나이고 목록 순서가 구역 번호다. x = [a, b]와 y = [a, b]는 a 이상 b 미만이고, b가 WORLD_MAX(1000)면 그것도 포함한다.

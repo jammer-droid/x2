@@ -23,16 +23,21 @@ pub const SIM_TICK_DURATION: &str = "sim_tick_duration_seconds";
 /// sim tick이 시작할 때부터 깬 때까지 늦은 시간.
 pub const SIM_TICK_START_DELAY: &str = "sim_tick_start_delay_seconds";
 
-/// recorder를 전역에 설치하고 `addr`에 `/metrics`를 연다. tokio 런타임 안에서 부른다.
-/// recorder는 프로세스에 하나라 테스트에서 부르면 안 된다.
-pub fn init(addr: SocketAddr) -> Result<()> {
-    let mut builder = PrometheusBuilder::new().with_http_listener(addr);
+pub(crate) fn prometheus_builder() -> PrometheusBuilder {
+    let mut builder = PrometheusBuilder::new();
     for name in [SIM_TICK_DURATION, SIM_TICK_START_DELAY] {
         builder = builder
             .set_buckets_for_metric(Matcher::Full(name.into()), &SIM_TICK_BUCKETS)
             .expect("SIM_TICK_BUCKETS is not empty");
     }
     builder
+}
+
+/// recorder를 전역에 설치하고 `addr`에 `/metrics`를 연다. tokio 런타임 안에서 부른다.
+/// recorder는 프로세스에 하나라 테스트에서 부르면 안 된다.
+pub fn init(addr: SocketAddr) -> Result<()> {
+    prometheus_builder()
+        .with_http_listener(addr)
         .install()
         .map_err(|e| Error::Config(format!("metrics_addr {addr}: {e}")))?;
     let collector = Collector::default();

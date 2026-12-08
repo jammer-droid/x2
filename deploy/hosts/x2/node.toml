@@ -1,0 +1,2 @@
+# x2 호스트 node 설정. 키는 src/node.rs의 Config
+hub_addr = "127.0.0.1:9001" # 붙을 hub 주소

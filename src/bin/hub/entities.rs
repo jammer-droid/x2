@@ -518,7 +518,7 @@ mod tests {
         Packet {
             body: Some(Body::ZoneLayout(ZoneLayout {
                 zones: vec![zone],
-                pending: Vec::new(),
+                ..Default::default()
             })),
         }
         .encode_to_vec()

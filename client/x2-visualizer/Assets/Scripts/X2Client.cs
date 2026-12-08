@@ -1,9 +1,12 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
 using UnityEngine;
@@ -26,10 +29,13 @@ using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.Player
 /// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다. 전체 맵 옆에는 컨트롤 패널이 함께 켜진다.
 /// 전체 맵을 누르면 그 자리를 찍고, 패널의 [spawn]으로 찍은 지점 둘레에 정한 수만큼 NPC를 spawn한다.
 /// 전체 맵 위에는 받은 구역 배치의 구역마다 범위의 테두리와 소유 node를, 패널에는 구역마다 소유 node와 entity 수를 적는다. 평소 화면에는 구역을 그리지 않는다.
-/// 패널의 구역 줄의 [분할]은 hub에 그 구역의 분할을 요청하고, 생길 구역 줄의 [증설]은 부하 시험 환경에 그 구역의 node를 띄운다.
 public class X2Client : MonoBehaviour
 {
     [SerializeField] string gwAddress = "127.0.0.1:9003";
+    [SerializeField] string operatorHost = "127.0.0.1";
+    [SerializeField] int operatorPort = 9004;
+    TcpClient operatorClient;
+    readonly SemaphoreSlim operatorWrite = new(1);
     // [증설]이 실행하는 docker. Unity 에디터는 셸의 PATH를 받지 않아 경로로 적는다.
     [SerializeField] string docker = "/opt/homebrew/bin/docker";
     [SerializeField] Theme theme; // UI의 그림, 글꼴, 색, 여백
@@ -72,8 +78,8 @@ public class X2Client : MonoBehaviour
     const float SpawnRadius = 40;
     // 화면 가장자리와 컨트롤 패널, 전체 맵 사이의 여백(화면 픽셀)
     const float Margin = 16;
-    // 컨트롤 패널의 구역 줄 너비(테마 픽셀). "[분할] 구역 10 · node 10 · entity 1000"이 들어가, entity 수가 바뀌어도 패널과 맵 그림이 움직이지 않는다.
-    const int ZoneRowWidth = 230;
+    // 컨트롤 패널의 구역 줄 너비(테마 픽셀). "[분할] [병합] 구역 10 · node 10 · entity 1000"이 들어가, entity 수가 바뀌어도 패널과 맵 그림이 움직이지 않는다.
+    const int ZoneRowWidth = 270;
     // 전체 맵의 구역 테두리 색. 구역은 그림의 외곽선 색이고, 생길 구역은 맵에 없는 자주색이다.
     static readonly Color32 zoneColor = new(19, 27, 27, 255), pendingColor = new(224, 64, 224, 255);
     // 얹는 그림이 놓인 시트. Plant와 Flag는 프레임 4장이 옆으로 놓인 움직이는 그림이다.
@@ -186,7 +192,11 @@ public class X2Client : MonoBehaviour
     readonly List<GameObject> zoneDrawings = new(); // 그리고 있는 구역의 테두리와 패널의 줄
     readonly List<Text> zoneRows = new(); // 패널의 구역 줄. drawnZones 순서다.
     readonly Dictionary<uint, int> zoneEntities = new(); // 구역 번호 → 받은 EntityState의 구역 번호가 그것인 entity 수
-    readonly HashSet<uint> scaledOut = new(); // [증설]을 누른 생길 구역. 줄을 다시 만들어도 버튼을 다시 누르지 못한다.
+    Button scaleOutButton;
+    Text standbyLabel;
+    // [병합]을 먼저 누른 구역의 버튼 글과 번호. 다른 구역의 [병합]을 누르면 둘을 합친다. 구역 줄을 다시 만들면 버튼이 없어져 고른 것도 풀린다.
+    Text mergeFirst;
+    uint mergeZone;
     RectTransform zoneList; // 패널에서 구역 줄을 늘어놓는 곳
     Sprite frame; // 구역 테두리. 한 픽셀 테두리를 9-slice로 늘린다.
     RectTransform zoneLayer; // 맵 그림을 덮고 구역 테두리를 담는다. entity의 점과 찍은 지점은 그 위에 그린다.
@@ -293,6 +303,9 @@ public class X2Client : MonoBehaviour
         pickedLabel = theme.Label(spawn, "(-, -)", 80);
         spawnButton = theme.Button(spawn, "spawn", SpawnNpcs);
         spawnButton.interactable = false;
+        var capacity = theme.Row(panel);
+        scaleOutButton = theme.Button(capacity, "증설", ScaleOut);
+        standbyLabel = theme.Label(capacity, "대기 node: -");
         zoneList = theme.Column(panel);
         zoneList.gameObject.AddComponent<LayoutElement>().minWidth = ZoneRowWidth * theme.scale;
         LayoutRebuilder.ForceRebuildLayoutImmediate(panel);
@@ -460,6 +473,7 @@ public class X2Client : MonoBehaviour
                     }
                     break;
                 case Packet.BodyOneofCase.ZoneLayout:
+                    standbyLabel.text = $"대기 node: {packet.ZoneLayout.StandbyNodes}";
                     zones.Receive(packet.ZoneLayout);
                     break;
             }
@@ -543,59 +557,134 @@ public class X2Client : MonoBehaviour
         // 버튼을 줄의 앞에 두어 entity 수가 바뀌어도 제자리다.
         var row = theme.Row(zoneList);
         var zone = info.Zone;
-        if (pending)
+        if (!pending)
         {
-            Button scaleOutButton = null;
-            scaleOutButton = theme.Button(row, "증설", () =>
-            {
-                scaleOutButton.interactable = false;
-                ScaleOut(zone);
-            });
-            scaleOutButton.interactable = !scaledOut.Contains(zone);
+            theme.Button(row, "분할", () => Request(new Packet { Split = new Split { Zone = zone } }));
+            Button merge = null;
+            merge = theme.Button(row, "병합", () => PickMerge(zone, merge.GetComponentInChildren<Text>()));
         }
-        else
-            theme.Button(row, "분할", () => Split(zone));
         zoneRows.Add(theme.Label(row, ""));
         zoneDrawings.Add(border.gameObject);
         zoneDrawings.Add(row.gameObject);
     }
 
-    /// hub에 구역 zone의 분할을 요청한다. hub가 받지 않으면 화면에 변화가 없고 이유는 hub의 로그에 남는다.
-    void Split(uint zone)
+    void PickMerge(uint zone, Text label)
     {
-        var packet = new Packet { Split = new Split { Zone = zone } }.ToByteArray();
-        x2_send(client, Ordered, packet, (UIntPtr)packet.Length);
+        if (mergeFirst == null)
+        {
+            (mergeFirst, mergeZone) = (label, zone);
+            label.text = "취소";
+            return;
+        }
+        mergeFirst.text = "병합";
+        mergeFirst = null;
+        if (zone != mergeZone)
+            Request(new Packet { Merge = new Merge { A = mergeZone, B = zone } });
     }
 
-    /// 생길 구역 zone을 맡을 node-zone 서비스를 부하 시험 환경의 compose로 띄운다(docker compose up -d node-zone).
-    /// docker가 끝나기를 기다리지 않고 화면을 그리며, 실패하면 그 출력을 콘솔에 남긴다.
-    void ScaleOut(uint zone)
+    /// 첫 요청 때 운영자 입구에 붙는다. 동시에 누른 요청의 frame이 섞이지 않게 쓴다.
+    async void Request(Packet packet)
     {
-        scaledOut.Add(zone);
-        // 프로젝트는 저장소의 client/x2-visualizer이고 compose 파일은 저장소의 loadtest에 있다.
+        await operatorWrite.WaitAsync();
+        try
+        {
+            if (!this) return;
+            NetworkStream stream;
+            if (operatorClient == null)
+            {
+                operatorClient = new TcpClient();
+                await operatorClient.ConnectAsync(operatorHost, operatorPort);
+                stream = operatorClient.GetStream();
+                _ = ReadOperator(operatorClient, stream);
+            }
+            else stream = operatorClient.GetStream();
+            var size = packet.CalculateSize();
+            var frame = new byte[4 + size];
+            BinaryPrimitives.WriteInt32BigEndian(frame, size);
+            using (var body = new MemoryStream(frame, 4, size)) packet.WriteTo(body);
+            await stream.WriteAsync(frame, 0, frame.Length);
+        }
+        catch (Exception e) when (e is SocketException || e is IOException || e is ObjectDisposedException)
+        {
+            if (this) Debug.LogWarning($"운영자 요청 실패: {e.Message}");
+            operatorClient?.Dispose();
+            operatorClient = null;
+        }
+        finally { operatorWrite.Release(); }
+    }
+
+    // 구역 그림은 gw에서 받은 배치를 쓴다. 운영자 연결에서는 거절 이유만 표시한다.
+    async Task ReadOperator(TcpClient connection, NetworkStream stream)
+    {
+        try
+        {
+            var header = new byte[4];
+            while (true)
+            {
+                await ReadFully(stream, header);
+                int size = BinaryPrimitives.ReadInt32BigEndian(header);
+                if (size < 0 || size > 1024 * 1024) throw new IOException("운영자 frame 길이 오류");
+                var body = new byte[size];
+                await ReadFully(stream, body);
+                var reply = Packet.Parser.ParseFrom(body).RequestRejected;
+                if (reply != null) Debug.LogWarning($"요청 거절: {reply.Reason}");
+            }
+        }
+        catch (Exception e) when (e is IOException || e is SocketException || e is ObjectDisposedException)
+        {
+            if (this) Debug.LogWarning($"운영자 연결 종료: {e.Message}");
+        }
+        finally
+        {
+            connection.Dispose();
+            if (operatorClient == connection) operatorClient = null;
+        }
+    }
+
+    static async Task ReadFully(NetworkStream stream, byte[] bytes)
+    {
+        for (int offset = 0; offset < bytes.Length;)
+        {
+            int n = await stream.ReadAsync(bytes, offset, bytes.Length - offset);
+            if (n == 0) throw new EndOfStreamException();
+            offset += n;
+        }
+    }
+
+    /// 부하 시험 환경에서 아직 뜨지 않은 node 서비스를 하나만 시작한다.
+    async void ScaleOut()
+    {
+        scaleOutButton.interactable = false;
         var compose = Path.GetFullPath(Path.Combine(Application.dataPath, "../../../loadtest/compose.yaml"));
-        var run = new ProcessStartInfo(docker, $"compose -f \"{compose}\" up -d node-{zone}")
+        try
+        {
+            await Task.Run(() =>
+            {
+                string[] Services(string command) => Compose(compose, command).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                var available = Services("config --services").Where(name => name.StartsWith("node-"));
+                var next = available.Except(Services("ps --status running --services")).FirstOrDefault();
+                if (next == null) Debug.Log("증설할 node 서비스가 없습니다.");
+                else Compose(compose, $"up -d --no-deps {next}");
+            });
+        }
+        catch (Exception e) { Debug.LogError($"증설 실패: {e.Message}"); }
+        finally { if (scaleOutButton) scaleOutButton.interactable = true; }
+    }
+
+    string Compose(string file, string command)
+    {
+        var run = new ProcessStartInfo(docker, $"compose -f \"{file}\" --profile scale {command}")
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        Task.Run(() =>
-        {
-            try
-            {
-                using var process = Process.Start(run);
-                var output = process.StandardOutput.ReadToEndAsync();
-                var error = process.StandardError.ReadToEnd();
-                process.WaitForExit();
-                if (process.ExitCode != 0)
-                    Debug.LogError($"증설 node-{zone} 실패({process.ExitCode}): {output.Result}{error}");
-            }
-            catch (Exception e)
-            {
-                Debug.LogError($"증설 node-{zone} 실패: {docker}: {e.Message}");
-            }
-        });
+        using var process = Process.Start(run);
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        if (process.ExitCode != 0) throw new IOException(error);
+        return output.Result;
     }
 
     /// 그리는 값은 entity마다 EntityView가 tick이 가장 큰 EntityState에서 낸다. 내 플레이어의 예측과 조정은 Prediction이 한다.
@@ -793,6 +882,7 @@ public class X2Client : MonoBehaviour
 
     void OnDestroy()
     {
+        operatorClient?.Dispose();
         if (client != IntPtr.Zero)
             x2_close(client);
     }
