@@ -416,7 +416,7 @@ public class X2Client : MonoBehaviour
                         prediction = new Prediction(view, packet.Spawned.Id, Debug.Log);
                         // Unreliable인 첫 상태가 Spawned보다 먼저 왔어도 곧바로 내 HUD를 보인다.
                         if (entities.TryGetValue(packet.Spawned.Id, out var existing))
-                            hpHud.Show(existing.Received.Hp, view.MaxHp, existing.Received.Exp, view.ExpSegment);
+                            hpHud.Show(existing.Received, view);
                         spawnButton.interactable = picked.enabled;
                     }
                     break;
@@ -619,7 +619,7 @@ public class X2Client : MonoBehaviour
         {
             if (damaged)
                 combatAudio.PlayOneShot(hitSound);
-            hpHud.Show(e.Received.Hp, view.MaxHp, e.Received.Exp, view.ExpSegment);
+            hpHud.Show(e.Received, view);
             prediction.Receive(u, player);
         }
     }
