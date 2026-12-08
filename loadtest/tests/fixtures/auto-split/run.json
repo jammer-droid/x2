@@ -12,8 +12,8 @@
   "question": "부하가 쏠린 구역이 분할되는가?",
   "kind": "verify",
   "metrics": {
-    "전체 entity 수": {"expr": "sum(zone_entities)", "aggregation": "마지막", "unit": "개", "target": "월드"},
-    "구역 수": {"expr": "count(zone_entities)", "aggregation": "마지막", "unit": "개", "target": "월드"}
+    "전체 entity 수": {"expr": "entities", "aggregation": "마지막", "unit": "개", "target": "월드"},
+    "구역 수": {"expr": "count(zone_bound{edge=\"x_min\"})", "aggregation": "마지막", "unit": "개", "target": "월드"}
   },
   "criteria": {
     "분할 후 구역 수": {"metric": "구역 수", "op": "=", "threshold": 4, "event": "분할", "verdict": "통과", "results": {"4": "통과"}},
