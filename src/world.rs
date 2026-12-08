@@ -244,6 +244,7 @@ pub async fn run<G: Game>(
     let mut entities: HashMap<u32, Entity<G::State>> = HashMap::new(); // 맡은 구역의 entity와 halo의 ghost의 최신 상태
     let mut sent_ticks: HashMap<u32, u64> = HashMap::new(); // entity id → hub가 이 node에 보낸 그 entity의 Update 가운데 가장 큰 tick. Despawn이 지운다.
     let mut zone_metrics = None;
+    let mut pending_bounds = None;
     let mut stepped = Vec::new(); // 이 tick에 움직인 entity의 id와 새 위치와 게임 상태. 모두 움직인 뒤에 적는다.
     let mut sent = Vec::new(); // 이 tick에 step이 내보낸 entity 메시지. 받는 id → 내용
     // 보낼 Update를 앞에서부터 잘라 쓴다. 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
@@ -269,6 +270,7 @@ pub async fn run<G: Game>(
                             me = Some(w.node);
                             let (xs, ys, halo) = ([w.x_min, w.x_max], [w.y_min, w.y_max], w.halo);
                             range = Some((xs, ys, halo));
+                            pending_bounds = Some((w.zone, xs, ys));
                             // Welcome은 Large라 뒤에 보낸 Spawn·Update·Despawn이 먼저 와 있을 수 있다. 그쪽이 더 새 상태다.
                             for u in w.entities {
                                 if despawned.contains(&u.id) || sent_ticks.get(&u.id).is_some_and(|&t| u.tick <= t) {
@@ -343,6 +345,12 @@ pub async fn run<G: Game>(
                 // 옛 권한 node의 Update가 내 tick보다 먼저 닿으면, 움직였다간 그 tick에 두 번 걷는다. 입력과 entity 메시지도 움직이는 tick에만 적용한다.
                 // hub는 Welcome을 모두 받은 node에만 소유를 넘기므로, 움직이는 tick에는 range가 정해져 있다.
                 let steps = phase.steps(n);
+                // 생길 구역은 구역 배치가 바뀌는 첫 소유 tick부터 낸다. 이양 때 프로세스가 끝나면 시계열도 끝난다.
+                if steps && let Some((zone, [x_min, x_max], [y_min, y_max])) = pending_bounds.take() {
+                    for (edge, value) in [("x_min", x_min), ("x_max", x_max), ("y_min", y_min), ("y_max", y_max)] {
+                        gauge!("zone_bound", "zone" => zone.to_string(), "edge" => edge).set(value);
+                    }
+                }
                 let inside = |x: f32, y: f32| range.is_some_and(|(xs, ys, _)| within(xs, x) && within(ys, y));
                 let moves = |e: &Entity<G::State>| steps && inside(e.x, e.y) && e.tick < n;
                 // entity 메시지는 tick 시작에 step 앞에서 게임 상태에 적용한다. 이 tick에 그 entity를 움직이지 않으면
@@ -600,9 +608,10 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn zone_metrics_appear_only_after_welcome() {
+    async fn zone_metrics_follow_welcome_and_ownership_ticks() {
         let recorder = crate::metrics::prometheus_builder().build_recorder();
         let _guard = metrics::set_default_local_recorder(&recorder);
+        let epoch = Instant::now();
         let (mut hub, to_node) = start(Greeter);
         loop {
             let body = next(&mut hub).await;
@@ -620,11 +629,41 @@ mod tests {
             if matches!(body, Body::Update(_)) {
                 break;
             }
-            for reply in handshake(body, 20.0, &[(1, 10.0, 10.0), (2, 20.0, 10.0)]).unwrap() {
+            let join = matches!(body, Body::Join(_));
+            let from_tick = (epoch.elapsed().as_micros() / SIM_TICK.as_micros()) as u64 + 3;
+            for mut reply in handshake(body, 20.0, &[(1, 10.0, 10.0), (2, 20.0, 10.0)]).unwrap() {
+                match &mut reply {
+                    Body::Welcome(w) => (w.x_min, w.y_min) = (1.25, 2.5),
+                    Body::ZoneOwner(o) => o.from_tick = from_tick,
+                    _ => {}
+                }
                 to_node.send(from_hub(reply)).unwrap();
+            }
+            if join {
+                sleep_until(tick_start(epoch, from_tick, 0) - SIM_TICK / 2).await;
+                let scrape = recorder.handle().render();
+                assert!(
+                    scrape.contains("zone_entities{zone=\"17\"} 1\n"),
+                    "{scrape}"
+                );
+                assert!(!scrape.contains("zone_bound"), "{scrape}");
             }
         }
         let scrape = recorder.handle().render();
+        assert_eq!(scrape.matches("\nzone_bound{").count(), 4);
+        for (edge, value) in [
+            ("x_min", 1.25),
+            ("x_max", 20.0),
+            ("y_min", 2.5),
+            ("y_max", 1000.0),
+        ] {
+            assert!(
+                scrape.contains(&format!(
+                    "zone_bound{{zone=\"17\",edge=\"{edge}\"}} {value}\n"
+                )),
+                "{scrape}"
+            );
+        }
         assert!(
             scrape.contains("zone_entities{zone=\"17\"} 1\n"),
             "{scrape}"
