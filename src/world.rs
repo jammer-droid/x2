@@ -254,7 +254,8 @@ pub async fn run<G: Game>(
                             zone = Some(w.zone);
                             let labels = [("zone", w.zone.to_string())];
                             zone_metrics = Some((
-                                gauge!("entities_held", &labels),
+                                gauge!("zone_entities", &labels),
+                                gauge!("node_entities", &labels),
                                 histogram!(SIM_TICK_DURATION, &labels),
                                 histogram!(SIM_TICK_START_DELAY, &labels),
                             ));
@@ -402,10 +403,11 @@ pub async fn run<G: Game>(
                 }
                 // tick을 마치며 flush해 net tick을 기다리지 않고 보낸다.
                 let _ = hub.flush();
-                if let Some((held, duration, start_delay)) = &zone_metrics {
+                if let Some((zone_entities, node_entities, duration, start_delay)) = &zone_metrics {
                     duration.record(woke.elapsed());
                     start_delay.record(woke.duration_since(due));
-                    held.set(entities.len() as f64);
+                    zone_entities.set(entities.values().filter(|e| inside(e.x, e.y)).count() as f64);
+                    node_entities.set(entities.len() as f64);
                 }
                 n += 1;
             }
@@ -586,19 +588,31 @@ mod tests {
             let body = next(&mut hub).await;
             if matches!(body, Body::Join(_)) {
                 let scrape = recorder.handle().render();
-                for name in ["entities_held", SIM_TICK_DURATION, SIM_TICK_START_DELAY] {
+                for name in [
+                    "zone_entities",
+                    "node_entities",
+                    SIM_TICK_DURATION,
+                    SIM_TICK_START_DELAY,
+                ] {
                     assert!(!scrape.contains(name), "{scrape}");
                 }
             }
             if matches!(body, Body::Update(_)) {
                 break;
             }
-            for reply in handshake(body, WORLD_MAX, &[(1, 10.0, 10.0)]).unwrap() {
+            for reply in handshake(body, 20.0, &[(1, 10.0, 10.0), (2, 20.0, 10.0)]).unwrap() {
                 to_node.send(from_hub(reply)).unwrap();
             }
         }
         let scrape = recorder.handle().render();
-        assert!(scrape.contains("entities_held{zone=\"17\"} 1"), "{scrape}");
+        assert!(
+            scrape.contains("zone_entities{zone=\"17\"} 1\n"),
+            "{scrape}"
+        );
+        assert!(
+            scrape.contains("node_entities{zone=\"17\"} 2\n"),
+            "{scrape}"
+        );
         for name in [SIM_TICK_DURATION, SIM_TICK_START_DELAY] {
             assert!(
                 scrape.contains(&format!("{name}_bucket{{zone=\"17\",le=\"0.05\"}} ")),

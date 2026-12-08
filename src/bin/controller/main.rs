@@ -53,7 +53,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let range = Duration::from_millis(config.hold_ms) + policy::FRESH;
     query
         .query_pairs_mut()
-        .append_pair("query", &format!("entities_held[{}ms]", range.as_millis()));
+        .append_pair("query", &format!("zone_entities[{}ms]", range.as_millis()));
     let mut policy = Policy::new(
         config.split_threshold,
         config.merge_threshold,

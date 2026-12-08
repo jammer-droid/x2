@@ -49,7 +49,7 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "든 entity 수",
+      "title": "node별 entity 수",
       "gridPos": { "x": 12, "y": 1, "w": 6, "h": 6 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
@@ -57,7 +57,7 @@
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "entities_held{job=\"x2\", process=~\"node-.*\"}",
+          "expr": "node_entities{job=\"x2\", process=~\"node-.*\"}",
           "legendFormat": "{{process}}"
         }
       ]
