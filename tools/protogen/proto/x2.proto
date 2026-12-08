@@ -30,7 +30,7 @@ message TimeSyncReply {
 }
 
 // node→hub. Ordered. 첫 시계 동기화를 마치고 구역을 받을 준비가 됐음을 알린다.
-message Join { reserved 1; }
+message Join {}
 
 // hub→node. Large. Join의 답. node id는 hub가 접속마다 매긴다. 맡은 구역은 x와 y 각각 min 이상 max 미만이고, max가 WORLD_MAX면 그것도 포함한다.
 // halo는 구역을 상하좌우로 넓힐 폭이다(0022). entities는 위치가 그 구역+halo 안인 entity다. Spawn·Update와 채널이 달라 그것들보다 늦게 올 수 있다.
@@ -176,7 +176,6 @@ message ZoneLayout {
 
 // payload 하나는 Packet 하나다. 받는 쪽은 body로 종류를 가른다.
 message Packet {
-  reserved 15;
   oneof body {
     Update update = 1;
     EntityState entity_state = 2;

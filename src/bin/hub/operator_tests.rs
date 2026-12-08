@@ -56,21 +56,42 @@ async fn receive<R: tokio::io::AsyncRead + Unpin>(reader: &mut FrameReader<R>) -
 }
 
 #[tokio::test]
-async fn client_split_and_merge_leave_layout_unchanged() {
-    let (gw, gw_events) = entrance(GW_TIMEOUT).await;
-    let (zones, entities) = world();
-    tokio::spawn(run(
-        zones,
-        mpsc::unbounded_channel().1,
-        gw_events,
-        mpsc::unbounded_channel().1,
-        entities,
-    ));
+async fn operator_receives_a_layout_larger_than_an_ordered_message() {
+    let (addr, mut events) = entrance(OPERATOR_IDLE).await;
+    let mut reader = FrameReader::new(TcpStream::connect(addr).await.unwrap());
+    let Event::Connected { peer, tx } = events.recv().await.unwrap() else {
+        panic!("expected operator connection")
+    };
+    let zones = Zones::new(
+        (0..100)
+            .map(|i| Zone {
+                x: [i as f32 * 10., (i + 1) as f32 * 10.],
+                y: [0., WORLD_MAX],
+            })
+            .collect(),
+        16.,
+    )
+    .unwrap();
+    send_layout(
+        &zones,
+        0,
+        &HashMap::new(),
+        &HashMap::new(),
+        &HashMap::from([(peer, tx)]),
+    );
+    let Body::ZoneLayout(layout) = receive(&mut reader).await else {
+        panic!("expected layout")
+    };
+    assert_eq!(layout.zones.len(), 100);
+    assert_eq!(layout.zones[99].x_max, WORLD_MAX);
+}
+
+async fn assert_client_requests_leave_layout_unchanged(gw: SocketAddr, before: &ZoneLayout) {
     let (read, write) = TcpStream::connect(gw).await.unwrap().into_split();
     let mut writer = FrameWriter::new(write);
     for body in [
         Body::Split(Split { zone: 0 }),
-        Body::Merge(Merge { a: 0, b: 1 }),
+        Body::Merge(Merge { a: 1, b: 2 }),
         Body::Replace(Replace { zone: 0 }),
         Body::Spawn(Spawn::default()),
     ] {
@@ -82,28 +103,22 @@ async fn client_split_and_merge_leave_layout_unchanged() {
             .await
             .unwrap();
     }
-    // 같은 Ordered 연결의 첫 spawn 답이 앞선 두 요청을 처리한 뒤의 배치다.
     let Body::ToClient(reply) = receive(&mut FrameReader::new(read)).await else {
         panic!("client request changed layout")
     };
     let Some(Body::ZoneLayout(layout)) = Packet::decode(reply.payload).unwrap().body else {
         panic!("expected layout")
     };
-    assert!(layout.pending.is_empty());
+    assert_eq!(&layout, before);
 }
 
 #[tokio::test]
-async fn operator_split_reaches_requester_and_silent_observer() {
+async fn only_operator_requests_change_layout_and_notify_observers() {
     let (addr, events) = entrance(OPERATOR_IDLE).await;
+    let (gw, gw_events) = entrance(GW_TIMEOUT).await;
     let (zones, entities) = world();
     let (node_events, nodes) = mpsc::unbounded_channel();
-    tokio::spawn(run(
-        zones,
-        nodes,
-        mpsc::unbounded_channel().1,
-        events,
-        entities,
-    ));
+    tokio::spawn(run(zones, nodes, gw_events, events, entities));
     let mut observer = FrameReader::new(TcpStream::connect(addr).await.unwrap());
     let (read, write) = TcpStream::connect(addr).await.unwrap().into_split();
     let mut reader = FrameReader::new(read);
@@ -118,7 +133,6 @@ async fn operator_split_reaches_requester_and_silent_observer() {
     // node 입구의 연결과 메시지를 보내고, 처음 세 구역은 Welcome과 Probe에 답한다.
     let (node_addr, mut connections) = entrance(GW_TIMEOUT).await;
     let mut sockets = Vec::new();
-    let mut last_tick = 0;
     for i in 0..6 {
         let socket = TcpStream::connect(node_addr).await.unwrap();
         let event = connections.recv().await.unwrap();
@@ -145,12 +159,14 @@ async fn operator_split_reaches_requester_and_silent_observer() {
             panic!("expected layout")
         };
         assert_eq!(l.standby_nodes, (i + 1_u32).saturating_sub(3));
-        last_tick = l.zones.iter().map(|z| z.from_tick).max().unwrap();
         assert_eq!(receive(&mut observer).await, layout);
         sockets.push(socket);
+        if i == 5 {
+            let last_tick = l.zones.iter().map(|z| z.from_tick).max().unwrap();
+            tokio::time::sleep(SIM_TICK * (last_tick as u32 + 1)).await;
+            assert_client_requests_leave_layout_unchanged(gw, l).await;
+        }
     }
-    // 첫 소유 변경이 적용된 뒤 요청한다.
-    tokio::time::sleep(SIM_TICK * (last_tick as u32 + 1)).await;
     writer
         .write_frame(&packet(Body::Merge(Merge { a: 1, b: 2 })))
         .await

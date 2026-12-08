@@ -573,7 +573,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn zone_metrics_appear_only_after_welcome() {
-        let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
+        let recorder = crate::metrics::prometheus_builder().build_recorder();
         let _guard = metrics::set_default_local_recorder(&recorder);
         let (mut hub, to_node) = start(Greeter);
         loop {
@@ -595,7 +595,7 @@ mod tests {
         assert!(scrape.contains("entities_held{zone=\"17\"} 1"), "{scrape}");
         for name in [SIM_TICK_DURATION, SIM_TICK_START_DELAY] {
             assert!(
-                scrape.contains(&format!("{name}_count{{zone=\"17\"}}")),
+                scrape.contains(&format!("{name}_bucket{{zone=\"17\",le=\"0.05\"}} ")),
                 "{scrape}"
             );
         }

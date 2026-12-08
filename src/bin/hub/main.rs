@@ -68,8 +68,13 @@ struct Node {
     assigned: bool, // Welcome을 보내기 전에는 entity와 소유 변경을 보내지 않는다.
 }
 
-fn assign_nodes(zones: &mut Zones, nodes: &mut HashMap<PeerId, Node>, entities: &Entities) {
-    while let Some((peer, zone, range)) = zones.assign() {
+fn assign_nodes(
+    zones: &mut Zones,
+    nodes: &mut HashMap<PeerId, Node>,
+    entities: &Entities,
+    now: u64,
+) -> Option<u64> {
+    while let Some((peer, zone, range)) = zones.assign(now) {
         let node = nodes.get_mut(&peer).unwrap();
         node.assigned = true;
         let halo = zones.halo();
@@ -101,6 +106,7 @@ fn assign_nodes(zones: &mut Zones, nodes: &mut HashMap<PeerId, Node>, entities: 
             warn!(?peer, error = %e, "send welcome failed");
         }
     }
+    zones.next_assignment_time()
 }
 
 /// tick에 끝나지 않은 구역 배치와 생길 구역을 담은 ZoneLayout Packet
@@ -151,9 +157,11 @@ fn send_layout(
     operators: &HashMap<PeerId, PeerSender>,
 ) {
     let packet = layout_packet(zones, tick, nodes);
-    for (peer, tx) in gws.iter().chain(operators) {
-        if let Err(e) = tx.send(Channel::Ordered, packet.clone()) {
-            warn!(?peer, error = %e, "send layout failed");
+    for (peers, channel) in [(gws, Channel::Ordered), (operators, Channel::Large)] {
+        for (peer, tx) in peers {
+            if let Err(e) = tx.send(channel, packet.clone()) {
+                warn!(?peer, error = %e, "send layout failed");
+            }
         }
     }
 }
@@ -283,8 +291,13 @@ async fn run(
     let mut gws: HashMap<PeerId, PeerSender> = HashMap::new(); // peer → sender
     let mut operators = HashMap::new();
     let entity_count = gauge!("entities");
+    let mut next_assignment: Option<u64> = None;
     loop {
         tokio::select! {
+            _ = async { tokio::time::sleep_until((start + Duration::from_micros(next_assignment.unwrap())).into()).await }, if next_assignment.is_some() => {
+                next_assignment = assign_nodes(&mut zones, &mut nodes, &entities, micros());
+                send_layout(&zones, now_tick(), &nodes, &gws, &operators);
+            }
             Some(first) = node_events.recv() => for event in batch(first, &mut node_events) {
                 match event {
                     Event::Connected { peer, tx } => {
@@ -318,7 +331,7 @@ async fn run(
                         }) => {
                             let before = zones.standby_count();
                             zones.join(peer);
-                            assign_nodes(&mut zones, &mut nodes, &entities);
+                            next_assignment = assign_nodes(&mut zones, &mut nodes, &entities, micros());
                             if zones.standby_count() != before {
                                 send_layout(&zones, now_tick(), &nodes, &gws, &operators);
                             }
@@ -351,7 +364,7 @@ async fn run(
                         nodes.remove(&peer);
                         let before = zones.standby_count();
                         let left = zones.left(peer, micros());
-                        assign_nodes(&mut zones, &mut nodes, &entities);
+                        next_assignment = assign_nodes(&mut zones, &mut nodes, &entities, micros());
                         match left {
                             Left::Handoff(h) => zone_owner_changed(h, now_tick(), &zones, &nodes, &gws, &operators, &mut entities),
                             Left::LayoutChanged => send_layout(&zones, now_tick(), &nodes, &gws, &operators),
@@ -439,7 +452,7 @@ async fn run(
                         };
                         match result {
                             Ok(()) => {
-                                assign_nodes(&mut zones, &mut nodes, &entities);
+                                next_assignment = assign_nodes(&mut zones, &mut nodes, &entities, micros());
                                 send_layout(&zones, now_tick(), &nodes, &gws, &operators);
                             }
                             Err(reason) => {

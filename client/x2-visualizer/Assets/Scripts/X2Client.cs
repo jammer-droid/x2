@@ -29,7 +29,6 @@ using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.Player
 /// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다. 전체 맵 옆에는 컨트롤 패널이 함께 켜진다.
 /// 전체 맵을 누르면 그 자리를 찍고, 패널의 [spawn]으로 찍은 지점 둘레에 정한 수만큼 NPC를 spawn한다.
 /// 전체 맵 위에는 받은 구역 배치의 구역마다 범위의 테두리와 소유 node를, 패널에는 구역마다 소유 node와 entity 수를 적는다. 평소 화면에는 구역을 그리지 않는다.
-/// 패널의 구역 줄의 [분할]은 hub에 그 구역의 분할을 요청하고, 패널의 [증설]은 부하 시험 환경에 node 하나를 더 띄운다.
 public class X2Client : MonoBehaviour
 {
     [SerializeField] string gwAddress = "127.0.0.1:9003";

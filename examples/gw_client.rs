@@ -19,9 +19,7 @@ const GW_NET_TICK: Duration = Duration::from_millis(50);
 /// 명령:
 ///   spawn x y [n]  (x, y)부터 1 간격 격자에 entity n개(기본 1)를 spawn한다
 ///   split zone     구역 zone의 분할을 요청한다
-///   replace zone   구역 zone의 소유 node 교체를 요청한다
 ///   merge a b      구역 a와 b의 병합을 요청한다
-/// 사용: cargo run --example gw_client -- [gw 주소, 기본 127.0.0.1:9003] [운영자 주소, 기본 127.0.0.1:9004]
 #[tokio::main]
 async fn main() -> Result<()> {
     x2::log::init();
@@ -150,59 +148,43 @@ async fn operate(
     }
 }
 
-/// spawn은 gw로, 분할과 병합은 hub의 운영자 입구로 보낸다.
 fn commands(tx: PeerSender, requests: mpsc::UnboundedSender<Vec<u8>>) {
+    let encode = |body| Packet { body: Some(body) }.encode_to_vec();
+    let request = |body| requests.send(encode(body)).is_ok();
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { return };
         let words: Vec<&str> = line.split_whitespace().collect();
         let arg = |i: usize| words.get(i).copied().unwrap_or("");
-        let packets: Vec<Body> = match words.first() {
+        let sent = match words.first() {
             Some(&"spawn")
                 if let (Ok(x), Ok(y)) = (arg(1).parse::<f32>(), arg(2).parse::<f32>()) =>
             {
                 let n: usize = arg(3).parse().unwrap_or(1);
                 let side = (n as f32).sqrt().ceil() as usize;
-                (0..n)
-                    .map(|i| {
-                        Body::Spawn(Spawn {
-                            id: 0,
-                            x: x + (i % side) as f32,
-                            y: y + (i / side) as f32,
-                            ..Default::default()
-                        })
-                    })
-                    .collect()
+                (0..n).all(|i| {
+                    let body = Body::Spawn(Spawn {
+                        x: x + (i % side) as f32,
+                        y: y + (i / side) as f32,
+                        ..Default::default()
+                    });
+                    tx.send_now(Channel::Ordered, encode(body).into()).is_ok()
+                })
             }
-            Some(&"split") if let Ok(zone) = arg(1).parse() => vec![Body::Split(Split { zone })],
+            Some(&"split") if let Ok(zone) = arg(1).parse() => request(Body::Split(Split { zone })),
             Some(&"replace") if let Ok(zone) = arg(1).parse() => {
-                vec![Body::Replace(Replace { zone })]
+                request(Body::Replace(Replace { zone }))
             }
             Some(&"merge") if let (Ok(a), Ok(b)) = (arg(1).parse(), arg(2).parse()) => {
-                vec![Body::Merge(Merge { a, b })]
+                request(Body::Merge(Merge { a, b }))
             }
             _ => {
                 warn!(line, "unknown command");
                 continue;
             }
         };
-        info!(line, "sent");
-        for body in packets {
-            let packet = Packet { body: Some(body) };
-            if matches!(
-                packet.body,
-                Some(Body::Split(_) | Body::Merge(_) | Body::Replace(_))
-            ) {
-                if requests.send(packet.encode_to_vec()).is_err() {
-                    return;
-                }
-                continue;
-            }
-            if tx
-                .send_now(Channel::Ordered, packet.encode_to_vec().into())
-                .is_err()
-            {
-                return;
-            }
+        if !sent {
+            return;
         }
+        info!(line, "sent");
     }
 }
