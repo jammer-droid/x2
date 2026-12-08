@@ -1,6 +1,6 @@
 # 클라이언트도 gw를 거쳐 hub 시계에 맞춘다
 
-클라이언트가 tick 번호를 붙인 입력을 보내려면(0018) 지금 hub tick 번호를 알아야 한다. 그래서 클라이언트도 node의 방식(0006)으로 hub 시계에 맞춘다. 클라이언트는 `TimeSync`를 gw에 보내고, gw는 지금처럼 `FromClient`로 감싸 넘기고, hub는 받는 즉시 그 클라이언트에 `ToClient`로 `TimeSyncReply`를 보낸다. gw는 바뀌지 않는다(0012). 묶음, 마감, 재동기화, 2ms 문턱은 node와 같고, 코드도 node와 Unity 플러그인이 함께 쓰는 `src/clock.rs` 하나다. `TimeSync`의 시각은 node 말고 클라이언트도 보내므로 `sender_time`이다.
+클라이언트가 tick 번호를 붙인 입력을 보내려면(0018) 지금 hub tick 번호를 알아야 한다. 그래서 클라이언트도 node의 방식(0006)으로 hub 시계에 맞춘다. 클라이언트는 `TimeSync`를 gw에 보내고, gw는 지금처럼 `FromClient`로 감싸 넘기고, hub는 받는 즉시 그 클라이언트에 `ToClient`로 `TimeSyncReply`를 보낸다. gw는 바뀌지 않는다(0012). node와 Unity 플러그인은 `src/clock.rs`를 함께 써서 1초마다 재동기화 묶음을 보내고 마지막 송신 뒤 200ms에 마감한다. `TimeSync`의 시각은 node 말고 클라이언트도 보내므로 `sender_time`이다.
 
 추정은 플러그인(Rust)의 스레드에서 한다. 플러그인은 `TimeSyncReply`를 받는 즉시 시각을 찍고 Unity로 넘기지 않는다. Unity는 `x2_clock`으로 지금 hub tick 번호, 그 tick 안에서 지난 비율, RTT를 읽고, 첫 동기화를 마치기 전에는 `X2_NOT_SYNCED`를 받는다.
 

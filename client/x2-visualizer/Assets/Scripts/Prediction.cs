@@ -13,8 +13,6 @@ public class Prediction
     const float Tolerance = 0.5f;
     // 예측 기록의 칸 수. 서버 답이 돌아오는 동안 도는 로직 tick 수보다 넉넉하다.
     const int History = 64;
-    // [DEBUG-clk] 입력이 앞서는 tick 수에 더하는 여유. 두 번째 실험에서 3으로 바꾼다.
-    public const ulong DebugExtraLead = 0;
 
     readonly MapView view;
     readonly uint id; // 내 entity id
@@ -78,8 +76,6 @@ public class Prediction
         }
         if (logicTick is ulong t && update.Tick > t)
         {
-            // [DEBUG-clk] 서버 상태가 내 로직 tick보다 앞서 왔다.
-            log($"[DEBUG-clk] future state n={update.Tick} t={t} ahead={update.Tick - t} server_dir={player.Direction}");
             if (update.Tick - t <= History)
                 ahead[update.Tick % History] = (update.Tick, player.Direction, at);
         }
@@ -107,7 +103,7 @@ public class Prediction
         inputs.Clear();
         this.progress = progress;
         // 입력이 그 tick 전에 권한 node에 닿도록 편도(RTT/2)에 sim tick 하나를 여유로 더한 만큼 앞선다.
-        var target = now + (ulong)Math.Ceiling((rtt / 2 + view.SimTick) / view.SimTick) + DebugExtraLead;
+        var target = now + (ulong)Math.Ceiling((rtt / 2 + view.SimTick) / view.SimTick);
         // 앞서는 tick 수가 줄면 target이 T보다 작을 수 있어 뺄셈 대신 덧셈으로 비교한다.
         if (logicTick == null || target > logicTick + History)
         {
@@ -170,8 +166,6 @@ public class Prediction
         var walking = serverDirection != Direction.None || history[t % History].direction != Direction.None;
         if (walking ? error < Tolerance : error == 0)
             return;
-        // [DEBUG-clk] 고칠 때 그 tick의 내 방향과 서버 방향, 서버 상태가 온 뒤처짐(t−n)
-        log($"[DEBUG-clk] correcting n={n} t={t} lag={t - n} my_dir={history[n % History].direction} server_dir={serverDirection} server=({server.x:F2},{server.y:F2}) predicted=({px:F2},{py:F2})");
         history[n % History].at = server;
         for (var k = n + 1; k <= t; k++)
             history[k % History].at = Step(history[(k - 1) % History].at, history[k % History].direction);
