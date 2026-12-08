@@ -1,0 +1,63 @@
+{
+  "run": {
+    "name": "자동 분할",
+    "start": "2026-12-08T14:02:00+09:00",
+    "duration": 42,
+    "commit": "a1b2c3d",
+    "vm": "4 CPU, 2 GiB",
+    "limits": "node마다 CPU 1, 메모리 32 MiB",
+    "initial": "구역 하나, 소유 node 하나",
+    "spawn": "NPC 200을 한 곳에 spawn"
+  },
+  "question": "부하가 쏠린 구역이 분할되는가?",
+  "kind": "verify",
+  "metrics": {
+    "전체 entity 수": {"expr": "entities", "aggregation": "마지막", "unit": "개", "target": "월드"},
+    "구역 수": {"expr": "count(zone_bound{edge=\"x_min\"})", "aggregation": "마지막", "unit": "개", "target": "월드"}
+  },
+  "criteria": {
+    "분할 후 구역 수": {"metric": "구역 수", "op": "=", "threshold": 4, "event": "분할", "verdict": "통과", "results": {"4": "통과"}},
+    "entity 수 보존": {"metric": "전체 entity 수", "op": "=", "threshold": 224, "verdict": "통과", "results": {"1": "통과", "2": "통과", "3": "통과", "4": "통과"}}
+  },
+  "steps": [
+    {"request": "NPC 200 spawn", "wait": "구역 수 = 1", "limit": 30, "measure": "단계 전체", "elapsed": 2, "window": [0, 12], "values": {"전체 entity 수": 224}, "verdict": "통과"},
+    {"request": null, "wait": "구역 수 = 2", "limit": 30, "measure": "단계 전체", "elapsed": 2, "window": [12, 24], "values": {"전체 entity 수": 224}, "verdict": "통과"},
+    {"request": null, "wait": "구역 수 = 3", "limit": 30, "measure": "단계 전체", "elapsed": 2, "window": [24, 34], "values": {"전체 entity 수": 224}, "verdict": "통과"},
+    {"request": null, "wait": "구역 수 = 4", "limit": 30, "measure": "단계 전체", "elapsed": 2, "window": [34, 42], "values": {"전체 entity 수": 224, "구역 수": 4}, "verdict": "통과"}
+  ],
+  "answer": {"verdict": "통과", "reasons": [{"criterion": "분할 후 구역 수", "step": 4}, {"criterion": "entity 수 보존", "step": 4}]},
+  "evidence": [
+    {"kind": "layout", "criterion": "entity 수 보존", "step": 1, "at": 10, "zones": [{"id": 0, "bounds": [0, 1000, 0, 1000], "entities": 224}]},
+    {"kind": "event", "criterion": "entity 수 보존", "step": 2, "at": 18, "event": "분할"},
+    {
+      "kind": "layout",
+      "criterion": "entity 수 보존",
+      "step": 2,
+      "at": 18,
+      "zones": [{"id": 1, "bounds": [0, 500, 0, 1000], "entities": 120}, {"id": 2, "bounds": [500, 1000, 0, 1000], "entities": 104}]
+    },
+    {"kind": "event", "criterion": "entity 수 보존", "step": 3, "at": 26, "event": "분할"},
+    {
+      "kind": "layout",
+      "criterion": "entity 수 보존",
+      "step": 3,
+      "at": 26,
+      "zones": [{"id": 1, "bounds": [0, 500, 0, 1000], "entities": 120}, {"id": 3, "bounds": [500, 620, 0, 1000], "entities": 54}, {"id": 4, "bounds": [620, 1000, 0, 1000], "entities": 50}]
+    },
+    {"kind": "event", "criterion": "entity 수 보존", "step": 4, "at": 40, "event": "분할"},
+    {
+      "kind": "layout",
+      "criterion": "entity 수 보존",
+      "step": 4,
+      "at": 40,
+      "zones": [
+        {"id": 5, "bounds": [0, 250, 0, 1000], "entities": 60},
+        {"id": 6, "bounds": [250, 500, 0, 1000], "entities": 60},
+        {"id": 3, "bounds": [500, 620, 0, 1000], "entities": 54},
+        {"id": 4, "bounds": [620, 1000, 0, 1000], "entities": 50}
+      ]
+    }
+  ],
+  "files": ["run.json"],
+  "terms": ["분할", "구역 배치"]
+}

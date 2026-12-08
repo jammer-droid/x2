@@ -8,3 +8,6 @@
 .idea/
 .vscode/
 .DS_Store
+
+/loadtest/runs/
+/loadtest/tests/__pycache__/

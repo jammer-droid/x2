@@ -1,0 +1,135 @@
+{
+  "run": {
+    "name": "시나리오 2: node 하나의 최대 수량",
+    "start": "2026-12-08T14:02:00+09:00",
+    "duration": 240,
+    "commit": "a1b2c3d",
+    "vm": "4 CPU, 2 GiB",
+    "limits": "node마다 CPU 1, 메모리 32 MiB",
+    "initial": "구역 하나, 소유 node 하나",
+    "spawn": "단계마다 NPC 200을 16곳에 나눠 spawn"
+  },
+  "question": "node 하나의 최대 수량은 얼마인가?",
+  "kind": "capacity",
+  "metrics": {
+    "전체 entity 수": {"expr": "entities", "aggregation": "마지막", "unit": "개", "target": "월드"},
+    "예산을 넘긴 tick": {
+      "expr": "max(1 - sum by (zone) (rate(sim_tick_duration_seconds_bucket{le=\"0.05\"}[$window])) / sum by (zone) (rate(sim_tick_duration_seconds_count[$window]))) * 100",
+      "aggregation": "평균",
+      "unit": "%",
+      "target": "구역별 최댓값"
+    },
+    "받아들인 Update의 비율": {"expr": "(sum(rate(updates_received_total[$window])) - sum(rate(updates_dropped_total[$window]))) / (sum(entities) * 20)", "aggregation": "최저", "unit": "", "target": "hub"},
+    "node CPU": {"expr": "rate(process_cpu_seconds_total{process=\"node-0\"}[$window]) * 100", "aggregation": "평균", "unit": "%", "target": "node"},
+    "hub CPU": {"expr": "rate(process_cpu_seconds_total{process=\"hub\"}[$window]) * 100", "aggregation": "평균", "unit": "%", "target": "hub"},
+    "gw CPU": {"expr": "rate(process_cpu_seconds_total{process=\"gw\"}[$window]) * 100", "aggregation": "평균", "unit": "%", "target": "gw"},
+    "frame 시간": {"expr": "frame 간격 (ms)", "aggregation": "평균", "unit": "ms", "target": "클라이언트"},
+    "sim tick 처리 시간": {"expr": "histogram_quantile(0.99, sum by(le)(rate(sim_tick_duration_seconds_bucket[$window]))) * 1000", "aggregation": "p99", "unit": "ms", "target": "node"}
+  },
+  "criteria": {
+    "예산 초과 비율": {"metric": "예산을 넘긴 tick", "op": "=", "threshold": 0, "verdict": "실패", "results": {"1": "통과", "2": "통과", "3": "통과", "4": "통과", "5": "통과", "6": "통과", "7": "통과", "8": "실패"}},
+    "Update 비율 하한": {"metric": "받아들인 Update의 비율", "op": ">=", "threshold": 0.99, "verdict": "실패", "results": {"1": "통과", "2": "통과", "3": "통과", "4": "통과", "5": "통과", "6": "통과", "7": "통과", "8": "실패"}}
+  },
+  "steps": [
+    {
+      "request": "NPC 200 spawn",
+      "wait": "전체 entity 수 = 이전 값 + 200",
+      "limit": 30,
+      "measure": "spawn 뒤 25초",
+      "elapsed": 5,
+      "window": [5, 30],
+      "values": {"전체 entity 수": 224, "예산을 넘긴 tick": 0, "받아들인 Update의 비율": 1, "sim tick 처리 시간": 7.1, "node CPU": 12, "hub CPU": 2, "gw CPU": 4, "frame 시간": 2.75},
+      "verdict": "통과",
+      "quantity": 224
+    },
+    {
+      "request": "NPC 200 spawn",
+      "wait": "전체 entity 수 = 이전 값 + 200",
+      "limit": 30,
+      "measure": "spawn 뒤 25초",
+      "elapsed": 5,
+      "window": [35, 60],
+      "values": {"전체 entity 수": 424, "예산을 넘긴 tick": 0, "받아들인 Update의 비율": 1, "sim tick 처리 시간": 12.7, "node CPU": 22, "hub CPU": 3, "gw CPU": 6, "frame 시간": 3.33},
+      "verdict": "통과",
+      "quantity": 424
+    },
+    {
+      "request": "NPC 200 spawn",
+      "wait": "전체 entity 수 = 이전 값 + 200",
+      "limit": 30,
+      "measure": "spawn 뒤 25초",
+      "elapsed": 5,
+      "window": [65, 90],
+      "values": {"전체 entity 수": 624, "예산을 넘긴 tick": 0, "받아들인 Update의 비율": 1, "sim tick 처리 시간": 18.3, "node CPU": 31, "hub CPU": 4, "gw CPU": 8, "frame 시간": 3.91},
+      "verdict": "통과",
+      "quantity": 624
+    },
+    {
+      "request": "NPC 200 spawn",
+      "wait": "전체 entity 수 = 이전 값 + 200",
+      "limit": 30,
+      "measure": "spawn 뒤 25초",
+      "elapsed": 5,
+      "window": [95, 120],
+      "values": {"전체 entity 수": 824, "예산을 넘긴 tick": 0, "받아들인 Update의 비율": 1, "sim tick 처리 시간": 24.1, "node CPU": 41, "hub CPU": 5, "gw CPU": 9, "frame 시간": 4.49},
+      "verdict": "통과",
+      "quantity": 824
+    },
+    {
+      "request": "NPC 200 spawn",
+      "wait": "전체 entity 수 = 이전 값 + 200",
+      "limit": 30,
+      "measure": "spawn 뒤 25초",
+      "elapsed": 5,
+      "window": [125, 150],
+      "values": {"전체 entity 수": 1024, "예산을 넘긴 tick": 0, "받아들인 Update의 비율": 1, "sim tick 처리 시간": 30.2, "node CPU": 52, "hub CPU": 6, "gw CPU": 11, "frame 시간": 5.07},
+      "verdict": "통과",
+      "quantity": 1024
+    },
+    {
+      "request": "NPC 200 spawn",
+      "wait": "전체 entity 수 = 이전 값 + 200",
+      "limit": 30,
+      "measure": "spawn 뒤 25초",
+      "elapsed": 5,
+      "window": [155, 180],
+      "values": {"전체 entity 수": 1224, "예산을 넘긴 tick": 0, "받아들인 Update의 비율": 1, "sim tick 처리 시간": 37.3, "node CPU": 64, "hub CPU": 7, "gw CPU": 13, "frame 시간": 5.65},
+      "verdict": "통과",
+      "quantity": 1224
+    },
+    {
+      "request": "NPC 200 spawn",
+      "wait": "전체 entity 수 = 이전 값 + 200",
+      "limit": 30,
+      "measure": "spawn 뒤 25초",
+      "elapsed": 5,
+      "window": [185, 210],
+      "values": {"전체 entity 수": 1424, "예산을 넘긴 tick": 0, "받아들인 Update의 비율": 0.999, "sim tick 처리 시간": 46.1, "node CPU": 79, "hub CPU": 8, "gw CPU": 15, "frame 시간": 6.23},
+      "verdict": "통과",
+      "quantity": 1424
+    },
+    {
+      "request": "NPC 200 spawn",
+      "wait": "전체 entity 수 = 이전 값 + 200",
+      "limit": 30,
+      "measure": "spawn 뒤 25초",
+      "elapsed": 5,
+      "window": [215, 240],
+      "values": {"전체 entity 수": 1624, "예산을 넘긴 tick": 4.1, "받아들인 Update의 비율": 0.981, "sim tick 처리 시간": 58.3, "node CPU": 100, "hub CPU": 9, "gw CPU": 17, "frame 시간": 6.81},
+      "verdict": "실패",
+      "quantity": 1624
+    }
+  ],
+  "answer": {"verdict": "실패", "last_pass": 7, "first_failure": 8, "reasons": [{"criterion": "예산 초과 비율", "step": 8}, {"criterion": "Update 비율 하한", "step": 8}]},
+  "evidence": [
+    {
+      "kind": "series",
+      "criterion": "Update 비율 하한",
+      "step": 8,
+      "at": 240,
+      "points": [[215, 1, false], [220, 0.981, true], [225, 0.981, true], [230, 1, false], [235, 0.982, true], [240, 0.981, true]]
+    }
+  ],
+  "files": ["run.json"],
+  "terms": ["최대 수량", "예산을 넘긴 tick", "받아들인 Update의 비율", "판정 기준"]
+}
