@@ -75,22 +75,22 @@ async fn run(mode: Mode, want: watch::Receiver<(u32, u32)>) {
             watch_nodes(want, |n| reconcile_containers(Socket::Unix(&socket), n)).await;
         }
         Mode::Nomad { addr, job } => {
-            let Ok(mut addr) = reqwest::Url::parse(&addr) else {
+            let Ok(mut list) = reqwest::Url::parse(&addr) else {
                 warn!(addr, "invalid Nomad address");
                 return;
             };
-            let mut dispatch = addr.clone();
+            let mut dispatch = list.clone();
             let Ok(mut path) = dispatch.path_segments_mut() else {
                 warn!("Nomad address must have a host");
                 return;
             };
             path.clear().extend(["v1", "job", &job, "dispatch"]);
             drop(path);
-            addr.set_path("/v1/jobs");
-            addr.query_pairs_mut()
+            list.set_path("/v1/jobs");
+            list.query_pairs_mut()
                 .append_pair("prefix", &format!("{job}/dispatch-"));
             let client = reqwest::Client::new();
-            watch_nodes(want, |n| reconcile_nomad(&client, &addr, &dispatch, n)).await;
+            watch_nodes(want, |n| reconcile_nomad(&client, &list, &dispatch, n)).await;
         }
     }
 }

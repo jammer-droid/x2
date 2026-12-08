@@ -480,10 +480,7 @@ impl Zones {
         }
         let (slot_a, slot_b) = (self.changeable(a, now)?, self.changeable(b, now)?);
         let (range_a, range_b) = (self.slots[slot_a].zone, self.slots[slot_b].zone);
-        let touch = |u: [f32; 2], v: [f32; 2]| u[1] == v[0] || v[1] == u[0];
-        if !(range_a.y == range_b.y && touch(range_a.x, range_b.x)
-            || range_a.x == range_b.x && touch(range_a.y, range_b.y))
-        {
+        if !world::adjacent(range_a.x, range_a.y, range_b.x, range_b.y) {
             return Err(Rejected::NotAdjacent);
         }
         if self.standby.is_empty() {

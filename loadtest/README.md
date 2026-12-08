@@ -29,6 +29,7 @@ docker compose -f loadtest/compose.yaml down
 ## Nomad 호스트 둘로 부하 시험하기
 
 Apple Silicon Colima VM 한 대에서 `a`(server 겸 client), `b`(client)를 각각 privileged 컨테이너로 실행한다. 두 client의 allocation 자리와 지표 주소는 독립적이지만 CPU와 커널은 공유한다. 이 설정은 로컬 시험용이며 운영 배포에는 쓰지 않는다.
+hub의 TCP 운영자 입구는 호스트의 `127.0.0.1:19004`에서만 닿는다.
 
 repo 루트에서 Linux 바이너리와 Nomad 2.1.1을 준비한다.
 
