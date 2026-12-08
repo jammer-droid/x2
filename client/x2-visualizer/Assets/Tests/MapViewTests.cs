@@ -32,20 +32,20 @@ public class MapViewTests
         foreach (TileKind kind in Enum.GetValues(typeof(TileKind)))
             content.Kinds.Add(new TileSpec { Kind = kind, Width = 1, Height = 1, Ground = TileKind.Grass });
         Spec(content, TileKind.Road, 1, 1, TileKind.Road);
-        Spec(content, TileKind.Water, 1, 1, TileKind.Water, true);
+        Spec(content, TileKind.Water, 1, 1, TileKind.Water, 1);
         Spec(content, TileKind.Statue, 1, 1, TileKind.Road);
-        Spec(content, TileKind.BigTree, 2, 2, TileKind.Grass, true);
-        Spec(content, TileKind.House, 3, 2, TileKind.Grass, true);
+        Spec(content, TileKind.BigTree, 2, 2, TileKind.Grass, 0b1111);
+        Spec(content, TileKind.House, 3, 2, TileKind.Grass, 0b111_111);
         return new MapView(content);
     }
 
-    static void Spec(MapContent content, TileKind kind, uint width, uint height, TileKind ground, bool blocks = false)
+    static void Spec(MapContent content, TileKind kind, uint width, uint height, TileKind ground, uint blockedCells = 0)
     {
         var spec = content.Kinds[(int)kind];
         spec.Width = width;
         spec.Height = height;
         spec.Ground = ground;
-        spec.Blocks = blocks;
+        spec.BlockedCells = blockedCells;
     }
 
     /// 맵 전체에서 보이는 타일 종류를 Map의 글자로 되그린 것. 첫 줄이 맨 위다.
@@ -229,6 +229,24 @@ public class MapViewTests
         Kinds = { new TileSpec { Kind = TileKind.Grass, Width = 1, Height = 1 } },
         Tiles = ByteString.CopyFrom(new byte[width * height]), Width = (uint)width, Height = (uint)height, Speed = 4, SimTick = 0.0625f,
     });
+
+    [Test]
+    public void WalkThroughTheShippedGateStopsOnlyAtTheTwoBottomPillars()
+    {
+        var path = System.IO.Path.Combine(UnityEngine.Application.dataPath, "../../../config/map.bin");
+        using var file = System.IO.File.OpenRead(path);
+        var content = MapContent.Parser.ParseFrom(file);
+        int origin = Enumerable.Range(0, content.Tiles.Length).First(i => content.Tiles[i] == (byte)TileKind.Gate);
+        var map = new MapView(content);
+        int x = origin % map.Width, y = origin / map.Width;
+        float step = content.Speed * content.SimTick;
+        for (int col = 0; col < 3; col++)
+        {
+            float px = x + col + 0.5f, below = y - step / 2, above = y + 2 + step / 2;
+            Assert.AreEqual((px, col == 1 ? below + step : below), map.Step(px, below, Direction.Up));
+            Assert.AreEqual((px, above - step), map.Step(px, above, Direction.Down));
+        }
+    }
 
     [Test]
     public void WalkTakesOneStepForEachTickAfterTheReceivedTick()
