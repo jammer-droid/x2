@@ -5,6 +5,7 @@ using X2.Visualizer;
 /// 모든 entity가 공유하는 그림. 종류에 따라 걷는 시트와 전투 그림을 고른다.
 public sealed class EntityPictures
 {
+    internal enum Kind { Player, Npc, Monster }
     readonly Sprite[][] ninjas, characters;
     readonly Sprite[] monster, slashes;
     readonly Sprite bar;
@@ -20,36 +21,50 @@ public sealed class EntityPictures
 
     public Picture Create(uint id, Player player, MapView view, Transform map) => player switch
     {
-        { Monster: not null } => new Picture(id, view, map, monster, slashes, bar),
-        { Npc: not null } => new Picture(id, view, map, characters[id % characters.Length], null, null),
-        _ => new Picture(id, view, map, ninjas[id % ninjas.Length], slashes, bar),
+        { Monster: not null } => new Picture(id, Kind.Monster, view, map, monster, null, bar),
+        { Npc: not null } => new Picture(id, Kind.Npc, view, map, characters[id % characters.Length], null, bar),
+        _ => new Picture(id, Kind.Player, view, map, ninjas[id % ninjas.Length], slashes, bar),
     };
 
     /// 월드의 본체와 그 자식들, 전체 맵 위의 점은 함께 생기고 사라진다.
     public sealed class Picture
     {
         const float BarHeight = 0.15f;
+        static Font nameFont;
+        readonly bool lunges;
         public EntityView Received { get; }
         readonly MapView view;
         readonly Sprite[] walk, slashes;
         readonly SpriteRenderer body, slash, hpBack, hpFill;
         readonly Image marker;
 
-        internal Picture(uint id, MapView view, Transform map, Sprite[] walk, Sprite[] slashes, Sprite bar)
+        internal Picture(uint id, Kind kind, MapView view, Transform map, Sprite[] walk, Sprite[] slashes, Sprite bar)
         {
             Received = new EntityView(view);
+            lunges = kind == Kind.Monster;
             this.view = view;
             this.walk = walk;
             this.slashes = slashes;
             body = new GameObject($"entity {id}").AddComponent<SpriteRenderer>();
             body.sortingOrder = 2;
+            if (kind == Kind.Npc)
+            {
+                var label = new GameObject("name").AddComponent<TextMesh>();
+                label.transform.SetParent(body.transform, false);
+                label.transform.localPosition = new Vector3(0, 0.8f, -0.1f);
+                label.anchor = TextAnchor.LowerCenter;
+                label.font = nameFont ??= Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                label.fontSize = 32;
+                label.characterSize = 0.1f;
+                label.text = $"npc {id}";
+                var renderer = label.GetComponent<MeshRenderer>();
+                renderer.sharedMaterial = label.font.material;
+                renderer.sortingOrder = body.sortingOrder + 1;
+            }
             if (slashes != null)
                 slash = Child("slash");
-            if (bar != null)
-            {
-                hpBack = Bar(bar, -0.1f, new Color(0, 0, 0, 0.6f));
-                hpFill = Bar(bar, -0.2f, Color.red);
-            }
+            hpBack = Bar(bar, -0.1f, new Color(0, 0, 0, 0.6f));
+            hpFill = Bar(bar, -0.2f, Color.red);
             marker = new GameObject($"marker {id}").AddComponent<Image>();
             marker.transform.SetParent(map, false);
             marker.rectTransform.sizeDelta = new Vector2(8, 8);
@@ -78,7 +93,14 @@ public sealed class EntityPictures
         public void Draw(Vector2 position, Facing facing, float attacked, float now, bool mapOpen, bool mine)
         {
             var hp = Received.Hp;
-            body.transform.position = position;
+            var bodyPosition = position;
+            if (lunges && hp > 0 && attacked > 0 && attacked < view.AttackTicks)
+            {
+                var phase = attacked / view.AttackTicks;
+                var (dx, dy) = MapView.Toward(facing.Look);
+                bodyPosition += new Vector2(dx, dy) * Mathf.Min(phase, 1f - phase);
+            }
+            body.transform.position = bodyPosition;
             body.sprite = walk[facing.WalkFrame(now)];
             body.enabled = Received.BodyVisible(now);
             if (slash != null)
@@ -93,11 +115,8 @@ public sealed class EntityPictures
                     slash.transform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(dy, dx) * Mathf.Rad2Deg);
                 }
             }
-            if (hpBack != null)
-            {
-                hpBack.enabled = hpFill.enabled = hp > 0 && hp < view.MaxHp;
-                hpFill.transform.localScale = new Vector3((float)hp / view.MaxHp, BarHeight, 1);
-            }
+            hpBack.enabled = hpFill.enabled = hp > 0;
+            hpFill.transform.localScale = new Vector3((float)hp / view.MaxHp, BarHeight, 1);
             marker.enabled = hp > 0;
             if (mapOpen)
             {
