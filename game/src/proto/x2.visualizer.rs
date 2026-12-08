@@ -160,6 +160,9 @@ pub struct MapContent {
     /// 경험치 막대가 다시 비기까지의 구간
     #[prost(uint32, tag = "11")]
     pub exp_segment: u32,
+    /// NPC와 겹칠 걸음을 막는 거리(칸)
+    #[prost(float, tag = "12")]
+    pub npc_spacing: f32,
 }
 /// 플레이어가 걷는 방향. 상하좌우 네 방향뿐이고 NONE이면 서 있다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

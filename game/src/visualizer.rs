@@ -23,8 +23,8 @@ const KILL_EXP: u32 = 10;
 pub(crate) const EXP_SEGMENT: u32 = 100;
 /// NPC가 걷는 속도
 const NPC_SPEED: f32 = 2.0;
-/// NPC 두 명이 서로 겹치지 않고 설 수 있는 거리
-const NPC_SPACING: f32 = 1.0;
+/// NPC와 플레이어, 또는 NPC끼리 겹치지 않고 설 수 있는 거리. 맵에 실어 예측도 같은 값을 쓴다.
+pub(crate) const NPC_SPACING: f32 = 1.0;
 /// NPC는 집에서 가로나 세로로 이 칸 수를 넘게 벗어나면 집 쪽으로 돌아선다.
 const NPC_ROAM: f32 = 8.0;
 /// 몬스터가 걷는 속도
@@ -232,9 +232,9 @@ impl Game for Visualizer {
             }
             return;
         }
-        if player.npc.is_some()
+        if player.monster.is_none()
             && view.near(nx, ny, NPC_SPACING).any(|(other, ox, oy, p)| {
-                if other == id || p.npc.is_none() {
+                if other == id || p.monster.is_some() || (player.npc.is_none() && p.npc.is_none()) {
                     return false;
                 }
                 let next = (nx - ox).powi(2) + (ny - oy).powi(2);
@@ -701,6 +701,71 @@ mod tests {
         let mut out = Vec::new();
         game.step(id, x, y, player, &View::new(&world, tick), &mut out);
         out
+    }
+
+    #[test]
+    fn player_stops_at_a_dead_npc_but_can_walk_around_it_and_out_of_overlap() {
+        let npc = Player {
+            npc: Some(Npc::default()),
+            ..Default::default()
+        };
+        let others = [(2, 501.0, 400.0, npc)];
+        let mut player = (
+            500.0,
+            400.0,
+            Player {
+                hp: MAX_HP,
+                ..Default::default()
+            },
+        );
+        let mut tick = 0;
+        let mut walk = |p: &mut (f32, f32, Player), direction, ticks| {
+            p.2.direction = direction as i32;
+            for _ in 0..ticks {
+                tick += 1;
+                step_among(&mut Visualizer, 1, p, &others, tick);
+            }
+        };
+        walk(&mut player, Direction::Right, 2);
+        assert_eq!(player.0, 500.0);
+        walk(&mut player, Direction::Up, 4);
+        walk(&mut player, Direction::Right, 8);
+        walk(&mut player, Direction::Down, 4);
+        assert_eq!((player.0, player.1), (502.0, 400.0));
+        player.0 = 501.25;
+        walk(&mut player, Direction::Right, 1);
+        assert_eq!(player.0, 501.5);
+    }
+
+    #[test]
+    fn npc_stops_at_a_stationary_player_even_if_dead() {
+        let mut npc = (
+            500.0,
+            400.0,
+            Player {
+                hp: MAX_HP,
+                direction: Direction::Right as i32,
+                npc: Some(Npc {
+                    ticks: 8,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        );
+        for hp in [MAX_HP, 0] {
+            let player = Player {
+                hp,
+                ..Default::default()
+            };
+            step_among(
+                &mut Visualizer,
+                1,
+                &mut npc,
+                &[(2, 501.0, 400.0, player)],
+                1,
+            );
+            assert_eq!(npc.0, 500.0);
+        }
     }
 
     fn step_npc_pair(pair: &mut [(f32, f32, Player); 2], tick: u64) {

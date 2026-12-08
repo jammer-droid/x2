@@ -43,22 +43,23 @@ namespace X2.Visualizer {
             "CghUaWxlU3BlYxIlCgRraW5kGAEgASgOMhcueDIudmlzdWFsaXplci5UaWxl",
             "S2luZBINCgV3aWR0aBgCIAEoDRIOCgZoZWlnaHQYAyABKA0SJwoGZ3JvdW5k",
             "GAQgASgOMhcueDIudmlzdWFsaXplci5UaWxlS2luZBIVCg1ibG9ja2VkX2Nl",
-            "bGxzGAYgASgNSgQIBRAGIuABCgpNYXBDb250ZW50EiYKBWtpbmRzGAEgAygL",
+            "bGxzGAYgASgNSgQIBRAGIvUBCgpNYXBDb250ZW50EiYKBWtpbmRzGAEgAygL",
             "MhcueDIudmlzdWFsaXplci5UaWxlU3BlYxINCgV0aWxlcxgCIAEoDBINCgV3",
             "aWR0aBgDIAEoDRIOCgZoZWlnaHQYBCABKA0SDwoHc3RhcnRfeBgFIAEoDRIP",
             "CgdzdGFydF95GAYgASgNEg0KBXNwZWVkGAcgASgCEhAKCHNpbV90aWNrGAgg",
             "ASgCEhQKDGF0dGFja190aWNrcxgJIAEoDRIOCgZtYXhfaHAYCiABKA0SEwoL",
-            "ZXhwX3NlZ21lbnQYCyABKA0qbgoJRGlyZWN0aW9uEhIKDkRJUkVDVElPTl9O",
-            "T05FEAASEAoMRElSRUNUSU9OX1VQEAESEgoORElSRUNUSU9OX0RPV04QAhIS",
-            "Cg5ESVJFQ1RJT05fTEVGVBADEhMKD0RJUkVDVElPTl9SSUdIVBAEKtgCCghU",
-            "aWxlS2luZBITCg9USUxFX0tJTkRfR1JBU1MQABISCg5USUxFX0tJTkRfUk9B",
-            "RBABEhMKD1RJTEVfS0lORF9XQVRFUhACEhQKEFRJTEVfS0lORF9GTE9XRVIQ",
-            "AxISCg5USUxFX0tJTkRfVFVGVBAEEhIKDlRJTEVfS0lORF9CVVNIEAUSEgoO",
-            "VElMRV9LSU5EX1JPQ0sQBhISCg5USUxFX0tJTkRfVFJFRRAHEhYKElRJTEVf",
-            "S0lORF9CSUdfVFJFRRAIEhMKD1RJTEVfS0lORF9IT1VTRRAJEhIKDlRJTEVf",
-            "S0lORF9TSE9QEAoSEwoPVElMRV9LSU5EX1NUQUxMEAsSFAoQVElMRV9LSU5E",
-            "X0JBUlJFTBAMEhIKDlRJTEVfS0lORF9GTEFHEA0SFAoQVElMRV9LSU5EX1NU",
-            "QVRVRRAOEhIKDlRJTEVfS0lORF9HQVRFEA9iBnByb3RvMw=="));
+            "ZXhwX3NlZ21lbnQYCyABKA0SEwoLbnBjX3NwYWNpbmcYDCABKAIqbgoJRGly",
+            "ZWN0aW9uEhIKDkRJUkVDVElPTl9OT05FEAASEAoMRElSRUNUSU9OX1VQEAES",
+            "EgoORElSRUNUSU9OX0RPV04QAhISCg5ESVJFQ1RJT05fTEVGVBADEhMKD0RJ",
+            "UkVDVElPTl9SSUdIVBAEKtgCCghUaWxlS2luZBITCg9USUxFX0tJTkRfR1JB",
+            "U1MQABISCg5USUxFX0tJTkRfUk9BRBABEhMKD1RJTEVfS0lORF9XQVRFUhAC",
+            "EhQKEFRJTEVfS0lORF9GTE9XRVIQAxISCg5USUxFX0tJTkRfVFVGVBAEEhIK",
+            "DlRJTEVfS0lORF9CVVNIEAUSEgoOVElMRV9LSU5EX1JPQ0sQBhISCg5USUxF",
+            "X0tJTkRfVFJFRRAHEhYKElRJTEVfS0lORF9CSUdfVFJFRRAIEhMKD1RJTEVf",
+            "S0lORF9IT1VTRRAJEhIKDlRJTEVfS0lORF9TSE9QEAoSEwoPVElMRV9LSU5E",
+            "X1NUQUxMEAsSFAoQVElMRV9LSU5EX0JBUlJFTBAMEhIKDlRJTEVfS0lORF9G",
+            "TEFHEA0SFAoQVElMRV9LSU5EX1NUQVRVRRAOEhIKDlRJTEVfS0lORF9HQVRF",
+            "EA9iBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::X2.Visualizer.Direction), typeof(global::X2.Visualizer.TileKind), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -71,7 +72,7 @@ namespace X2.Visualizer {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Damage), global::X2.Visualizer.Damage.Parser, new[]{ "From" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Kill), global::X2.Visualizer.Kill.Parser, new[]{ "Exp" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.TileSpec), global::X2.Visualizer.TileSpec.Parser, new[]{ "Kind", "Width", "Height", "Ground", "BlockedCells" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.MapContent), global::X2.Visualizer.MapContent.Parser, new[]{ "Kinds", "Tiles", "Width", "Height", "StartX", "StartY", "Speed", "SimTick", "AttackTicks", "MaxHp", "ExpSegment" }, null, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.MapContent), global::X2.Visualizer.MapContent.Parser, new[]{ "Kinds", "Tiles", "Width", "Height", "StartX", "StartY", "Speed", "SimTick", "AttackTicks", "MaxHp", "ExpSegment", "NpcSpacing" }, null, null, null, null)
           }));
     }
     #endregion
@@ -2861,6 +2862,7 @@ namespace X2.Visualizer {
       attackTicks_ = other.attackTicks_;
       maxHp_ = other.maxHp_;
       expSegment_ = other.expSegment_;
+      npcSpacing_ = other.npcSpacing_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -3025,6 +3027,21 @@ namespace X2.Visualizer {
       }
     }
 
+    /// <summary>Field number for the "npc_spacing" field.</summary>
+    public const int NpcSpacingFieldNumber = 12;
+    private float npcSpacing_;
+    /// <summary>
+    /// NPC와 겹칠 걸음을 막는 거리(칸)
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public float NpcSpacing {
+      get { return npcSpacing_; }
+      set {
+        npcSpacing_ = value;
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -3051,6 +3068,7 @@ namespace X2.Visualizer {
       if (AttackTicks != other.AttackTicks) return false;
       if (MaxHp != other.MaxHp) return false;
       if (ExpSegment != other.ExpSegment) return false;
+      if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(NpcSpacing, other.NpcSpacing)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -3069,6 +3087,7 @@ namespace X2.Visualizer {
       if (AttackTicks != 0) hash ^= AttackTicks.GetHashCode();
       if (MaxHp != 0) hash ^= MaxHp.GetHashCode();
       if (ExpSegment != 0) hash ^= ExpSegment.GetHashCode();
+      if (NpcSpacing != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(NpcSpacing);
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -3128,6 +3147,10 @@ namespace X2.Visualizer {
         output.WriteRawTag(88);
         output.WriteUInt32(ExpSegment);
       }
+      if (NpcSpacing != 0F) {
+        output.WriteRawTag(101);
+        output.WriteFloat(NpcSpacing);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -3179,6 +3202,10 @@ namespace X2.Visualizer {
         output.WriteRawTag(88);
         output.WriteUInt32(ExpSegment);
       }
+      if (NpcSpacing != 0F) {
+        output.WriteRawTag(101);
+        output.WriteFloat(NpcSpacing);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -3219,6 +3246,9 @@ namespace X2.Visualizer {
       }
       if (ExpSegment != 0) {
         size += 1 + pb::CodedOutputStream.ComputeUInt32Size(ExpSegment);
+      }
+      if (NpcSpacing != 0F) {
+        size += 1 + 4;
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -3262,6 +3292,9 @@ namespace X2.Visualizer {
       }
       if (other.ExpSegment != 0) {
         ExpSegment = other.ExpSegment;
+      }
+      if (other.NpcSpacing != 0F) {
+        NpcSpacing = other.NpcSpacing;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -3326,6 +3359,10 @@ namespace X2.Visualizer {
             ExpSegment = input.ReadUInt32();
             break;
           }
+          case 101: {
+            NpcSpacing = input.ReadFloat();
+            break;
+          }
         }
       }
     #endif
@@ -3387,6 +3424,10 @@ namespace X2.Visualizer {
           }
           case 88: {
             ExpSegment = input.ReadUInt32();
+            break;
+          }
+          case 101: {
+            NpcSpacing = input.ReadFloat();
             break;
           }
         }

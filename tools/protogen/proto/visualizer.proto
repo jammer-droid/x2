@@ -119,4 +119,5 @@ message MapContent {
   uint32 attack_ticks = 9; // 공격이 이어지는 tick 수. 공격 사이의 시간이기도 하다
   uint32 max_hp = 10; // 가득 찬 HP. HP 막대가 이것에 대한 비율이다
   uint32 exp_segment = 11; // 경험치 막대가 다시 비기까지의 구간
+  float npc_spacing = 12; // NPC와 겹칠 걸음을 막는 거리(칸)
 }
