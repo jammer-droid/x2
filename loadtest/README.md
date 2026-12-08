@@ -25,3 +25,45 @@ docker compose -f loadtest/compose.yaml run --rm batch_check gw   # 또는 clien
 # hub가 시작한 node까지 함께 내린다.
 docker compose -f loadtest/compose.yaml down
 ```
+
+## Nomad 호스트 둘로 부하 시험하기
+
+Apple Silicon Colima VM 한 대에서 `a`(server 겸 client), `b`(client)를 각각 privileged 컨테이너로 실행한다. 두 client의 allocation 자리와 지표 주소는 독립적이지만 CPU와 커널은 공유한다. 이 설정은 로컬 시험용이며 운영 배포에는 쓰지 않는다.
+
+repo 루트에서 Linux 바이너리와 Nomad 2.1.1을 준비한다.
+
+```sh
+cargo zigbuild --release --target aarch64-unknown-linux-gnu --bins
+mkdir -p target/nomad
+(
+  set -e
+  cd target/nomad
+  url=https://releases.hashicorp.com/nomad/2.1.1
+  file=nomad_2.1.1_linux_arm64.zip
+  curl -fsSLO "$url/$file"
+  curl -fsSL "$url/nomad_2.1.1_SHA256SUMS" | grep " $file\$" | shasum -a 256 -c -
+  unzip -o "$file" nomad
+)
+tar czf target/nomad/node.tgz -C target/aarch64-unknown-linux-gnu/release node
+```
+
+```sh
+dc() { docker compose -f loadtest/nomad/compose.yaml "$@"; }
+nom() { dc exec -T a nomad "$@"; }
+dc up -d a b artifacts prometheus
+nom node status                     # a와 b가 모두 ready가 된 뒤 진행
+nom job run /etc/x2/node.nomad.hcl
+dc up -d hub
+dc up -d gw controller
+nom service info x2-node            # allocation별 지표 주소
+dc logs hub controller
+```
+
+처음에는 구역 하나에 소유 node 하나와 대기 node 둘이 붙는다. 아래 명령으로 한 구역에 entity 220개를 더하고 접속을 유지한다. 컨트롤러는 기존 부하 시험과 같은 설정으로 분할을 요청한다. `http://127.0.0.1:19090`의 `max by (zone) (entities_held)`와 `dc logs hub controller`에서 새 구역을 확인한다. `nom alloc status <ID>`로 옛 allocation의 종료와 어느 client의 자리를 새 allocation이 썼는지 대조한다.
+
+```sh
+for i in $(seq 0 219); do echo "spawn $((20+3*i)) $((100+3*i))"; done |
+  cargo run --example gw_client -- "$(colima list | awk '$1 == "default" {print $NF}')":19003
+```
+
+`dc down -v`로 allocation과 시험용 Prometheus 데이터까지 내린다.
