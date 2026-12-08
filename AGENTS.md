@@ -19,6 +19,14 @@ Explain flow-first:
 3. Per stage, what fills the role: existing code first, then any outside tool, named by the job it does there.
 4. Choices last, each as a tradeoff at the stage it serves, with the option you would take.
 
+Write each sentence so the user can check it against the code:
+
+- Name the actor: the file, function, or tool that acts. Korean drops subjects; write them.
+- One name per concept: the GLOSSARY term when one exists; define a new term where it first appears.
+- Keep certainty as found: say what you read or ran apart from what you infer.
+- Introduce a new concept through one the user knows, and name where they differ.
+- Stop cutting when the sentence has one reading, not when it is shortest.
+
 # Principles
 
 Aim for the state where **nothing is left to remove**.
