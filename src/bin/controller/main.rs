@@ -5,7 +5,7 @@ use policy::{Policy, Request};
 use prost::Message;
 use reqwest::{Client, Url};
 use serde::Deserialize;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::{net::TcpStream, time::MissedTickBehavior};
 use tracing::{info, warn};
 use x2::net::tcp::{FrameReader, FrameWriter};
@@ -50,67 +50,71 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let period = Duration::from_millis(config.interval_ms);
     let client = Client::builder().timeout(period).build()?;
     let mut query = Url::parse(&config.prometheus_addr)?.join("/api/v1/query")?;
+    let range = Duration::from_millis(config.hold_ms) + policy::FRESH;
     query
         .query_pairs_mut()
-        .append_pair("query", "max by (zone) (entities_held)")
-        // 1초 scrape가 끊겼을 때 이전 실행의 값을 유지 시간으로 세지 않는다.
-        .append_pair("lookback_delta", "2s");
-    let (read, write) = TcpStream::connect(&config.operator_addr)
-        .await?
-        .into_split();
-    let mut reader = FrameReader::new(read);
-    let mut writer = FrameWriter::new(write);
-    let mut layout = ZoneLayout::default();
+        .append_pair("query", &format!("entities_held[{}ms]", range.as_millis()));
     let mut policy = Policy::new(
         config.split_threshold,
         config.merge_threshold,
         Duration::from_millis(config.hold_ms),
     );
-    let start = Instant::now();
     let mut timer = tokio::time::interval(period);
     timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    loop {
-        let sample = async {
-            timer.tick().await;
-            metrics::loads(&client, &query).await
-        };
-        tokio::pin!(sample);
-        let loads = loop {
-            tokio::select! {
-                biased;
-                frame = reader.read_frame() => match Packet::decode(frame?.ok_or(x2::error::Error::Closed)?)?.body {
-                    Some(Body::ZoneLayout(update)) => {
-                        policy.layout_changed(&update);
-                        layout = update;
-                    }
-                    Some(Body::RequestRejected(reply)) => {
-                        warn!(reason = %reply.reason, "zone change rejected");
-                        policy.rejected();
-                    }
-                    _ => {}
-                },
-                result = &mut sample => break match result {
-                    Ok(loads) => loads,
-                    Err(error) => {
-                        warn!(%error, "load query failed");
-                        Default::default() // 관측이 끊기면 유지 시간을 새로 센다.
+    'connection: loop {
+        let (read, write) = TcpStream::connect(&config.operator_addr)
+            .await?
+            .into_split();
+        let mut reader = FrameReader::new(read);
+        let mut writer = FrameWriter::new(write);
+        let mut layout = ZoneLayout::default();
+        policy.request_finished();
+        'poll: loop {
+            let sample = async {
+                timer.tick().await;
+                metrics::loads(&client, &query).await
+            };
+            tokio::pin!(sample);
+            let (now, loads) = loop {
+                tokio::select! {
+                    biased;
+                    frame = reader.read_frame() => match Packet::decode(frame?.ok_or(x2::error::Error::Closed)?)?.body {
+                        Some(Body::ZoneLayout(update)) => {
+                            if policy.layout_changed(&update) {
+                                // 수동 요청이 배치를 먼저 바꿨을 수도 있다. 늦은 거절은 이 연결에만 남긴다.
+                                continue 'connection;
+                            }
+                            layout = update;
+                        }
+                        Some(Body::RequestRejected(reply)) => {
+                            warn!(reason = %reply.reason, "zone change rejected");
+                            policy.request_finished();
+                        }
+                        _ => {}
+                    },
+                    result = &mut sample => break match result {
+                        Ok(loads) => loads,
+                        Err(error) => {
+                            warn!(%error, "load query failed");
+                            continue 'poll;
+                        }
                     }
                 }
-            }
-        };
-        if let Some(request) = policy.decide(start.elapsed(), &layout, &loads) {
-            let body = match request {
-                Request::Split(zone) => Body::Split(Split { zone }),
-                Request::Merge(a, b) => Body::Merge(Merge { a, b }),
             };
-            writer
-                .write_frame(&Packet { body: Some(body) }.encode_to_vec())
-                .await?;
-            info!(
-                ?request,
-                standby = layout.standby_nodes,
-                "requested zone change"
-            );
+            if let Some(request) = policy.decide(now, &layout, &loads) {
+                let body = match request {
+                    Request::Split(zone) => Body::Split(Split { zone }),
+                    Request::Merge(a, b) => Body::Merge(Merge { a, b }),
+                };
+                writer
+                    .write_frame(&Packet { body: Some(body) }.encode_to_vec())
+                    .await?;
+                info!(
+                    ?request,
+                    standby = layout.standby_nodes,
+                    "requested zone change"
+                );
+            }
         }
     }
 }
@@ -133,6 +137,82 @@ mod tests {
         }
     }
 
+    fn series(start: u64, values: &[u32]) -> Vec<(Duration, u32)> {
+        values
+            .iter()
+            .enumerate()
+            .map(|(i, &n)| (Duration::from_secs(start + i as u64), n))
+            .collect()
+    }
+
+    #[test]
+    fn layout_is_not_a_reply_on_the_request_connection() {
+        let mut policy = Policy::new(256, 115, Duration::ZERO);
+        let mut layout = ZoneLayout {
+            zones: vec![
+                zone(1, [0., 50.], [0., 100.]),
+                zone(2, [50., 100.], [0., 100.]),
+            ],
+            standby_nodes: 2,
+            ..Default::default()
+        };
+        let loads = HashMap::from([(1, series(0, &[270])), (2, series(0, &[270]))]);
+        assert_eq!(
+            policy.decide(Duration::ZERO, &layout, &loads),
+            Some(Request::Split(1))
+        );
+        // 수동 분할이 먼저 이겼다. 같은 연결에는 아직 Split(1)의 거절이 올 수 있다.
+        layout.pending.push(zone(3, [0., 25.], [0., 100.]));
+        assert!(policy.layout_changed(&layout));
+        assert_eq!(policy.decide(Duration::ZERO, &layout, &loads), None);
+        policy.request_finished(); // 새 운영자 연결
+        assert_eq!(
+            policy.decide(Duration::ZERO, &layout, &loads),
+            Some(Request::Split(2))
+        );
+        assert_eq!(policy.decide(Duration::ZERO, &layout, &loads), None);
+    }
+
+    #[test]
+    fn a_new_owner_waits_until_the_predecessor_leaves_the_layout() {
+        let mut old = zone(1, [0., 100.], [0., 100.]);
+        old.until_tick = Some(80);
+        let mut new = zone(2, [0., 50.], [0., 100.]);
+        new.from_tick = 80;
+        let mut layout = ZoneLayout {
+            zones: vec![old, new],
+            standby_nodes: 2,
+            ..Default::default()
+        };
+        let loads = HashMap::from([(2, series(0, &[270]))]);
+        let mut policy = Policy::new(256, 115, Duration::ZERO);
+        assert_eq!(policy.decide(Duration::ZERO, &layout, &loads), None);
+        layout.zones.remove(0);
+        assert_eq!(
+            policy.decide(Duration::ZERO, &layout, &loads),
+            Some(Request::Split(2))
+        );
+    }
+
+    #[test]
+    fn a_dip_between_decisions_restarts_the_hold() {
+        let layout = ZoneLayout {
+            zones: vec![zone(7, [0., 100.], [0., 100.])],
+            standby_nodes: 2,
+            ..Default::default()
+        };
+        let mut policy = Policy::new(256, 115, Duration::from_secs(5));
+        let first = HashMap::from([(7, series(0, &[270]))]);
+        assert_eq!(policy.decide(Duration::ZERO, &layout, &first), None);
+        let mixed = HashMap::from([(7, series(0, &[270, 270, 240, 270, 270, 270]))]);
+        assert_eq!(policy.decide(Duration::from_secs(5), &layout, &mixed), None);
+        let high = HashMap::from([(7, series(4, &[270; 7]))]);
+        assert_eq!(
+            policy.decide(Duration::from_secs(10), &layout, &high),
+            Some(Request::Split(7))
+        );
+    }
+
     #[test]
     fn split_requires_continuous_overload_and_two_standbys() {
         let mut policy = Policy::new(100, 40, Duration::from_secs(5));
@@ -141,30 +221,19 @@ mod tests {
             standby_nodes: 2,
             ..Default::default()
         };
-        for (time, load, standby) in [
-            (0, 101, 2),
-            (4, 100, 2),
-            (6, 101, 2),
-            (10, 101, 2),
-            (11, 101, 1),
-        ] {
-            layout.standby_nodes = standby;
-            assert_eq!(
-                policy.decide(
-                    Duration::from_secs(time),
-                    &layout,
-                    &HashMap::from([(7, load)])
-                ),
-                None
-            );
-        }
+        let loads = HashMap::from([(7, series(7, &[101; 7]))]);
+        layout.standby_nodes = 1;
+        assert_eq!(
+            policy.decide(Duration::from_secs(13), &layout, &loads),
+            None
+        );
         layout.standby_nodes = 2;
         assert_eq!(
-            policy.decide(Duration::from_secs(12), &layout, &HashMap::from([(7, 101)])),
+            policy.decide(Duration::from_secs(13), &layout, &loads),
             Some(Request::Split(7))
         );
         assert_eq!(
-            policy.decide(Duration::from_secs(13), &layout, &HashMap::from([(7, 101)])),
+            policy.decide(Duration::from_secs(13), &layout, &loads),
             None
         );
     }
@@ -181,18 +250,21 @@ mod tests {
             ],
             ..Default::default()
         };
-        let mut loads = HashMap::from([(9, 20), (4, 19), (2, 0)]);
-        for time in [0, 5] {
-            assert_eq!(
-                policy.decide(Duration::from_secs(time), &layout, &loads),
-                None
-            );
-        }
+        let now = Duration::from_secs(12);
+        let mut loads = HashMap::from([
+            (9, series(7, &[20; 6])),
+            (4, series(7, &[19; 6])),
+            (2, series(7, &[0; 6])),
+        ]);
+        assert_eq!(policy.decide(now, &layout, &loads), None);
         layout.standby_nodes = 1;
         loads.remove(&4);
-        assert_eq!(policy.decide(Duration::from_secs(6), &layout, &loads), None);
-        loads.insert(4, 19);
-        assert_eq!(policy.decide(Duration::from_secs(7), &layout, &loads), None);
+        assert_eq!(policy.decide(now, &layout, &loads), None);
+        loads.insert(4, series(9, &[19; 4]));
+        assert_eq!(policy.decide(now, &layout, &loads), None);
+        loads.insert(4, series(7, &[19, 19, 20, 19, 19, 19]));
+        assert_eq!(policy.decide(now, &layout, &loads), None);
+        loads.insert(4, series(7, &[19; 6]));
         assert_eq!(
             policy.decide(Duration::from_secs(12), &layout, &loads),
             Some(Request::Merge(4, 9))
@@ -210,26 +282,26 @@ mod tests {
             ],
             ..Default::default()
         };
-        let loads = HashMap::from([(1, 101), (2, 101)]);
+        let loads = HashMap::from([(1, series(0, &[101])), (2, series(0, &[101]))]);
         assert_eq!(
             policy.decide(Duration::ZERO, &layout, &loads),
             Some(Request::Split(1))
         );
-        policy.rejected(); // NoLine인 구역 때문에 다른 구역까지 막히지 않는다.
+        policy.request_finished(); // NoLine인 구역 때문에 다른 구역까지 막히지 않는다.
         assert_eq!(
             policy.decide(Duration::from_secs(1), &layout, &loads),
             Some(Request::Split(2))
         );
-        policy.rejected();
+        policy.request_finished();
         layout.pending.push(zone(3, [0., 20.], [0., 100.]));
         policy.layout_changed(&layout);
         assert_eq!(
             policy.decide(Duration::from_secs(2), &layout, &loads),
             Some(Request::Split(2))
         );
-        policy.rejected();
+        policy.request_finished();
         assert_eq!(
-            policy.decide(Duration::from_secs(3), &layout, &loads),
+            policy.decide(Duration::from_secs(2), &layout, &loads),
             Some(Request::Split(2))
         );
     }

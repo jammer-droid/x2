@@ -30,6 +30,12 @@ pub fn within([a, b]: [f32; 2], p: f32) -> bool {
     p >= a && (p < b || b == WORLD_MAX)
 }
 
+/// 두 구역이 한 변을 통째로 맞대어 병합할 수 있는가(docs/adr/0020).
+pub fn adjacent(ax: [f32; 2], ay: [f32; 2], bx: [f32; 2], by: [f32; 2]) -> bool {
+    let touch = |u: [f32; 2], v: [f32; 2]| u[1] == v[0] || v[1] == u[0];
+    ay == by && touch(ax, bx) || ax == bx && touch(ay, by)
+}
+
 /// (x, y)가 x 범위 xs와 y 범위 ys의 사각형을 상하좌우로 halo만큼 넓힌 사각형 안인가. hub와 node가 구역+halo를 이 뜻으로 읽는다(docs/adr/0022).
 /// 월드 밖으로 넓힌 몫은 월드 안의 위치를 더 담지 않는다.
 pub fn reaches(xs: [f32; 2], ys: [f32; 2], halo: f32, x: f32, y: f32) -> bool {
