@@ -14,9 +14,6 @@ pub struct Player {
     /// 보는 쪽. 마지막으로 걸은 쪽이고 쫓는 몬스터는 대상 쪽이다. 플레이어는 걷기 전에 아래다. 공격은 이쪽 앞을 친다
     #[prost(enumeration = "Direction", tag = "4")]
     pub facing: i32,
-    /// 공격이 끝나는 tick 번호. 이 tick 전까지 공격하고, 그 전에 닿은 공격 메시지는 무시한다
-    #[prost(uint64, tag = "5")]
-    pub attack_until: u64,
     /// 0이면 죽어 있다. 죽은 entity는 움직이지 않고 맞지 않는다
     #[prost(uint32, tag = "6")]
     pub hp: u32,
@@ -29,6 +26,9 @@ pub struct Player {
     /// 플레이어의 무적이 끝나는 tick 번호. 그 전에는 피해를 받지 않는다
     #[prost(uint64, tag = "9")]
     pub invulnerable_until: u64,
+    /// 공격이 닿는 tick. 시작과 끝은 준비와 공격의 tick 수로 정한다
+    #[prost(uint64, optional, tag = "10")]
+    pub attack_hit_at: ::core::option::Option<u64>,
 }
 /// NPC가 돌아다니는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -61,6 +61,9 @@ pub struct Monster {
     /// 마지막으로 때려서 쫓고 있는 entity의 id
     #[prost(uint32, optional, tag = "4")]
     pub target: ::core::option::Option<u32>,
+    /// 준비를 시작할 때의 대상. 쫓는 대상이 바뀌어도 같은 대상을 친다
+    #[prost(uint32, optional, tag = "5")]
+    pub attack_target: ::core::option::Option<u32>,
 }
 /// 플레이어 입력의 내용 하나. Input.contents에 싣는다. 클라이언트가 그 tick에 누르고 있던 방향이다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -151,7 +154,7 @@ pub struct MapContent {
     /// sim tick의 길이(초)
     #[prost(float, tag = "8")]
     pub sim_tick: f32,
-    /// 공격이 이어지는 tick 수. 공격 사이의 시간이기도 하다
+    /// 공격이 닿은 뒤 이어지는 tick 수
     #[prost(uint32, tag = "9")]
     pub attack_ticks: u32,
     /// 가득 찬 HP. HP 막대가 이것에 대한 비율이다
@@ -163,6 +166,9 @@ pub struct MapContent {
     /// NPC와 겹칠 걸음을 막는 거리(칸)
     #[prost(float, tag = "12")]
     pub npc_spacing: f32,
+    /// 몬스터가 공격을 준비하는 tick 수
+    #[prost(uint32, tag = "13")]
+    pub monster_prepare_ticks: u32,
 }
 /// 플레이어가 걷는 방향. 상하좌우 네 방향뿐이고 NONE이면 서 있다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

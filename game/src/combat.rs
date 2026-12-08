@@ -10,16 +10,30 @@ pub(crate) const RESPAWN_TICKS: u64 = 60;
 /// 공격이 이어지는 tick 수. 맵 파일에 실어 클라이언트도 이 동안 그린다.
 pub(crate) const ATTACK_TICKS: u64 = 8;
 
-pub(crate) fn attacking(until: u64, tick: u64) -> bool {
-    tick < until
+pub(crate) const MONSTER_PREPARE_TICKS: u64 = 10;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum AttackPhase {
+    Idle,
+    Preparing,
+    Hit,
+    Recovering,
 }
 
-pub(crate) fn started_this_tick(until: u64, tick: u64) -> bool {
-    until == tick + ATTACK_TICKS
+pub(crate) fn attack_phase(player: &Player, tick: u64) -> AttackPhase {
+    match player.attack_hit_at {
+        Some(hit) if tick < hit => AttackPhase::Preparing,
+        Some(hit) if tick == hit => AttackPhase::Hit,
+        Some(hit) if tick - hit < ATTACK_TICKS => AttackPhase::Recovering,
+        _ => AttackPhase::Idle,
+    }
 }
 
-pub(crate) fn start_attack(until: &mut u64, tick: u64) {
-    *until = tick + ATTACK_TICKS;
+pub(crate) fn start_attack(player: &mut Player, tick: u64, prepare_ticks: u64) {
+    player.attack_hit_at = Some(tick + prepare_ticks);
+    if let Some(monster) = &mut player.monster {
+        monster.attack_target = monster.target;
+    }
 }
 
 pub(crate) fn apply_damage(player: &mut Player, from: u32, tick: u64) {
@@ -56,6 +70,21 @@ pub(crate) fn respawn_if_due(player: &mut Player, tick: u64) -> bool {
 mod tests {
     use super::*;
     use crate::proto::Monster;
+
+    #[test]
+    fn only_the_contact_tick_hits_with_or_without_preparation() {
+        use AttackPhase::*;
+        let mut player = Player::default();
+        assert_eq!(attack_phase(&player, 0), Idle);
+        start_attack(&mut player, 0, 0);
+        assert_eq!(attack_phase(&player, 0), Hit);
+        start_attack(&mut player, 100, 10);
+        assert_eq!(attack_phase(&player, 100), Preparing);
+        assert_eq!(attack_phase(&player, 109), Preparing);
+        assert_eq!(attack_phase(&player, 110), Hit);
+        assert_eq!(attack_phase(&player, 111), Recovering);
+        assert_eq!(attack_phase(&player, 118), Idle);
+    }
 
     #[test]
     fn monster_respawns_at_the_deadline_without_a_chase_target() {
