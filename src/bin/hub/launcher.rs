@@ -1,6 +1,6 @@
 //! 대기 node가 모자라면 설정한 방식으로 같은 호스트에 더 띄운다(docs/adr/0025).
 
-use std::{io, mem};
+use std::{io, mem, time::Duration};
 
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -29,14 +29,14 @@ enum Mode {
 const NODE: &str = "node";
 
 pub struct Launcher {
-    want: watch::Sender<u32>,
+    want: watch::Sender<(u32, u32)>,
     standby: u32,
     max_nodes: u32,
 }
 
 impl Launcher {
     pub fn spawn(config: Config) -> Self {
-        let (want, rx) = watch::channel(0);
+        let (want, rx) = watch::channel((0, 0));
         tokio::spawn(run(config.mode, rx));
         Self {
             want,
@@ -46,37 +46,50 @@ impl Launcher {
     }
 
     /// 구역을 맡은 node(busy)와 대기 node를 기다리는 자리(vacant)에 대기 node 목표를 더한 만큼 node 프로세스를 바란다.
-    pub fn want(&self, busy: u32, vacant: u32) {
-        let n = (busy + vacant + self.standby).min(self.max_nodes);
-        self.want.send_if_modified(|v| mem::replace(v, n) != n);
+    pub fn want(&self, busy: u32, vacant: u32, connected: u32) {
+        let target = (busy + vacant + self.standby).min(self.max_nodes);
+        let counts = (target, connected);
+        self.want
+            .send_if_modified(|v| mem::replace(v, counts) != counts);
     }
 }
 
-/// 바라는 수가 바뀔 때마다 node replica를 맞춘다. 한 번에 하나씩 맞춰, 앞서 띄운 node를 다음 목록에서 도는 것으로 센다.
-async fn run(mode: Mode, mut want: watch::Receiver<u32>) {
-    let token = match &mode {
-        Mode::ProcessCompose { .. } => std::env::var("PC_API_TOKEN_PATH").ok(),
-        Mode::Docker { .. } => None,
-    };
-    let token = match token {
-        Some(path) => match std::fs::read_to_string(&path) {
-            Ok(token) => Some(token.trim().to_owned()),
-            Err(e) => {
-                warn!(path, error = %e, "read process-compose token failed, not launching nodes");
-                return;
-            }
-        },
-        None => None,
-    };
-    while want.changed().await.is_ok() {
-        let n = *want.borrow_and_update();
-        let result = match &mode {
-            Mode::ProcessCompose { addr } => {
-                reconcile_processes(Socket::Tcp(addr, token.as_deref()), n).await
-            }
-            Mode::Docker { socket } => reconcile_containers(Socket::Unix(socket), n).await,
-        };
-        if let Err(e) = result {
+async fn run(mode: Mode, want: watch::Receiver<(u32, u32)>) {
+    match mode {
+        Mode::ProcessCompose { addr } => {
+            let token = match std::env::var_os("PC_API_TOKEN_PATH")
+                .map(std::fs::read_to_string)
+                .transpose()
+            {
+                Ok(token) => token,
+                Err(e) => {
+                    warn!(error = %e, "read process-compose token failed, not launching nodes");
+                    return;
+                }
+            };
+            let socket = Socket::Tcp(&addr, token.as_deref().map(str::trim));
+            watch_nodes(want, |n| reconcile_processes(socket, n)).await;
+        }
+        Mode::Docker { socket } => {
+            watch_nodes(want, |n| reconcile_containers(Socket::Unix(&socket), n)).await;
+        }
+    }
+}
+
+async fn watch_nodes<F: Future<Output = Result<()>>>(
+    mut want: watch::Receiver<(u32, u32)>,
+    reconcile: impl Fn(u32) -> F,
+) {
+    let mut short = false;
+    loop {
+        // hub 연결이 먼저 끊기면 종료 중인 node도 아직 도는 것으로 보인다. 연결이 모자란 동안만 다시 본다.
+        tokio::select! {
+            changed = want.changed() => if changed.is_err() { return; },
+            _ = tokio::time::sleep(Duration::from_secs(1)), if short => {}
+        }
+        let (n, connected) = *want.borrow_and_update();
+        short = connected < n;
+        if let Err(e) = reconcile(n).await {
             warn!(want = n, error = %e, "launch nodes failed");
         }
     }
@@ -213,29 +226,48 @@ async fn exchange(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
     use tokio::io::{AsyncBufReadExt, BufReader};
     use tokio::net::UnixListener;
 
-    async fn starts(busy: u32, vacant: u32) -> Vec<String> {
-        let dir = tempfile::tempdir_in("/tmp").unwrap();
+    fn engine(dir: &tempfile::TempDir, max_nodes: u32) -> (UnixListener, Launcher) {
         let socket = dir.path().join("docker.sock");
         let engine = UnixListener::bind(&socket).unwrap();
         let config = toml::from_str(&format!(
-            "mode = 'docker'\nsocket = '{}'\nstandby = 2\nmax_nodes = 8",
+            "mode = 'docker'\nsocket = '{}'\nstandby = 2\nmax_nodes = {max_nodes}",
             socket.display()
         ))
         .unwrap();
-        let launcher = Launcher::spawn(config);
-        launcher.want(busy, vacant);
+        (engine, Launcher::spawn(config))
+    }
+
+    async fn accept(engine: &UnixListener) -> (UnixStream, String) {
+        let (mut stream, _) = engine.accept().await.unwrap();
+        let mut reader = BufReader::new(&mut stream);
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        let mut header = String::new();
+        while reader.read_line(&mut header).await.unwrap() > 0 && header != "\r\n" {
+            header.clear();
+        }
+        (stream, line)
+    }
+
+    async fn respond(mut stream: UnixStream, body: &str) {
+        stream
+            .write_all(format!("HTTP/1.0 200 OK\r\n\r\n{body}").as_bytes())
+            .await
+            .unwrap();
+    }
+
+    async fn starts(busy: u32, vacant: u32) -> Vec<String> {
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let (engine, launcher) = engine(&dir, 8);
+        launcher.want(busy, vacant, busy);
         let mut started = Vec::new();
         let mut listed = false;
         tokio::time::timeout(Duration::from_secs(2), async {
             loop {
-                let (mut stream, _) = engine.accept().await.unwrap();
-                let mut reader = BufReader::new(&mut stream);
-                let mut line = String::new();
-                reader.read_line(&mut line).await.unwrap();
+                let (stream, line) = accept(&engine).await;
                 let mut fields = line.split_whitespace();
                 let method = fields.next().unwrap();
                 let path = fields.next().unwrap();
@@ -244,7 +276,7 @@ mod tests {
                     "GET" => {
                         listed = true;
                         // 다음 목록 요청까지가 첫 목표를 맞추며 보낸 시작 요청이다.
-                        launcher.want(0, 7);
+                        launcher.want(0, 7, 0);
                         r#"[{"Id":"a","State":"running"},{"Id":"b","State":"restarting"},
                             {"Id":"c","State":"created"},{"Id":"d","State":"exited"},
                             {"Id":"e","State":"paused"},{"Id":"f","State":"created"}]"#
@@ -261,14 +293,7 @@ mod tests {
                     }
                     _ => panic!("unexpected {method}"),
                 };
-                let mut header = String::new();
-                while reader.read_line(&mut header).await.unwrap() > 0 && header != "\r\n" {
-                    header.clear();
-                }
-                stream
-                    .write_all(format!("HTTP/1.0 200 OK\r\n\r\n{body}").as_bytes())
-                    .await
-                    .unwrap();
+                respond(stream, body).await;
             }
         })
         .await
@@ -298,5 +323,35 @@ mod tests {
     #[tokio::test]
     async fn starts_nothing_when_running_and_restarting_nodes_suffice() {
         assert!(starts(0, 0).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn refills_at_cap_after_docker_observes_the_departed_owner_exit() {
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let (engine, launcher) = engine(&dir, 2);
+        let running = r#"[{"Id":"owner","State":"running"},{"Id":"old","State":"running"}]"#;
+        tokio::time::timeout(Duration::from_secs(3), async {
+            launcher.want(2, 0, 2);
+            let (stream, line) = accept(&engine).await;
+            assert!(line.starts_with("GET "));
+            respond(stream, running).await;
+
+            launcher.want(1, 0, 1);
+            let (stream, line) = accept(&engine).await;
+            assert!(line.starts_with("GET "));
+            respond(stream, running).await;
+            let (stream, line) = accept(&engine).await;
+            assert!(line.starts_with("GET "));
+            respond(
+                stream,
+                r#"[{"Id":"owner","State":"running"},{"Id":"old","State":"exited"}]"#,
+            )
+            .await;
+            let (stream, line) = accept(&engine).await;
+            assert_eq!(line, "POST /containers/old/start HTTP/1.0\r\n");
+            respond(stream, "").await;
+        })
+        .await
+        .expect("departed owner was not restarted");
     }
 }
