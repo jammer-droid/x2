@@ -12,15 +12,20 @@
   wait는 "지표명 비교 값"이고 값은 수이거나 "이전 값 + N"(단계를 시작할 때의 값 기준)이다.
   hold는 대기 조건이 참이 된 뒤 더 재는 초다. 분할 직후 솟는 값이 측정 구간에 들게 한다.
   measure는 "단계 전체"뿐이다. 측정 구간은 요청을 보낸 때부터 hold가 끝난 때까지다.
+• --record를 주면 클라이언트, Grafana 키오스크, 로그를 따라가는 터미널을 내장 화면에 나눠 놓고
+  실행 동안 그 화면을 recording.mp4로 찍는다. 터미널 앱에 화면 기록과 손쉬운 사용 권한이 있어야 한다.
 """
 
 from datetime import datetime
 import json
 import math
 import operator
+import os
 from pathlib import Path
 import re
+import signal
 import subprocess
+import tempfile
 import time
 import tomllib
 from urllib.error import HTTPError, URLError
@@ -34,6 +39,12 @@ OPS = {"=": operator.eq, "!=": operator.ne, "<": operator.lt, "<=": operator.le,
 TIMEOUT = "elapsed > limit"
 EVENTS = {"split": "분할", "merge": "병합"}
 READY = 60  # 환경과 클라이언트가 뜨기를 기다리는 초
+GRAFANA = "http://127.0.0.1:3000/"
+SCREEN = "Capture screen 0"  # avfoundation이 내장 화면에 붙인 이름
+# 내장 화면(1711×1106pt, 메뉴 막대 38pt)을 나눈 창 자리 (x, y, 너비, 높이). 대시보드는 FHD의 16:9 자리에 둔다.
+DASHBOARD, LOGS, CLIENT = (0, 38, 1140, 680), (0, 718, 1140, 388), (1140, 38, 571, 1068)
+# 녹화용 Chrome의 프로필. 사용자의 Chrome과 다른 인스턴스로 떠야 --app 창과 확대율 설정이 먹는다.
+CHROME = Path(tempfile.gettempdir()) / "x2-record-chrome"
 
 
 def prometheus(path, **params):
@@ -57,9 +68,9 @@ def layout(at):
 
 
 class Client:
-    def __init__(self, binary, port):
+    def __init__(self, binary, port, *window):
         self.url = f"http://127.0.0.1:{port}"
-        self.process = subprocess.Popen([binary, "-control", str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.process = subprocess.Popen([binary, "-control", str(port), *window], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def call(self, method, path, **query):
         """200이 올 때까지 다시 보낸다. 입구가 열리기 전과 맵을 받는 중에는 거절된다."""
@@ -91,6 +102,103 @@ class Client:
                 raise ValueError(f"없는 요청: {' '.join(words)}")
 
 
+def until(check, what):
+    deadline = time.time() + READY
+    while not (found := check()):
+        if time.time() > deadline:
+            raise ValueError(f"{what}가 뜨지 않는다")
+        time.sleep(0.2)
+    return found
+
+
+def grafana_up():
+    try:
+        with urlopen(GRAFANA + "api/health", timeout=2):
+            return True
+    except OSError:
+        return False
+
+
+class Recording:
+    """세 창을 내장 화면에 나눠 놓고 그 화면을 찍는다. stop은 start가 어디서 멈췄든 띄운 것만 닫는다."""
+
+    x, y, w, h = CLIENT
+    # Unity 창은 크기를 바꿀 수 없어 띄울 때 정한다. 인자는 픽셀이고 제목 막대(28pt)를 뺀 크기다.
+    window = ["-screen-fullscreen", "0", "-screen-width", str(w * 2), "-screen-height", str((h - 28) * 2)]
+
+    def __init__(self, directory):
+        self.log, self.path = directory / "logs/compose.log", directory / "recording.mp4"
+        self.chrome = self.terminal = self.ffmpeg = None
+
+    def start(self, client):
+        until(grafana_up, "Grafana")  # 뜨기 전에 열면 Chrome이 오류 쪽에 머문다.
+        x, y, w, h = DASHBOARD
+        # 창 너비에 대시보드의 FHD 너비가 들도록 Grafana 주소의 확대율을 낮춘다. Chrome은 확대율을 1.2의 지수로 적는다.
+        # --force-device-scale-factor는 macOS에서 먹지 않는다.
+        prefs = CHROME / "Default/Preferences"
+        prefs.parent.mkdir(parents=True, exist_ok=True)
+        saved = json.loads(prefs.read_text()) if prefs.exists() else {}
+        saved.setdefault("partition", {})["per_host_zoom_levels"] = {"x": {"127.0.0.1": {"zoom_level": math.log(w / 1920, 1.2)}}}
+        saved["translate"] = {"enabled": False}  # 번역 제안 창이 대시보드를 가린다.
+        prefs.write_text(json.dumps(saved))
+        subprocess.run(
+            [
+                *("open", "-na", "Google Chrome", "--args", f"--user-data-dir={CHROME}", "--no-first-run", "--no-default-browser-check"),
+                f"--app={GRAFANA}d/x2-local?kiosk&refresh=1s",
+            ],
+            check=True,
+        )
+        self.chrome = int(until(lambda: subprocess.run(["pgrep", "-of", f"user-data-dir={CHROME}"], capture_output=True, text=True).stdout, "녹화용 Chrome"))
+        lx, ly, lw, lh = LOGS
+        script = f"""
+on place(pid, x, y, w, h)
+    tell application "System Events"
+        repeat
+            try
+                if exists window 1 of (first process whose unix id is pid) then exit repeat
+            end try
+            delay 0.2
+        end repeat
+        tell (first process whose unix id is pid)
+            set frontmost to true
+            set position of window 1 to {{x, y}}
+            set size of window 1 to {{w, h}}
+        end tell
+    end tell
+end place
+
+place({self.chrome}, {x}, {y}, {w}, {h})
+place({client.process.pid}, {self.x}, {self.y}, {self.w}, {self.h})
+tell application "Terminal"
+    activate
+    do script "exec tail -f " & quoted form of "{self.log}"
+    set logWindow to id of front window
+end tell
+tell application "System Events" to set pid to unix id of process "Terminal"
+place(pid, {lx}, {ly}, {lw}, {lh})
+logWindow
+"""
+        self.terminal = subprocess.run(["osascript", "-e", script], check=True, capture_output=True, text=True, timeout=READY).stdout.strip()
+        self.ffmpeg = subprocess.Popen(
+            [
+                *("ffmpeg", "-loglevel", "error", "-y", "-f", "avfoundation", "-capture_cursor", "0", "-framerate", "30", "-pixel_format", "uyvy422"),
+                *("-i", f"{SCREEN}:none"),
+                *("-c:v", "h264_videotoolbox", "-b:v", "12M", "-pix_fmt", "yuv420p", str(self.path)),
+            ],
+            stdin=subprocess.PIPE,
+        )
+
+    def stop(self):
+        if self.ffmpeg:
+            self.ffmpeg.communicate(b"q")  # q로 끝내야 mp4의 색인이 쓰여 재생된다.
+        if self.chrome:
+            os.kill(self.chrome, signal.SIGTERM)
+        if self.terminal:
+            # tail이 살아 있으면 Terminal이 닫을지 묻는 창을 띄운다.
+            subprocess.run(["pkill", "-f", f"tail -f {self.log}"])
+            subprocess.run(["osascript", "-e", f'delay 1\ntell application "Terminal" to close window id {self.terminal}'], capture_output=True)
+
+
 def measure(expr, start, end):
     # 요청 직전의 표본 하나가 들도록 scrape 간격(1초)과 그 지연만큼 앞으로 넓힌다. 빠지면 요청 직후의 증가를 increase가 놓친다.
     window = f"{math.ceil(end - start) + 2}s"
@@ -112,8 +220,11 @@ def run(args):
     logs = subprocess.Popen([*COMPOSE, "logs", "-f", "--no-color"], stdout=log, stderr=subprocess.STDOUT)
     vm = subprocess.run(["colima", "list", "--json"], check=True, capture_output=True, text=True).stdout.splitlines()
     vm = next(v for v in map(json.loads, vm) if v["name"] == "default")
-    client = Client(args.client, args.control)
+    recording = Recording(directory) if args.record else None
+    client = Client(args.client, args.control, *(Recording.window if recording else []))
     try:
+        if recording:
+            recording.start(client)
         client.call("POST", "/login", gw=f"{vm['address']}:9003", nickname="loadtest")
         deadline = time.time() + READY
         while not prometheus("query", query="zone_bound"):  # 소유 node가 지표를 내기 전에는 대기 조건을 읽지 못한다.
@@ -205,6 +316,8 @@ def run(args):
             evidence.append(before)
         finished = time.time()
     finally:
+        if recording:
+            recording.stop()
         client.process.terminate()
         logs.terminate()
         log.close()
@@ -237,7 +350,7 @@ def run(args):
         "steps": steps,
         "answer": {"verdict": verdict, "reasons": [{"criterion": c, "step": n} for c, n in reasons]},
         "evidence": evidence,
-        "files": ["run.json", "steps.jsonl", "metrics.json", "logs/compose.log"],
+        "files": ["run.json", "steps.jsonl", "metrics.json", "logs/compose.log", *(["recording.mp4"] if recording else [])],
         "terms": scenario["terms"],
     }
     (directory / "run.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")

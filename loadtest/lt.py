@@ -541,6 +541,7 @@ def main():
         metavar="클라이언트 실행 파일",
     )
     cmd.add_argument("--control", type=int, default=9010, metavar="클라이언트 HTTP 입구 포트")
+    cmd.add_argument("--record", action="store_true", help="실행을 내장 화면 녹화 recording.mp4로 남긴다")
     cmd.set_defaults(action=run)
     args = parser.parse_args()
     try:
