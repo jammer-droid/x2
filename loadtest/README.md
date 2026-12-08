@@ -6,7 +6,7 @@ hub, gw, node를 프로세스마다 Linux 컨테이너로 실행한다.
 - 설정은 `loadtest/config/`에 있다. bind는 `0.0.0.0`, 붙는 주소의 호스트 이름은 compose 서비스 이름이다.
 - 같은 compose에서 Prometheus(`loadtest/prometheus.yml`)와 Grafana가 뜬다. 주소는 로컬 지표와 같다(`docs/guide/monitoring.md`). `monitoring/compose.yaml`과 포트가 겹쳐 하나씩 띄운다.
 - 호스트의 Unity 클라이언트는 `<VM 주소>:9003`으로 붙는다. VM 주소는 `colima start --network-address`로 띄운 VM의 `colima list` ADDRESS다.
-- [분할]은 게임 주소 대신 hub의 TCP 운영자 입구를 쓴다. compose는 이 포트를 루프백에만 열며, Unity의 Operator Host와 Operator Port 기본값은 `127.0.0.1`, `9004`다.
+- [분할]과 [병합]은 게임 주소 대신 hub의 TCP 운영자 입구를 쓴다. [병합]은 합칠 두 구역의 줄에서 차례로 누른다. compose는 이 포트를 루프백에만 열며, Unity의 Operator Host와 Operator Port 기본값은 `127.0.0.1`, `9004`다.
 - gw는 로컬 실행과 같은 맵(`config/map.bin`)을 보내고, hub는 같은 spawn 목록(`config/spawns.bin`)을 읽는다. `batch_check`가 세는 EntityState에는 그 NPC와 몬스터의 것도 들어간다.
 - [증설]을 누르면 아직 뜨지 않은 node 서비스 하나가 시작된다. 기본 서비스 넷 외에 node-4~7을 더 띄울 수 있다. 분할은 대기 node 둘을 쓰고, 구역을 넘긴 node는 다시 떠서 대기로 돌아온다.
 

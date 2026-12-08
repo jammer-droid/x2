@@ -78,8 +78,8 @@ public class X2Client : MonoBehaviour
     const float SpawnRadius = 40;
     // 화면 가장자리와 컨트롤 패널, 전체 맵 사이의 여백(화면 픽셀)
     const float Margin = 16;
-    // 컨트롤 패널의 구역 줄 너비(테마 픽셀). "[분할] 구역 10 · node 10 · entity 1000"이 들어가, entity 수가 바뀌어도 패널과 맵 그림이 움직이지 않는다.
-    const int ZoneRowWidth = 230;
+    // 컨트롤 패널의 구역 줄 너비(테마 픽셀). "[분할] [병합] 구역 10 · node 10 · entity 1000"이 들어가, entity 수가 바뀌어도 패널과 맵 그림이 움직이지 않는다.
+    const int ZoneRowWidth = 270;
     // 전체 맵의 구역 테두리 색. 구역은 그림의 외곽선 색이고, 생길 구역은 맵에 없는 자주색이다.
     static readonly Color32 zoneColor = new(19, 27, 27, 255), pendingColor = new(224, 64, 224, 255);
     // 얹는 그림이 놓인 시트. Plant와 Flag는 프레임 4장이 옆으로 놓인 움직이는 그림이다.
@@ -194,6 +194,9 @@ public class X2Client : MonoBehaviour
     readonly Dictionary<uint, int> zoneEntities = new(); // 구역 번호 → 받은 EntityState의 구역 번호가 그것인 entity 수
     Button scaleOutButton;
     Text standbyLabel;
+    // [병합]을 먼저 누른 구역의 버튼 글과 번호. 다른 구역의 [병합]을 누르면 둘을 합친다. 구역 줄을 다시 만들면 버튼이 없어져 고른 것도 풀린다.
+    Text mergeFirst;
+    uint mergeZone;
     RectTransform zoneList; // 패널에서 구역 줄을 늘어놓는 곳
     Sprite frame; // 구역 테두리. 한 픽셀 테두리를 9-slice로 늘린다.
     RectTransform zoneLayer; // 맵 그림을 덮고 구역 테두리를 담는다. entity의 점과 찍은 지점은 그 위에 그린다.
@@ -555,14 +558,32 @@ public class X2Client : MonoBehaviour
         var row = theme.Row(zoneList);
         var zone = info.Zone;
         if (!pending)
-            theme.Button(row, "분할", () => Split(zone));
+        {
+            theme.Button(row, "분할", () => Request(new Packet { Split = new Split { Zone = zone } }));
+            Button merge = null;
+            merge = theme.Button(row, "병합", () => PickMerge(zone, merge.GetComponentInChildren<Text>()));
+        }
         zoneRows.Add(theme.Label(row, ""));
         zoneDrawings.Add(border.gameObject);
         zoneDrawings.Add(row.gameObject);
     }
 
-    /// 첫 분할 요청 때 운영자 입구에 붙는다. 동시에 누른 요청의 frame이 섞이지 않게 쓴다.
-    async void Split(uint zone)
+    void PickMerge(uint zone, Text label)
+    {
+        if (mergeFirst == null)
+        {
+            (mergeFirst, mergeZone) = (label, zone);
+            label.text = "취소";
+            return;
+        }
+        mergeFirst.text = "병합";
+        mergeFirst = null;
+        if (zone != mergeZone)
+            Request(new Packet { Merge = new Merge { A = mergeZone, B = zone } });
+    }
+
+    /// 첫 요청 때 운영자 입구에 붙는다. 동시에 누른 요청의 frame이 섞이지 않게 쓴다.
+    async void Request(Packet packet)
     {
         await operatorWrite.WaitAsync();
         try
@@ -577,7 +598,6 @@ public class X2Client : MonoBehaviour
                 _ = ReadOperator(operatorClient, stream);
             }
             else stream = operatorClient.GetStream();
-            var packet = new Packet { Split = new Split { Zone = zone } };
             var size = packet.CalculateSize();
             var frame = new byte[4 + size];
             BinaryPrimitives.WriteInt32BigEndian(frame, size);
@@ -586,7 +606,7 @@ public class X2Client : MonoBehaviour
         }
         catch (Exception e) when (e is SocketException || e is IOException || e is ObjectDisposedException)
         {
-            if (this) Debug.LogWarning($"분할 요청 실패: {e.Message}");
+            if (this) Debug.LogWarning($"운영자 요청 실패: {e.Message}");
             operatorClient?.Dispose();
             operatorClient = null;
         }
@@ -607,7 +627,7 @@ public class X2Client : MonoBehaviour
                 var body = new byte[size];
                 await ReadFully(stream, body);
                 var reply = Packet.Parser.ParseFrom(body).RequestRejected;
-                if (reply != null) Debug.LogWarning($"분할 거절: {reply.Reason}");
+                if (reply != null) Debug.LogWarning($"요청 거절: {reply.Reason}");
             }
         }
         catch (Exception e) when (e is IOException || e is SocketException || e is ObjectDisposedException)
