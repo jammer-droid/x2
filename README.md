@@ -11,7 +11,9 @@ flowchart LR
     hub <--> nodeB[node B]
     subgraph loadtest[부하 테스트]
         prometheus[Prometheus] --> controller[컨트롤러]
+        bots[봇 발생기]
     end
+    bots <--> gw
     controller -->|관리자용 경로| hub
 ```
 

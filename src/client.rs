@@ -35,6 +35,11 @@ pub struct InputFrame {
     pub progress: f32,
 }
 
+/// gw가 보내는 단일 body Packet에서 EntityState(tag 2)의 key만 본다.
+pub fn is_entity_state(packet: &[u8]) -> bool {
+    packet.first() == Some(&(2 << 3 | 2))
+}
+
 struct Received {
     payload: Bytes,
     spawned: Option<u32>,
@@ -81,7 +86,12 @@ impl Session {
                 tokio::select! {
                     event = net.recv() => match event {
                         Some(Event::Message { payload, .. }) => {
-                            let spawned = match Packet::decode(payload.clone()).ok().and_then(|p| p.body) {
+                            let body = if is_entity_state(&payload) {
+                                None
+                            } else {
+                                Packet::decode(payload.clone()).ok().and_then(|p| p.body)
+                            };
+                            let spawned = match body {
                                 Some(Body::TimeSyncReply(reply)) => { clock.reply(reply); continue; }
                                 Some(Body::Spawned(s)) => Some(s.id),
                                 _ => None,
