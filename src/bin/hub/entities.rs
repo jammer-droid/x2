@@ -61,6 +61,18 @@ impl Out {
     }
 }
 
+/// id만 실은 Despawn Packet 바이트
+fn despawn_packet(id: u32) -> Bytes {
+    Packet {
+        body: Some(Body::Despawn(Despawn {
+            id,
+            messages: Vec::new(),
+        })),
+    }
+    .encode_to_vec()
+    .into()
+}
+
 /// 이유 하나로 버린 Update의 counter와 그 `reason` 라벨 값. 라벨 값은 로그에도 쓴다.
 struct Dropped {
     reason: &'static str,
@@ -393,7 +405,7 @@ impl Entities {
         now_tick: u64,
         payload: Bytes,
     ) -> Option<Out> {
-        let node = Self::authority(zones, self.entities.get(&id)?, now_tick + 1)?;
+        let node = self.message_node(zones, id, now_tick)?;
         Some(Out {
             to: To::Node(node),
             channel: Channel::Unordered,
@@ -416,14 +428,53 @@ impl Entities {
         self.entities.values().map(|e| (e.update.x, e.update.y))
     }
 
-    pub fn node_despawn(&mut self, id: u32, payload: Bytes) -> Option<Out> {
-        let e = self.entities.remove(&id)?;
-        if !e.nickname.is_empty() {
-            self.nicknames.remove(&e.nickname);
+    /// node가 hub tick now_tick에 받은 entity id에게 가는 메시지를 넘길 node. 그 다음 tick에 hub가 아는 최신 위치를 맡은 권한 node다.
+    fn message_node(&self, zones: &Zones, id: u32, now_tick: u64) -> Option<PeerId> {
+        Self::authority(zones, self.entities.get(&id)?, now_tick + 1)
+    }
+
+    /// 권한 node의 step이 보낸 자기 despawn 요청 d. payload는 d를 담아 받은 Packet 바이트다.
+    /// id가 table에 있을 때만 지우고 id만 실은 Despawn을 모든 node와 gw에 보내며, 실려 온 entity 메시지를 node_message처럼 넘긴다.
+    /// 없으면 요청과 메시지를 모두 버린다. 이양 중 두 node가 같은 entity를 각자 지워도 먼저 닿은 요청 하나만 효과를 낸다(docs/adr/0030).
+    pub fn node_despawn(
+        &mut self,
+        zones: &Zones,
+        d: Despawn,
+        payload: Bytes,
+        now_tick: u64,
+    ) -> Drain<'_, Out> {
+        if let Some(e) = self.entities.remove(&d.id) {
+            if !e.nickname.is_empty() {
+                self.nicknames.remove(&e.nickname);
+            }
+            info!(id = d.id, "despawn");
+            self.node_despawns.increment(1);
+            // 실린 메시지가 없으면 받은 바이트가 곧 id만 실은 Despawn이다.
+            let broadcast = if d.messages.is_empty() {
+                payload
+            } else {
+                despawn_packet(d.id)
+            };
+            self.out.push(Out::despawn(broadcast));
+            for m in d.messages {
+                let Some(node) = self.message_node(zones, m.id, now_tick) else {
+                    continue;
+                };
+                let packet = Packet {
+                    body: Some(Body::EntityMessage(EntityMessage {
+                        from_client: false,
+                        ..m
+                    })),
+                };
+                self.out.push(Out {
+                    to: To::Node(node),
+                    channel: Channel::Unordered,
+                    head: Bytes::new(),
+                    body: packet.encode_to_vec().into(),
+                });
+            }
         }
-        info!(id, "despawn");
-        self.node_despawns.increment(1);
-        Some(Out::despawn(payload))
+        self.out.drain(..)
     }
 
     /// gone이 고른 클라이언트가 spawn한 entity를 table에서 지우고, Despawn을 모든 node와 gw에 보낼 것에 더한다.
@@ -436,10 +487,7 @@ impl Entities {
                 return true;
             }
             info!(id, "despawn");
-            let packet = Packet {
-                body: Some(Body::Despawn(Despawn { id })),
-            };
-            out.push(Out::despawn(packet.encode_to_vec().into()));
+            out.push(Out::despawn(despawn_packet(id)));
             false
         });
     }
@@ -884,19 +932,93 @@ mod tests {
         );
         assert_eq!(entities.positions().collect::<Vec<_>>(), [(600.0, 100.0)]);
         assert_eq!(
-            entities
-                .node_despawn(
-                    1,
-                    Packet {
-                        body: Some(Body::Despawn(Despawn { id: 1 }))
-                    }
-                    .encode_to_vec()
-                    .into()
-                )
-                .map(sent),
-            Some((To::All, Body::Despawn(Despawn { id: 1 })))
+            node_despawn(&mut entities, &zones, id_only(1), 0),
+            [(To::All, despawned(1))]
         );
         assert_eq!(entities.len(), 0);
+    }
+
+    /// run처럼 요청 d를 Packet 바이트와 함께 hub tick tick에 넘긴다.
+    fn node_despawn(
+        entities: &mut Entities,
+        zones: &Zones,
+        d: Despawn,
+        tick: u64,
+    ) -> Vec<(To, Body)> {
+        let payload = Packet {
+            body: Some(Body::Despawn(d.clone())),
+        }
+        .encode_to_vec()
+        .into();
+        entities
+            .node_despawn(zones, d, payload, tick)
+            .map(sent)
+            .collect()
+    }
+
+    fn id_only(id: u32) -> Despawn {
+        Despawn {
+            id,
+            messages: vec![],
+        }
+    }
+
+    fn despawned(id: u32) -> Body {
+        Body::Despawn(id_only(id))
+    }
+
+    /// 이양 중 두 node가 같은 entity를 각자 지우며 효과를 실어 보내도, 먼저 닿은 요청 하나만 효과를 받는 entity의 권한 node로 넘긴다.
+    /// 방송하는 Despawn에는 id만 싣는다. 이미 지운 id의 요청은 아무것도 내지 않는다.
+    #[test]
+    fn only_the_first_self_despawn_of_an_entity_delivers_its_effects() {
+        let (zones, now) = owned_grid();
+        let tick = now / SIM_TICK.as_micros() as u64;
+        let effect = |content: &'static [u8]| EntityMessage {
+            id: 0,
+            content: Bytes::from_static(content),
+            from_client: false,
+        };
+        let request = |content| Despawn {
+            id: 1,
+            messages: vec![effect(content)],
+        };
+        for (first, second) in [(&b"heal"[..], &b"late"[..]), (b"late", b"heal")] {
+            let mut entities = Entities::new(vec![]);
+            spawn(&mut entities, &zones, (peer(100), 1), 100.0, 100.0); // id 0, 구역 0
+            spawn(&mut entities, &zones, (peer(100), 2), 600.0, 100.0); // id 1, 구역 1
+            assert_eq!(
+                node_despawn(&mut entities, &zones, request(first), tick),
+                [
+                    (To::All, despawned(1)),
+                    (To::Node(peer(1)), Body::EntityMessage(effect(first))),
+                ]
+            );
+            assert_eq!(
+                node_despawn(&mut entities, &zones, request(second), tick),
+                []
+            );
+            assert_eq!(entities.len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_self_despawn_drops_effects_for_entities_already_gone() {
+        let (zones, now) = owned_grid();
+        let tick = now / SIM_TICK.as_micros() as u64;
+        let mut entities = Entities::new(vec![]);
+        spawn(&mut entities, &zones, (peer(100), 1), 100.0, 100.0); // id 0
+        let gone = EntityMessage {
+            id: 7,
+            ..Default::default()
+        };
+        let request = Despawn {
+            id: 0,
+            messages: vec![gone],
+        };
+        assert_eq!(
+            node_despawn(&mut entities, &zones, request, tick),
+            [(To::All, despawned(0))]
+        );
     }
 
     /// 소유 node가 없는 구역으로 온 spawn 요청은 쥐고 있다가, 그 구역의 소유 node가 정해지면 그때 id를 매겨 넘긴다. 다른 구역의 요청은 계속 쥔다.
@@ -978,7 +1100,16 @@ mod tests {
 
         let left: Vec<_> = entities.client_left(mine.0, mine.1).map(sent).collect();
 
-        assert_eq!(left, [(To::All, Body::Despawn(Despawn { id: 0 }))]);
+        assert_eq!(
+            left,
+            [(
+                To::All,
+                Body::Despawn(Despawn {
+                    id: 0,
+                    messages: vec![]
+                })
+            )]
+        );
         assert_eq!(entities.len(), 1);
         assert!(
             entities
@@ -1015,7 +1146,7 @@ mod tests {
         let mut despawned: Vec<_> = entities
             .gw_disconnected(gone)
             .map(|out| match sent(out) {
-                (To::All, Body::Despawn(Despawn { id })) => id,
+                (To::All, Body::Despawn(Despawn { id, messages })) if messages.is_empty() => id,
                 other => panic!("not a despawn: {other:?}"),
             })
             .collect();

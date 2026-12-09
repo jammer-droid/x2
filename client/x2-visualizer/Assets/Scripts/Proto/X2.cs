@@ -40,41 +40,41 @@ namespace X2 {
             "IiMKBlNwYXducxIZCgZzcGF3bnMYASADKAsyCS54Mi5TcGF3biIVCgdTcGF3",
             "bmVkEgoKAmlkGAEgASgNImsKDVNwYXduUmVqZWN0ZWQSKAoGcmVhc29uGAEg",
             "ASgOMhgueDIuU3Bhd25SZWplY3RlZC5SZWFzb24iMAoGUmVhc29uEgkKBUVN",
-            "UFRZEAASDAoIVE9PX0xPTkcQARINCglEVVBMSUNBVEUQAiIVCgdEZXNwYXdu",
-            "EgoKAmlkGAEgASgNIjMKBUlucHV0EgoKAmlkGAEgASgNEgwKBHRpY2sYAiAB",
-            "KAQSEAoIY29udGVudHMYAyADKAwiQQoNRW50aXR5TWVzc2FnZRIKCgJpZBgB",
-            "IAEoDRIPCgdjb250ZW50GAIgASgMEhMKC2Zyb21fY2xpZW50GAMgASgIIi0K",
-            "CkZyb21DbGllbnQSDgoGY2xpZW50GAEgASgNEg8KB3BheWxvYWQYAiABKAwi",
-            "HAoKQ2xpZW50TGVmdBIOCgZjbGllbnQYASABKA0iKwoIVG9DbGllbnQSDgoG",
-            "Y2xpZW50GAEgASgNEg8KB3BheWxvYWQYAiABKAwiFgoDTWFwEg8KB2NvbnRl",
-            "bnQYASABKAwiFQoFU3BsaXQSDAoEem9uZRgBIAEoDSIdCgVNZXJnZRIJCgFh",
-            "GAEgASgNEgkKAWIYAiABKA0iFwoHUmVwbGFjZRIMCgR6b25lGAEgASgNIiEK",
-            "D1JlcXVlc3RSZWplY3RlZBIOCgZyZWFzb24YASABKAkiqwEKCFpvbmVJbmZv",
-            "EgwKBHpvbmUYASABKA0SDQoFeF9taW4YAiABKAISDQoFeF9tYXgYAyABKAIS",
-            "DQoFeV9taW4YBCABKAISDQoFeV9tYXgYBSABKAISEQoEbm9kZRgGIAEoDUgA",
-            "iAEBEhEKCWZyb21fdGljaxgHIAEoBBIXCgp1bnRpbF90aWNrGAggASgESAGI",
-            "AQFCBwoFX25vZGVCDQoLX3VudGlsX3RpY2siXwoKWm9uZUxheW91dBIbCgV6",
-            "b25lcxgBIAMoCzIMLngyLlpvbmVJbmZvEh0KB3BlbmRpbmcYAiADKAsyDC54",
-            "Mi5ab25lSW5mbxIVCg1zdGFuZGJ5X25vZGVzGAMgASgNIq4GCgZQYWNrZXQS",
-            "HAoGdXBkYXRlGAEgASgLMgoueDIuVXBkYXRlSAASJwoMZW50aXR5X3N0YXRl",
-            "GAIgASgLMg8ueDIuRW50aXR5U3RhdGVIABIhCgl0aW1lX3N5bmMYAyABKAsy",
-            "DC54Mi5UaW1lU3luY0gAEiwKD3RpbWVfc3luY19yZXBseRgEIAEoCzIRLngy",
-            "LlRpbWVTeW5jUmVwbHlIABIeCgd3ZWxjb21lGAUgASgLMgsueDIuV2VsY29t",
-            "ZUgAEiMKCnpvbmVfb3duZXIYBiABKAsyDS54Mi5ab25lT3duZXJIABIaCgVz",
-            "cGF3bhgHIAEoCzIJLngyLlNwYXduSAASHgoHc3Bhd25lZBgIIAEoCzILLngy",
-            "LlNwYXduZWRIABIeCgdkZXNwYXduGAkgASgLMgsueDIuRGVzcGF3bkgAEiUK",
-            "C2Zyb21fY2xpZW50GAogASgLMg4ueDIuRnJvbUNsaWVudEgAEiUKC2NsaWVu",
-            "dF9sZWZ0GAsgASgLMg4ueDIuQ2xpZW50TGVmdEgAEiEKCXRvX2NsaWVudBgM",
-            "IAEoCzIMLngyLlRvQ2xpZW50SAASGAoEam9pbhgNIAEoCzIILngyLkpvaW5I",
-            "ABIaCgVwcm9iZRgOIAEoCzIJLngyLlByb2JlSAASGgoFaW5wdXQYECABKAsy",
-            "CS54Mi5JbnB1dEgAEhYKA21hcBgRIAEoCzIHLngyLk1hcEgAEhoKBXNwbGl0",
-            "GBIgASgLMgkueDIuU3BsaXRIABIaCgVtZXJnZRgTIAEoCzIJLngyLk1lcmdl",
-            "SAASJQoLem9uZV9sYXlvdXQYFCABKAsyDi54Mi5ab25lTGF5b3V0SAASKwoO",
-            "ZW50aXR5X21lc3NhZ2UYFSABKAsyES54Mi5FbnRpdHlNZXNzYWdlSAASLwoQ",
-            "cmVxdWVzdF9yZWplY3RlZBgWIAEoCzITLngyLlJlcXVlc3RSZWplY3RlZEgA",
-            "Eh4KB3JlcGxhY2UYFyABKAsyCy54Mi5SZXBsYWNlSAASKwoOc3Bhd25fcmVq",
-            "ZWN0ZWQYGCABKAsyES54Mi5TcGF3blJlamVjdGVkSABCBgoEYm9keWIGcHJv",
-            "dG8z"));
+            "UFRZEAASDAoIVE9PX0xPTkcQARINCglEVVBMSUNBVEUQAiI6CgdEZXNwYXdu",
+            "EgoKAmlkGAEgASgNEiMKCG1lc3NhZ2VzGAIgAygLMhEueDIuRW50aXR5TWVz",
+            "c2FnZSIzCgVJbnB1dBIKCgJpZBgBIAEoDRIMCgR0aWNrGAIgASgEEhAKCGNv",
+            "bnRlbnRzGAMgAygMIkEKDUVudGl0eU1lc3NhZ2USCgoCaWQYASABKA0SDwoH",
+            "Y29udGVudBgCIAEoDBITCgtmcm9tX2NsaWVudBgDIAEoCCItCgpGcm9tQ2xp",
+            "ZW50Eg4KBmNsaWVudBgBIAEoDRIPCgdwYXlsb2FkGAIgASgMIhwKCkNsaWVu",
+            "dExlZnQSDgoGY2xpZW50GAEgASgNIisKCFRvQ2xpZW50Eg4KBmNsaWVudBgB",
+            "IAEoDRIPCgdwYXlsb2FkGAIgASgMIhYKA01hcBIPCgdjb250ZW50GAEgASgM",
+            "IhUKBVNwbGl0EgwKBHpvbmUYASABKA0iHQoFTWVyZ2USCQoBYRgBIAEoDRIJ",
+            "CgFiGAIgASgNIhcKB1JlcGxhY2USDAoEem9uZRgBIAEoDSIhCg9SZXF1ZXN0",
+            "UmVqZWN0ZWQSDgoGcmVhc29uGAEgASgJIqsBCghab25lSW5mbxIMCgR6b25l",
+            "GAEgASgNEg0KBXhfbWluGAIgASgCEg0KBXhfbWF4GAMgASgCEg0KBXlfbWlu",
+            "GAQgASgCEg0KBXlfbWF4GAUgASgCEhEKBG5vZGUYBiABKA1IAIgBARIRCglm",
+            "cm9tX3RpY2sYByABKAQSFwoKdW50aWxfdGljaxgIIAEoBEgBiAEBQgcKBV9u",
+            "b2RlQg0KC191bnRpbF90aWNrIl8KClpvbmVMYXlvdXQSGwoFem9uZXMYASAD",
+            "KAsyDC54Mi5ab25lSW5mbxIdCgdwZW5kaW5nGAIgAygLMgwueDIuWm9uZUlu",
+            "Zm8SFQoNc3RhbmRieV9ub2RlcxgDIAEoDSKuBgoGUGFja2V0EhwKBnVwZGF0",
+            "ZRgBIAEoCzIKLngyLlVwZGF0ZUgAEicKDGVudGl0eV9zdGF0ZRgCIAEoCzIP",
+            "LngyLkVudGl0eVN0YXRlSAASIQoJdGltZV9zeW5jGAMgASgLMgwueDIuVGlt",
+            "ZVN5bmNIABIsCg90aW1lX3N5bmNfcmVwbHkYBCABKAsyES54Mi5UaW1lU3lu",
+            "Y1JlcGx5SAASHgoHd2VsY29tZRgFIAEoCzILLngyLldlbGNvbWVIABIjCgp6",
+            "b25lX293bmVyGAYgASgLMg0ueDIuWm9uZU93bmVySAASGgoFc3Bhd24YByAB",
+            "KAsyCS54Mi5TcGF3bkgAEh4KB3NwYXduZWQYCCABKAsyCy54Mi5TcGF3bmVk",
+            "SAASHgoHZGVzcGF3bhgJIAEoCzILLngyLkRlc3Bhd25IABIlCgtmcm9tX2Ns",
+            "aWVudBgKIAEoCzIOLngyLkZyb21DbGllbnRIABIlCgtjbGllbnRfbGVmdBgL",
+            "IAEoCzIOLngyLkNsaWVudExlZnRIABIhCgl0b19jbGllbnQYDCABKAsyDC54",
+            "Mi5Ub0NsaWVudEgAEhgKBGpvaW4YDSABKAsyCC54Mi5Kb2luSAASGgoFcHJv",
+            "YmUYDiABKAsyCS54Mi5Qcm9iZUgAEhoKBWlucHV0GBAgASgLMgkueDIuSW5w",
+            "dXRIABIWCgNtYXAYESABKAsyBy54Mi5NYXBIABIaCgVzcGxpdBgSIAEoCzIJ",
+            "LngyLlNwbGl0SAASGgoFbWVyZ2UYEyABKAsyCS54Mi5NZXJnZUgAEiUKC3pv",
+            "bmVfbGF5b3V0GBQgASgLMg4ueDIuWm9uZUxheW91dEgAEisKDmVudGl0eV9t",
+            "ZXNzYWdlGBUgASgLMhEueDIuRW50aXR5TWVzc2FnZUgAEi8KEHJlcXVlc3Rf",
+            "cmVqZWN0ZWQYFiABKAsyEy54Mi5SZXF1ZXN0UmVqZWN0ZWRIABIeCgdyZXBs",
+            "YWNlGBcgASgLMgsueDIuUmVwbGFjZUgAEisKDnNwYXduX3JlamVjdGVkGBgg",
+            "ASgLMhEueDIuU3Bhd25SZWplY3RlZEgAQgYKBGJvZHliBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -90,7 +90,7 @@ namespace X2 {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Spawns), global::X2.Spawns.Parser, new[]{ "Spawns_" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Spawned), global::X2.Spawned.Parser, new[]{ "Id" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.SpawnRejected), global::X2.SpawnRejected.Parser, new[]{ "Reason" }, null, new[]{ typeof(global::X2.SpawnRejected.Types.Reason) }, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Despawn), global::X2.Despawn.Parser, new[]{ "Id" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Despawn), global::X2.Despawn.Parser, new[]{ "Id", "Messages" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Input), global::X2.Input.Parser, new[]{ "Id", "Tick", "Contents" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.EntityMessage), global::X2.EntityMessage.Parser, new[]{ "Id", "Content", "FromClient" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.FromClient), global::X2.FromClient.Parser, new[]{ "Client", "Payload" }, null, null, null, null),
@@ -3256,7 +3256,9 @@ namespace X2 {
   }
 
   /// <summary>
-  /// hub→모든 node와 gw. Ordered. entity를 spawn한 클라이언트나 gw가 끊겨 지웠다.
+  /// node→hub. Unordered. 권한 node의 step이 그 entity를 지우기를 요청한다. messages는 그 step이 보낸 entity 메시지다.
+  /// hub는 id가 entity table에 있을 때만 id를 지우고 messages를 EntityMessage처럼 넘긴다. 없으면 요청과 messages를 모두 버린다(0030).
+  /// hub→모든 node와 gw. Ordered. id만 싣는다. entity를 지웠다(자기 despawn, 그 entity를 spawn한 클라이언트나 gw가 끊김).
   /// </summary>
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class Despawn : pb::IMessage<Despawn>
@@ -3294,6 +3296,7 @@ namespace X2 {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public Despawn(Despawn other) : this() {
       id_ = other.id_;
+      messages_ = other.messages_.Clone();
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -3315,6 +3318,17 @@ namespace X2 {
       }
     }
 
+    /// <summary>Field number for the "messages" field.</summary>
+    public const int MessagesFieldNumber = 2;
+    private static readonly pb::FieldCodec<global::X2.EntityMessage> _repeated_messages_codec
+        = pb::FieldCodec.ForMessage(18, global::X2.EntityMessage.Parser);
+    private readonly pbc::RepeatedField<global::X2.EntityMessage> messages_ = new pbc::RepeatedField<global::X2.EntityMessage>();
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<global::X2.EntityMessage> Messages {
+      get { return messages_; }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -3331,6 +3345,7 @@ namespace X2 {
         return true;
       }
       if (Id != other.Id) return false;
+      if(!messages_.Equals(other.messages_)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -3339,6 +3354,7 @@ namespace X2 {
     public override int GetHashCode() {
       int hash = 1;
       if (Id != 0) hash ^= Id.GetHashCode();
+      hash ^= messages_.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -3361,6 +3377,7 @@ namespace X2 {
         output.WriteRawTag(8);
         output.WriteUInt32(Id);
       }
+      messages_.WriteTo(output, _repeated_messages_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -3375,6 +3392,7 @@ namespace X2 {
         output.WriteRawTag(8);
         output.WriteUInt32(Id);
       }
+      messages_.WriteTo(ref output, _repeated_messages_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -3388,6 +3406,7 @@ namespace X2 {
       if (Id != 0) {
         size += 1 + pb::CodedOutputStream.ComputeUInt32Size(Id);
       }
+      size += messages_.CalculateSize(_repeated_messages_codec);
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -3403,6 +3422,7 @@ namespace X2 {
       if (other.Id != 0) {
         Id = other.Id;
       }
+      messages_.Add(other.messages_);
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -3426,6 +3446,10 @@ namespace X2 {
             Id = input.ReadUInt32();
             break;
           }
+          case 18: {
+            messages_.AddEntriesFrom(input, _repeated_messages_codec);
+            break;
+          }
         }
       }
     #endif
@@ -3447,6 +3471,10 @@ namespace X2 {
             break;
           case 8: {
             Id = input.ReadUInt32();
+            break;
+          }
+          case 18: {
+            messages_.AddEntriesFrom(ref input, _repeated_messages_codec);
             break;
           }
         }

@@ -15,9 +15,6 @@ pub(crate) fn drop_content() -> Bytes {
 }
 
 pub(crate) fn step(item: &mut Item, x: f32, y: f32, view: &View<Player>, out: &mut StepOutput) {
-    if item.consumed {
-        return;
-    }
     if let Some((_, id, _, _)) = nearest_living(view, x, y, 0.5, Player::is_player) {
         let heal = MessageContent {
             kind: Some(message_content::Kind::Heal(Heal {})),
@@ -28,5 +25,4 @@ pub(crate) fn step(item: &mut Item, x: f32, y: f32, view: &View<Player>, out: &m
         item.age += 1;
         out.despawn = item.age >= 600;
     }
-    item.consumed = out.despawn;
 }

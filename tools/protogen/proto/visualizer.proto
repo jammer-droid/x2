@@ -63,12 +63,10 @@ message Projectile {
   float dx = 2; // 발사 순간 정한 단위 방향
   float dy = 3;
   uint32 age = 4; // 날아간 tick 수
-  bool consumed = 5;
 }
 
 message Item {
   uint32 age = 1; // 떨어진 뒤 아무도 줍지 않은 tick 수
-  bool consumed = 2;
 }
 
 // 플레이어 입력의 내용 하나. Input.contents에 싣는다. 클라이언트가 그 tick에 누르고 있던 방향이다.

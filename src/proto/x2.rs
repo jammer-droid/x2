@@ -158,11 +158,15 @@ pub mod spawn_rejected {
         }
     }
 }
-/// hub→모든 node와 gw. Ordered. entity를 spawn한 클라이언트나 gw가 끊겨 지웠다.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+/// node→hub. Unordered. 권한 node의 step이 그 entity를 지우기를 요청한다. messages는 그 step이 보낸 entity 메시지다.
+/// hub는 id가 entity table에 있을 때만 id를 지우고 messages를 EntityMessage처럼 넘긴다. 없으면 요청과 messages를 모두 버린다(0030).
+/// hub→모든 node와 gw. Ordered. id만 싣는다. entity를 지웠다(자기 despawn, 그 entity를 spawn한 클라이언트나 gw가 끊김).
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Despawn {
     #[prost(uint32, tag = "1")]
     pub id: u32,
+    #[prost(message, repeated, tag = "2")]
+    pub messages: ::prost::alloc::vec::Vec<EntityMessage>,
 }
 /// 클라이언트→hub→권한 node. Unreliable. 클라이언트가 Spawned로 받은 id의 entity에 대해 로직 tick마다 보낸다(0018).
 /// tick은 가장 최근 내용의 tick 번호다. contents는 최근 tick들의 내용을 오래된 것부터 tick의 것까지 싣는다.

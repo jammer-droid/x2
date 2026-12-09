@@ -776,54 +776,6 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_of_a_consumed_item_or_projectile_cannot_trigger_it_again() {
-        let world = HashMap::from([(
-            3,
-            Entity::new(
-                32.,
-                40.,
-                Player {
-                    hp: 20,
-                    ..Default::default()
-                },
-            ),
-        )]);
-        let shot = crate::projectile::launch(8, Direction::Right, 1., 0.);
-        for mut entity in [
-            dropped_item(),
-            Visualizer.spawn(32., 40., shot, false, String::new()),
-        ] {
-            let (mut x, mut y) = (32., 40.);
-            let mut first = StepOutput::default();
-            Visualizer.step(
-                7,
-                &mut x,
-                &mut y,
-                &mut entity,
-                &View::new(&world, 100),
-                &mut first,
-            );
-            assert_eq!(first.messages.len(), 1);
-            assert!(first.despawn);
-
-            let mut copy = Player::decode(entity.encode_to_vec().as_slice()).unwrap();
-            let mut next = StepOutput::default();
-            Visualizer.step(
-                7,
-                &mut x,
-                &mut y,
-                &mut copy,
-                &View::new(&world, 101),
-                &mut next,
-            );
-            assert!(
-                next.messages.is_empty(),
-                "consumed entity sent another effect"
-            );
-        }
-    }
-
-    #[test]
     fn a_monster_cannot_keep_a_roaming_npc_outside_its_home_range() {
         let mut game = Visualizer;
         let request = Player {

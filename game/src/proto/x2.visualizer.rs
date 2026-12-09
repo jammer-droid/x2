@@ -116,16 +116,12 @@ pub struct Projectile {
     /// 날아간 tick 수
     #[prost(uint32, tag = "4")]
     pub age: u32,
-    #[prost(bool, tag = "5")]
-    pub consumed: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Item {
     /// 떨어진 뒤 아무도 줍지 않은 tick 수
     #[prost(uint32, tag = "1")]
     pub age: u32,
-    #[prost(bool, tag = "2")]
-    pub consumed: bool,
 }
 /// 플레이어 입력의 내용 하나. Input.contents에 싣는다. 클라이언트가 그 tick에 누르고 있던 방향이다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]

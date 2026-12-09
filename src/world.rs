@@ -85,19 +85,25 @@ pub struct StepOutput {
 }
 
 impl StepOutput {
+    /// 자기 despawn을 요청한 step의 entity 메시지는 따로 보내지 않고 Despawn에 실어, hub가 지운 요청의 것만 넘기게 한다.
+    /// 이양 중 두 node가 같은 entity를 각자 지워도 효과는 한 번이다. 묶음은 다른 메시지와 순서가 필요 없어 Unordered다(docs/adr/0030).
     fn take_requests(
         &mut self,
         id: u32,
         spawns: &mut Vec<((u32, usize), Spawn)>,
         sent: &mut Vec<(Channel, Body)>,
     ) -> bool {
-        for (id, content) in self.messages.drain(..) {
-            let m = EntityMessage {
-                id,
-                content,
-                from_client: false,
-            };
-            sent.push((Channel::Unordered, Body::EntityMessage(m)));
+        let messages = self.messages.drain(..).map(|(id, content)| EntityMessage {
+            id,
+            content,
+            from_client: false,
+        });
+        let despawn = std::mem::take(&mut self.despawn);
+        if despawn {
+            let messages = messages.collect();
+            sent.push((Channel::Unordered, Body::Despawn(Despawn { id, messages })));
+        } else {
+            sent.extend(messages.map(|m| (Channel::Unordered, Body::EntityMessage(m))));
         }
         for (i, (x, y, content)) in self.spawns.drain(..).enumerate() {
             let spawn = Spawn {
@@ -107,10 +113,6 @@ impl StepOutput {
                 ..Default::default()
             };
             spawns.push(((id, i), spawn));
-        }
-        let despawn = std::mem::take(&mut self.despawn);
-        if despawn {
-            sent.push((Channel::Ordered, Body::Despawn(Despawn { id })));
         }
         despawn
     }
@@ -513,11 +515,18 @@ pub async fn run<G: Game>(
                         }
                     }
                     for (id, x, y, state, despawn) in stepped.drain(..) {
+                        // 지우는 entity의 마지막 Update는 보내지 않는다. 클라이언트와 다른 node는 hub가 보내는 Despawn으로 지운다.
+                        if despawn {
+                            entities.remove(&id);
+                            sent_ticks.remove(&id);
+                            despawned.insert(id);
+                            continue;
+                        }
                         let e = entities.get_mut(&id).expect("stepped entities are held");
                         (e.x, e.y, e.state, e.tick) = (x, y, state, n);
                         // 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 보낸다.
                         // 넘었으면 쥐고 있던 내용을 버린다. 새 권한 node는 다음 입력에 겹쳐 실린 내용으로 메운다.
-                        let channel = if !despawn && inside(e.x, e.y) {
+                        let channel = if inside(e.x, e.y) {
                             Channel::Unreliable
                         } else {
                             e.inputs.clear();
@@ -528,12 +537,6 @@ pub async fn run<G: Game>(
                         e.state.encode(&mut buf).expect("BytesMut grows to fit");
                         if let Err(err) = hub.send(channel, buf.split().freeze()) {
                             warn!(id, error = %err, "send update failed");
-                        }
-                        if despawn {
-                            // 이양할 복제본도 소비 여부를 알도록 마지막 게임 상태를 Despawn보다 먼저 보낸다.
-                            entities.remove(&id);
-                            sent_ticks.remove(&id);
-                            despawned.insert(id);
                         }
                     }
                     spawns.sort_unstable_by_key(|&(order, _)| order);
@@ -857,6 +860,87 @@ mod tests {
             }
         }
         panic!("child did not observe its assigned id");
+    }
+
+    /// 지우는 entity의 Update와 따로 된 entity 메시지는 보내지 않는다. Despawn은 첫 step의 tick에, 다른 entity의 Update 뒤에 나간다.
+    #[tokio::test(start_paused = true)]
+    async fn a_self_despawn_carries_its_step_messages_instead_of_a_last_update() {
+        struct Pickup;
+        impl Game for Pickup {
+            type State = Count;
+            fn spawn(&mut self, _: f32, _: f32, _: Bytes, _: bool, _: String) -> Count {
+                Count::default()
+            }
+            fn input(&mut self, _: &mut Count, _: Bytes) {}
+            fn message(&mut self, _: &mut Count, _: Bytes, _: bool, _: u64) {}
+            fn step(
+                &mut self,
+                id: u32,
+                _: &mut f32,
+                _: &mut f32,
+                _: &mut Count,
+                _: &View<Count>,
+                out: &mut StepOutput,
+            ) {
+                if id == 1 {
+                    out.messages.push((2, Bytes::from_static(b"heal")));
+                    out.despawn = true;
+                }
+            }
+        }
+        let (mut hub, node) = start(Pickup);
+        let mut despawn = None;
+        let mut updates = 0;
+        while updates < 3 {
+            match handshake(
+                next(&mut hub).await,
+                WORLD_MAX,
+                &[(1, 1.0, 1.0), (2, 2.0, 1.0)],
+            ) {
+                Ok(reply) => {
+                    for body in reply {
+                        node.send(from_hub(body)).unwrap();
+                    }
+                }
+                Err(Body::Despawn(d)) => {
+                    assert!(despawn.is_none(), "despawned twice");
+                    despawn = Some(d);
+                }
+                Err(Body::Update(u)) => {
+                    assert_eq!(u.id, 2, "update of the despawned entity");
+                    updates += 1;
+                }
+                Err(b) => panic!("unexpected {b:?}"),
+            }
+        }
+        let heal = EntityMessage {
+            id: 2,
+            content: Bytes::from_static(b"heal"),
+            from_client: false,
+        };
+        assert_eq!(
+            despawn,
+            Some(Despawn {
+                id: 1,
+                messages: vec![heal]
+            })
+        );
+    }
+
+    /// 묶은 Despawn을 잃으면 효과도 despawn도 사라지므로, 순서는 없어도 ack까지 다시 보내는 채널로 보낸다.
+    #[test]
+    fn a_self_despawn_request_goes_on_a_reliable_unordered_channel() {
+        let mut out = StepOutput {
+            messages: vec![(2, Bytes::new())],
+            despawn: true,
+            ..Default::default()
+        };
+        let mut sent = Vec::new();
+        assert!(out.take_requests(1, &mut Vec::new(), &mut sent));
+        let [(channel, Body::Despawn(_))] = &sent[..] else {
+            panic!("expected one despawn, got {sent:?}")
+        };
+        assert_eq!(*channel, Channel::Unordered);
     }
 
     #[tokio::test(start_paused = true)]

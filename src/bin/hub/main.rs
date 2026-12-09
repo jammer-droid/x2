@@ -374,7 +374,7 @@ async fn run(
                             send(entities.node_spawn(request, zone, owner), &nodes, &gws);
                         }
                         Ok(Packet { body: Some(Body::Despawn(d)) }) => {
-                            send(entities.node_despawn(d.id, payload), &nodes, &gws);
+                            send(entities.node_despawn(&zones, d, payload, now_tick()), &nodes, &gws);
                         }
                         Ok(Packet {
                             body: Some(Body::EntityMessage(EntityMessage { id, .. })),
