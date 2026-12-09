@@ -152,7 +152,6 @@ public partial class X2Client
         return s.Append("]}").ToString();
     }
 
-    /// 구역 패널의 대기 node 줄과 구역 줄의 글.
     string ZonesJson() =>
         $"{{\"standby\":\"{standbyLabel.text}\",\"zones\":[{string.Join(",", zoneRows.Select(r => $"\"{r.text}\""))}]}}";
 

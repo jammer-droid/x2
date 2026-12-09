@@ -24,7 +24,6 @@ using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.Player
 /// 다른 entity는 받은 EntityState로 그린다. 플레이어는 닌자 캐릭터로 그린다.
 /// 다친 entity 위에는 HP 막대를 그리고, 죽은 entity는 되살아날 때까지 숨긴다. 내 플레이어가 되살아나면 그 자리에서 예측을 다시 시작한다.
 /// 서버 좌표 (x, y)를 Unity (x, y)에 그대로 놓는다. 서버 좌표 1이 타일 한 칸이다.
-/// M으로 맵 화면을 열고 Z로 사냥터 확대와 전체 보기를 전환한다. 측정 패널은 찍은 지점 둘레에 집 둘레 NPC를 spawn한다.
 /// 전체 맵 위에는 받은 구역 배치의 구역마다 범위의 테두리와 소유 node를, 패널에는 구역마다 소유 node와 entity 수를 적는다. 평소 화면에는 구역을 그리지 않는다.
 public partial class X2Client : MonoBehaviour
 {
@@ -173,7 +172,7 @@ public partial class X2Client : MonoBehaviour
     readonly ZoneView zones = new(); // 받은 구역 배치
     // 그리고 있는 구역과 이번 frame에 그릴 구역. 구역 번호 순이다.
     List<(ZoneInfo info, bool pending)> drawnZones = new(), shownZones = new();
-    readonly List<GameObject> zoneDrawings = new(); // 그리고 있는 구역의 테두리와 패널의 줄
+    readonly List<RectTransform> zoneLabels = new();
     readonly List<Text> zoneRows = new(); // 패널의 구역 줄. drawnZones 순서다.
     readonly Dictionary<uint, int> zoneEntities = new(); // 구역 번호 → 받은 EntityState의 구역 번호가 그것인 entity 수
     Text standbyLabel;
@@ -354,7 +353,6 @@ public partial class X2Client : MonoBehaviour
         Pick(new Vector2(at.x * view.Width, at.y * view.Height));
     }
 
-    /// 선택한 월드 좌표를 두 보기에서 같은 지점에 표시한다.
     void Pick(Vector2 at)
     {
         pickedAt = at;
@@ -584,8 +582,12 @@ public partial class X2Client : MonoBehaviour
         }
         if (on)
         {
-            if (zoomGrounds != grounds) drawnZones.Clear();
-            zoomGrounds = grounds;
+            if (zoomGrounds != grounds)
+            {
+                zoomGrounds = grounds;
+                for (int i = 0; i < zoneLabels.Count; i++)
+                    PlaceZoneLabel(zoneLabels[i], drawnZones[i].info);
+            }
             zoomLabel.text = grounds ? "전체 보기" : "사냥터 확대";
             float span = ZoomMax - ZoomMin;
             fullMap.rectTransform.anchorMin = grounds ? Vector2.one * (-ZoomMin / span) : Vector2.zero;
@@ -611,9 +613,9 @@ public partial class X2Client : MonoBehaviour
         if (!shownZones.SequenceEqual(drawnZones))
         {
             (drawnZones, shownZones) = (shownZones, drawnZones);
-            foreach (var drawing in zoneDrawings)
-                Destroy(drawing);
-            zoneDrawings.Clear();
+            foreach (var label in zoneLabels) Destroy(label.parent.gameObject);
+            foreach (var row in zoneRows) Destroy(row.transform.parent.gameObject);
+            zoneLabels.Clear();
             zoneRows.Clear();
             foreach (var (info, pending) in drawnZones)
                 DrawZone(info, pending);
@@ -645,11 +647,9 @@ public partial class X2Client : MonoBehaviour
         range.offsetMin = -Vector2.one * theme.scale / 2f;
         range.offsetMax = Vector2.one * theme.scale / 2f;
         var label = theme.Label(range, ZoneView.Label(info, pending));
-        label.rectTransform.anchorMin = label.rectTransform.anchorMax = label.rectTransform.pivot = Vector2.up;
-        if (zoomGrounds)
-            label.rectTransform.anchorMin = label.rectTransform.anchorMax = new Vector2(
-                Mathf.InverseLerp(info.XMin, info.XMax, Mathf.Max(info.XMin, ZoomMin)),
-                Mathf.InverseLerp(info.YMin, info.YMax, Mathf.Min(info.YMax, ZoomMax)));
+        label.rectTransform.pivot = Vector2.up;
+        PlaceZoneLabel(label.rectTransform, info);
+        zoneLabels.Add(label.rectTransform);
         var line = pending ? theme.fontSize + theme.spacing : 0;
         label.rectTransform.anchoredPosition = new Vector2(theme.padding, -theme.padding - line) * theme.scale;
         // 버튼을 줄의 앞에 두어 entity 수가 바뀌어도 제자리다.
@@ -662,9 +662,12 @@ public partial class X2Client : MonoBehaviour
             merge = theme.Button(row, "병합", () => PickMerge(zone, merge.GetComponentInChildren<Text>()));
         }
         zoneRows.Add(theme.Label(row, ""));
-        zoneDrawings.Add(border.gameObject);
-        zoneDrawings.Add(row.gameObject);
     }
+
+    void PlaceZoneLabel(RectTransform label, ZoneInfo info) =>
+        label.anchorMin = label.anchorMax = zoomGrounds
+            ? new Vector2(Mathf.InverseLerp(info.XMin, info.XMax, ZoomMin), Mathf.InverseLerp(info.YMin, info.YMax, ZoomMax))
+            : Vector2.up;
 
     void PickMerge(uint zone, Text label)
     {
