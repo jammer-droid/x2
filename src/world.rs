@@ -97,15 +97,56 @@ impl<S> Entity<S> {
     }
 }
 
+/// 격자 칸의 한 변. 게임이 쓰는 가장 큰 반경보다 커서, 반경 조회 하나가 축마다 많아야 3개의 격자 칸을 본다(GLOSSARY `격자 칸`).
+const CELL: f32 = 8.0;
+/// 월드 한 축의 격자 칸 수
+const CELLS: usize = (WORLD_MAX / CELL) as usize;
+
+/// 위치 v의 격자 칸 번호. 월드 끝 좌표는 마지막 격자 칸에 든다. 월드 밖은 가장자리 격자 칸에 붙인다.
+fn cell(v: f32) -> usize {
+    ((v / CELL) as usize).min(CELLS - 1)
+}
+
+/// 반경 조회가 보는 사각형을 반경보다 넓히는 몫. f32 거리 판정은 반올림으로 반경을 조금 넘는 entity도 들이는데,
+/// 월드 안의 좌표와 반경에서 그 몫은 1e-3보다 작다.
+const SLACK: f32 = 0.01;
+
 /// 월드 뷰: tick 번호 tick이 시작할 때 node가 든 entity들. 맡은 구역의 entity와 halo의 ghost다(docs/adr/0013, 0022).
+/// 반경 조회가 반경이 걸치는 격자 칸의 entity만 보도록, 만들 때 entity를 격자 칸 순서로 늘어놓는다.
 pub struct View<'a, S> {
-    entities: &'a HashMap<u32, Entity<S>>,
     tick: u64,
+    // 격자 칸 번호 y * CELLS + x 순서로 늘어놓은 entity. 한 행에서 이웃한 격자 칸들은 by_cell에서도 이웃한다.
+    by_cell: Vec<(u32, &'a Entity<S>)>,
+    // 격자 칸 c의 entity는 by_cell[starts[c]..starts[c + 1]]이다.
+    starts: Vec<u32>,
 }
 
 impl<'a, S> View<'a, S> {
     pub fn new(entities: &'a HashMap<u32, Entity<S>>, tick: u64) -> Self {
-        Self { entities, tick }
+        let index = |e: &Entity<S>| cell(e.y) * CELLS + cell(e.x);
+        // 격자 칸마다 세어 끝 위치를 구한 뒤, 끝에서부터 채우면 starts는 시작 위치가 된다.
+        let mut starts = vec![0u32; CELLS * CELLS + 1];
+        let mut by_cell = Vec::with_capacity(entities.len());
+        for (&id, e) in entities {
+            starts[index(e)] += 1;
+            by_cell.push((id, e));
+        }
+        let mut end = 0;
+        for s in &mut starts {
+            end += *s;
+            *s = end;
+        }
+        // 해시 순서로 채운 by_cell을 격자 칸 순서로 덮어쓴다.
+        for (&id, e) in entities {
+            let c = index(e);
+            starts[c] -= 1;
+            by_cell[starts[c] as usize] = (id, e);
+        }
+        Self {
+            tick,
+            by_cell,
+            starts,
+        }
     }
 
     /// 이 월드 뷰의 tick 번호. step이 움직이는 tick이다.
@@ -113,13 +154,18 @@ impl<'a, S> View<'a, S> {
         self.tick
     }
 
-    /// (x, y)에서 반경 r 안의 entity들의 id, 위치, 게임 상태. 찾는 쪽 자신도 든다.
+    /// (x, y)에서 반경 r 안의 entity들의 id, 위치, 게임 상태. 찾는 쪽 자신도 든다. 순서는 정하지 않는다.
     /// node는 halo까지만 들므로 r은 halo의 폭보다 좁게 잡는다(docs/adr/0022).
     pub fn near(&self, x: f32, y: f32, r: f32) -> impl Iterator<Item = (u32, f32, f32, &'a S)> {
-        self.entities
-            .iter()
+        let reach = r + SLACK;
+        let (x0, x1) = (cell(x - reach), cell(x + reach));
+        (cell(y - reach)..=cell(y + reach))
+            .flat_map(move |cy| {
+                let row = cy * CELLS;
+                &self.by_cell[self.starts[row + x0] as usize..self.starts[row + x1 + 1] as usize]
+            })
             .filter(move |(_, e)| (e.x - x).powi(2) + (e.y - y).powi(2) <= r * r)
-            .map(|(&id, e)| (id, e.x, e.y, &e.state))
+            .map(|&(id, e)| (id, e.x, e.y, &e.state))
     }
 }
 
@@ -441,7 +487,11 @@ pub async fn run<G: Game>(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::net::SocketAddr;
+
+    use rand::rngs::StdRng;
+    use rand::{RngExt, SeedableRng};
 
     use super::*;
     use crate::net::PeerId;
@@ -908,6 +958,119 @@ mod tests {
             };
             for body in reply {
                 to_node.send(from_hub(body)).unwrap();
+            }
+        }
+    }
+
+    fn near_ids(view: &View<()>, x: f32, y: f32, r: f32) -> BTreeSet<u32> {
+        view.near(x, y, r).map(|(id, ..)| id).collect()
+    }
+
+    fn world(entities: &[(u32, f32, f32)]) -> HashMap<u32, Entity<()>> {
+        entities
+            .iter()
+            .map(|&(id, x, y)| (id, Entity::new(x, y, ())))
+            .collect()
+    }
+
+    #[test]
+    fn near_finds_entities_at_or_within_r_across_grid_cell_edges() {
+        // (7, 8)은 격자 칸 경계 x = 8의 왼쪽, y = 8 위에 있다.
+        let entities = world(&[
+            (1, 7.0, 8.0),   // 찾는 쪽 자신
+            (2, 9.0, 8.0),   // x 경계 너머, 거리 정확히 2
+            (3, 9.01, 8.0),  // x 경계 너머, 2를 조금 넘는다
+            (4, 7.0, 6.0),   // y 경계 아래, 거리 정확히 2
+            (5, 8.5, 7.0),   // 대각선 이웃 격자 칸, 거리 약 1.8
+            (6, 8.5, 6.5),   // 대각선 이웃 격자 칸, 거리 약 2.1
+            (7, 16.0, 16.0), // 사각형 밖의 격자 칸
+        ]);
+        let view = View::new(&entities, 0);
+        assert_eq!(near_ids(&view, 7.0, 8.0, 2.0), BTreeSet::from([1, 2, 4, 5]));
+        assert_eq!(near_ids(&view, 7.0, 8.0, 0.0), BTreeSet::from([1]));
+        // 반경이 격자 칸 한 변보다 크다. (16, 16)까지는 약 12.04다.
+        assert_eq!(
+            near_ids(&view, 7.0, 8.0, 12.0),
+            BTreeSet::from([1, 2, 3, 4, 5, 6])
+        );
+        assert_eq!(
+            near_ids(&view, 7.0, 8.0, 12.1),
+            BTreeSet::from([1, 2, 3, 4, 5, 6, 7])
+        );
+        // (24, 16)과 x 거리 차이를 f32로 빼면 정확히 16이 되는, 경계 x = 8 바로 왼쪽의 entity
+        let edge = world(&[(1, 8.0_f32.next_down(), 16.0)]);
+        assert_eq!(
+            near_ids(&View::new(&edge, 0), 24.0, 16.0, 16.0),
+            BTreeSet::from([1])
+        );
+    }
+
+    #[test]
+    fn near_finds_entities_at_the_world_edges() {
+        let world = world(&[
+            (1, 0.0, 0.0),
+            (2, WORLD_MAX, WORLD_MAX),
+            (3, WORLD_MAX - 4.0, WORLD_MAX),
+            (4, WORLD_MAX, 0.0),
+        ]);
+        let view = View::new(&world, 0);
+        // 반경이 월드 밖으로 나간다.
+        assert_eq!(near_ids(&view, 1.0, 1.0, 6.0), BTreeSet::from([1]));
+        assert_eq!(
+            near_ids(&view, WORLD_MAX - 1.0, WORLD_MAX - 1.0, 6.0),
+            BTreeSet::from([2, 3])
+        );
+        assert_eq!(
+            near_ids(&view, WORLD_MAX, WORLD_MAX, 0.0),
+            BTreeSet::from([2])
+        );
+        assert_eq!(near_ids(&view, WORLD_MAX, 3.0, 3.0), BTreeSet::from([4]));
+        assert!(near_ids(&View::new(&HashMap::new(), 0), 500.0, 500.0, 6.0).is_empty());
+    }
+
+    #[test]
+    fn near_matches_measuring_every_entity() {
+        let mut rng = StdRng::seed_from_u64(203);
+        // 월드 전체에 흩은 entity와, 격자 칸 경계 위와 바로 양옆의 entity
+        let mut points: Vec<(f32, f32)> = (0..2000)
+            .map(|_| {
+                (
+                    rng.random_range(0.0..=WORLD_MAX),
+                    rng.random_range(0.0..=WORLD_MAX),
+                )
+            })
+            .collect();
+        for _ in 0..1000 {
+            let edge = |rng: &mut StdRng| {
+                let v = CELL * rng.random_range(0..=CELLS) as f32;
+                let v = [v - 0.01, v.next_down(), v, v.next_up(), v + 0.01][rng.random_range(0..5)];
+                v.clamp(0.0, WORLD_MAX)
+            };
+            points.push((edge(&mut rng), edge(&mut rng)));
+        }
+        let world: HashMap<u32, Entity<()>> = points
+            .iter()
+            .enumerate()
+            .map(|(id, &(x, y))| (id as u32, Entity::new(x, y, ())))
+            .collect();
+        let view = View::new(&world, 0);
+        for i in 0..500 {
+            // 반은 entity 자리에서, 반은 아무 데서나 찾는다.
+            let (x, y) = if i % 2 == 0 {
+                points[rng.random_range(0..points.len())]
+            } else {
+                (
+                    rng.random_range(0.0..=WORLD_MAX),
+                    rng.random_range(0.0..=WORLD_MAX),
+                )
+            };
+            for r in [0.0, 1.0, 1.5, 2.0, 6.0, 8.0, 13.0, 40.0] {
+                let all: BTreeSet<u32> = world
+                    .iter()
+                    .filter(|(_, e)| (e.x - x).powi(2) + (e.y - y).powi(2) <= r * r)
+                    .map(|(&id, _)| id)
+                    .collect();
+                assert_eq!(near_ids(&view, x, y, r), all, "near({x}, {y}, {r})");
             }
         }
     }
