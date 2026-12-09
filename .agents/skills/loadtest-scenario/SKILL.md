@@ -91,7 +91,7 @@ python3 loadtest/lt.py run loadtest/scenarios/<이름>.toml [--record]
 - `report.html`의 경로가 나오면 종료 코드가 1(판정 실패)이어도 6으로 간다.
 - 녹화했으면 자막과 그 확인은 `annotate-recording` 스킬을 따른다.
 
-끝: 실행 디렉터리(`loadtest/runs/<시각>-<이름>/`)에 `run.json`과 `report.html`이 있다.
+끝: 실행 디렉터리(`loadtest/runs/<시각>/`)에 `run.json`과 `report.html`이 있다.
 
 ## 6. 리포트 확인
 
