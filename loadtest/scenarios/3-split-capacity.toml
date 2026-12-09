@@ -178,7 +178,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "충족"
-text = "1단계 · 시작: 구역 하나, 소유 node 하나, 대기 node 둘"
+text = "1단계 · 시작: 구역 한 개를 소유 node 한 개가 맡고, 대기 node 두 개가 기다립니다"
 pause = 2
 
 # 요청한 수보다 적게 생기고 단계가 갈수록 준다(첫 실행에서 934, 926, 911, 898). 대기 조건은 spawn이 끝났는지만 가르도록 넉넉히 잡는다.
@@ -193,11 +193,11 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "2단계 · NPC 1000을 16곳에 더 spawn한다"
+text = "2단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "2단계 · Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 본다"
+text = "2단계 · Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
 pause = 2
 
 [[steps]]
@@ -210,11 +210,11 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "3단계 · NPC 1000을 16곳에 더 spawn한다"
+text = "3단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "3단계 · Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 본다"
+text = "3단계 · Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
 pause = 2
 
 [[steps]]
@@ -227,11 +227,11 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "4단계 · NPC 1000을 16곳에 더 spawn한다"
+text = "4단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "4단계 · Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 본다"
+text = "4단계 · Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
 pause = 2
 
 # 분할 단계도 hold를 spawn 단계와 같게 둬, 측정 구간이 이양 직후 솟는 값을 담는다.
@@ -245,12 +245,12 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "5단계 · 구역 0을 분할한다. 이양 중 hub가 not_authority로 버리니 Update 비율은 판정하지 않는다"
+text = "5단계 · 구역 0을 분할합니다. 이양 중 hub가 not_authority로 버려 Update 비율은 판정하지 않습니다"
 pause = 2
 
 [[steps.captions]]
 at = "충족"
-text = "5단계 · 분할됨: 구역 둘, 소유 node 둘. 구역 배치와 CPU 막대에서 node 둘을 본다"
+text = "5단계 · 분할돼 구역 두 개를 소유 node 두 개가 맡습니다. 구역 배치와 CPU 막대에서 node 두 개를 봅니다"
 pause = 3
 
 [[steps]]
@@ -263,11 +263,11 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "6단계 · NPC 1000을 16곳에 더 spawn한다"
+text = "6단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "6단계 · 소유 node 둘. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 본다"
+text = "6단계 · 소유 node 두 개가 맡습니다. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
 pause = 2
 
 [[steps]]
@@ -280,11 +280,11 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "7단계 · NPC 1000을 16곳에 더 spawn한다"
+text = "7단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "7단계 · 소유 node 둘. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 본다"
+text = "7단계 · 소유 node 두 개가 맡습니다. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
 pause = 2
 
 [[steps]]
@@ -297,11 +297,11 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "8단계 · NPC 1000을 16곳에 더 spawn한다"
+text = "8단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "8단계 · 소유 node 둘. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 본다"
+text = "8단계 · 소유 node 두 개가 맡습니다. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
 pause = 2
 
 [[steps]]
@@ -314,11 +314,11 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "9단계 · NPC 1000을 16곳에 더 spawn한다"
+text = "9단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "9단계 · 소유 node 둘. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 본다"
+text = "9단계 · 소유 node 두 개가 맡습니다. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
 pause = 2
 
 [[steps]]
@@ -331,11 +331,11 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "10단계 · NPC 1000을 16곳에 더 spawn한다"
+text = "10단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "10단계 · 소유 node 둘. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 본다"
+text = "10단계 · 소유 node 두 개가 맡습니다. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
 pause = 2
 
 [[steps]]
@@ -348,11 +348,11 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "11단계 · NPC 1000을 16곳에 더 spawn한다"
+text = "11단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "11단계 · 소유 node 둘. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 본다"
+text = "11단계 · 소유 node 두 개가 맡습니다. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
 pause = 2
 
 [[steps]]
@@ -365,9 +365,9 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "12단계 · NPC 1000을 16곳에 더 spawn한다"
+text = "12단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "12단계 · 소유 node 둘. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 본다"
+text = "12단계 · 소유 node 두 개가 맡습니다. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
 pause = 2
