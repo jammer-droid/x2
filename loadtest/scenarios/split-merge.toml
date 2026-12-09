@@ -93,7 +93,8 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "충족"
-text = "구역 하나를 소유 node 하나가 맡고, 대기 node 둘이 기다린다"
+text = "1단계 · 시작: 구역 하나를 소유 node 하나가 맡고, 대기 node 둘이 기다린다"
+pause = 2
 
 # 클라이언트는 걸어서 닿지 못하는 자리에는 spawn을 요청하지 않아, 요청한 수보다 적게 생긴다.
 [[steps]]
@@ -105,7 +106,13 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "요청"
-text = "NPC 200을 월드의 16곳에 나눠 spawn한다"
+text = "2단계 · NPC 200을 월드의 16곳에 나눠 spawn한다"
+pause = 2
+
+[[steps.captions]]
+at = "충족"
+text = "2단계 · 분할 전: 구역 하나, 소유 node 하나가 NPC를 모두 맡는다"
+pause = 3
 
 [[steps]]
 request = "split 0"
@@ -116,12 +123,12 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "요청"
-text = "구역 0을 분할한다"
+text = "3단계 · 구역 0을 분할한다"
 pause = 2
 
 [[steps.captions]]
 at = "충족"
-text = "구역이 둘이 됐다. 전체 entity 수와 tick 공백을 본다"
+text = "3단계 · 분할됨: 구역 둘, 소유 node 둘. 전체 entity 수와 tick 공백을 본다"
 pause = 3
 
 # 병합은 대기 node 하나를 쓴다. hub가 분할에 쓴 둘을 다시 채울 때까지 기다린다.
@@ -133,7 +140,8 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "충족"
-text = "hub가 분할에 쓴 대기 node 둘을 다시 채웠다"
+text = "4단계 · 분할 뒤: hub가 분할에 쓴 대기 node 둘을 다시 채웠다"
+pause = 2
 
 [[steps]]
 request = "merge 1 2"
@@ -144,10 +152,10 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "요청"
-text = "구역 1과 2를 병합한다"
+text = "5단계 · 구역 1과 2를 병합한다"
 pause = 2
 
 [[steps.captions]]
 at = "충족"
-text = "다시 구역 하나가 됐다"
+text = "5단계 · 병합됨: 다시 구역 하나, 소유 node 하나. 전체 entity 수와 tick 공백을 본다"
 pause = 3
