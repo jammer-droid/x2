@@ -37,7 +37,8 @@ public sealed class EntityPictures
         const float BarHeight = 0.15f;
         public string Nickname { get; }
         public uint SpriteNumber { get; }
-        readonly bool lunges;
+        readonly MonsterSpec monster;
+        readonly LineRenderer ring;
         public EntityView Received { get; }
         internal Kind Kind { get; }
         readonly MapView view;
@@ -52,12 +53,31 @@ public sealed class EntityPictures
             Kind = kind;
             Nickname = player.Nickname;
             SpriteNumber = player.Sprite;
-            lunges = kind == Kind.Monster;
+            monster = player.Monster is Monster m ? view.Monsters[(int)m.Species] : null;
             this.view = view;
             this.walk = walk;
             this.slashes = slashes;
             body = new GameObject($"entity {id}").AddComponent<SpriteRenderer>();
             body.sortingOrder = 2;
+            if (monster != null && monster.Attack != MonsterAttack.Melee)
+            {
+                bool area = monster.Attack == MonsterAttack.Area;
+                ring = new GameObject(area ? "area" : "impact").AddComponent<LineRenderer>();
+                ring.transform.SetParent(body.transform, false);
+                ring.sharedMaterial = body.sharedMaterial;
+                ring.sortingOrder = area ? 1 : 3;
+                ring.useWorldSpace = false;
+                ring.loop = true;
+                ring.widthMultiplier = 0.1f;
+                ring.startColor = ring.endColor = area ? new Color(1f, 0.45f, 0f) : Color.cyan;
+                ring.positionCount = area ? 48 : 4;
+                for (int i = 0; i < ring.positionCount; i++)
+                {
+                    var angle = i * (2 * Mathf.PI / ring.positionCount);
+                    ring.SetPosition(i, new Vector3(Mathf.Cos(angle), Mathf.Sin(angle)) * (area ? monster.Radius : 1));
+                }
+                ring.enabled = false;
+            }
             if (kind != Kind.Monster)
             {
                 var label = new GameObject("name").AddComponent<TextMesh>();
@@ -107,7 +127,7 @@ public sealed class EntityPictures
         {
             var hp = Received.Hp;
             var bodyPosition = position;
-            var distance = lunges && hp > 0 ? Received.LungeDistance(attacked) : 0f;
+            var distance = monster?.Attack == MonsterAttack.Melee && hp > 0 ? Received.LungeDistance(attacked) : 0f;
             body.color = distance < 0 ? new Color(1f, 0.55f, 0.3f) : Color.white;
             if (distance != 0)
             {
@@ -117,6 +137,21 @@ public sealed class EntityPictures
             body.transform.position = bodyPosition;
             body.sprite = walk[facing.WalkFrame(now)];
             body.enabled = Received.BodyVisible(now);
+            if (ring != null)
+            {
+                if (monster.Attack == MonsterAttack.Area)
+                    ring.enabled = hp > 0 && attacked < 0;
+                else
+                {
+                    var impact = Received.Impact;
+                    ring.enabled = impact != null && attacked >= 0 && attacked < view.AttackTicks;
+                    if (ring.enabled)
+                    {
+                        ring.transform.position = new Vector3(impact.X, impact.Y);
+                        ring.transform.localScale = Vector3.one * (0.2f + 0.6f * attacked / view.AttackTicks);
+                    }
+                }
+            }
             if (slash != null)
             {
                 var frame = (int)(attacked / view.AttackTicks * slashes.Length);
@@ -132,7 +167,7 @@ public sealed class EntityPictures
             hpBack.enabled = hpFill.enabled = hp > 0;
             if (nameRenderer != null)
                 nameRenderer.enabled = hp > 0;
-            hpFill.transform.localScale = new Vector3((float)hp / view.MaxHp, BarHeight, 1);
+            hpFill.transform.localScale = new Vector3((float)hp / (monster?.MaxHp ?? view.MaxHp), BarHeight, 1);
             marker.enabled = hp > 0;
             if (mapOpen)
             {

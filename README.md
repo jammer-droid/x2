@@ -66,4 +66,5 @@ flowchart LR
 ## 사용한 에셋
 
 - 스프라이트(`Assets/Tiles`, `Assets/Characters`, `Assets/Creatures`, `Assets/Effects`)와 공격·피격 효과음(`Assets/Audio/Slash.wav`, `Assets/Audio/Hit1.wav`): Pixel-Boy와 AAA의 [Ninja Adventure pack](https://pixel-boy.itch.io/ninja-adventure-asset-pack), CC0.
+  - 몬스터 그림은 팩의 `Actor/Monster`에서 가져왔다. 근접은 Snake, 원거리는 Eye, 범위는 Bear다.
 - UI 글꼴 Galmuri11: [SIL OFL 1.1](client/x2-visualizer/Assets/UI/Galmuri/LICENSE.txt).

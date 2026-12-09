@@ -1,10 +1,10 @@
 use x2::SIM_TICK;
 use x2::world::View;
 
-use crate::combat::{MONSTER_REACH, REACH};
+use crate::combat::REACH;
 use crate::map::ground_bounds;
 use crate::movement::{Movement, SPEED, WORLD, toward, try_step};
-use crate::proto::{Direction, Player, player::Kind as EntityKind};
+use crate::proto::{Direction, MonsterAttack, Player, player::Kind as EntityKind};
 use crate::visualizer::{NPC_ROAM, xorshift};
 
 /// NPC가 걷는 속도
@@ -78,8 +78,14 @@ pub(crate) fn decide(
         if let Some((target, dx, dy)) = chased {
             monster.target = Some(target);
             player.direction = heading(dx, dy) as i32;
-            stride = (dx.abs().max(dy.abs()) - HOLD).clamp(0.0, stride);
-            attack_if_stopped = Some((dx, dy));
+            let spec = monster.species().spec();
+            let in_range = dx * dx + dy * dy <= spec.radius * spec.radius;
+            stride = if in_range && spec.attack() != MonsterAttack::Melee {
+                0.
+            } else {
+                (dx.abs().max(dy.abs()) - HOLD).clamp(0.0, stride)
+            };
+            attack_if_stopped = Some(in_range);
         } else {
             monster.target = None;
             let ground = ground_bounds(monster.ground);
@@ -102,10 +108,10 @@ pub(crate) fn decide(
     }
     let to = try_step(from, player.direction(), stride, movement, view).unwrap_or(from);
     if to == from
-        && let Some((dx, dy)) = attack_if_stopped
+        && let Some(in_range) = attack_if_stopped
     {
         player.direction = Direction::None as i32;
-        if dx.hypot(dy) <= MONSTER_REACH {
+        if in_range {
             return Action::PrepareStrike;
         }
     }

@@ -7,7 +7,7 @@ use x2::SIM_TICK;
 use x2::proto::{Spawn, Spawns};
 use x2::world::WORLD_MAX;
 
-use crate::combat::{ATTACK_TICKS, MONSTER_PREPARE_TICKS};
+use crate::combat::ATTACK_TICKS;
 use crate::movement::{NPC_SPACING, SPEED};
 use crate::proto::TileKind::{self, *};
 use crate::proto::{
@@ -41,12 +41,14 @@ const VILLAGE: i32 = 26;
 /// 마을 한가운데에서 광장 끝까지의 칸 수
 const PLAZA: i32 = 6;
 // 처음 둘은 구역 경계 x=500, y=500에 걸친다. id는 목록 순서와 독립이다.
-const GROUNDS: [HuntingGround; 5] = [
+const GROUNDS: [HuntingGround; 7] = [
     ground(0, (470., 370., 530., 420.), MonsterSpecies::Melee, 0, 6),
     ground(1, (560., 470., 640., 530.), MonsterSpecies::Melee, 0, 6),
     ground(2, (300., 300., 360., 360.), MonsterSpecies::Melee, 0, 6),
     ground(3, (630., 630., 690., 690.), MonsterSpecies::Melee, 0, 6),
     ground(4, (480., 524., 520., 560.), MonsterSpecies::Melee, 0, 6),
+    ground(5, (528., 489., 548., 501.), MonsterSpecies::Ranged, 1, 6),
+    ground(6, (442., 489., 462., 501.), MonsterSpecies::Area, 2, 6),
 ];
 
 const fn ground(
@@ -112,7 +114,10 @@ fn generate_with(grounds: &[HuntingGround]) -> MapContent {
         speed: SPEED,
         sim_tick: SIM_TICK.as_secs_f32(),
         attack_ticks: ATTACK_TICKS as u32,
-        monster_prepare_ticks: MONSTER_PREPARE_TICKS as u32,
+        monsters: (0..)
+            .map_while(|i| MonsterSpecies::try_from(i).ok())
+            .map(MonsterSpecies::spec)
+            .collect(),
         max_hp: MAX_HP,
         exp_segment: EXP_SEGMENT,
         npc_spacing: NPC_SPACING,

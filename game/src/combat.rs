@@ -7,13 +7,14 @@ use crate::map::{START, blocked};
 use crate::movement::{Movement, WORLD, toward, try_step};
 use crate::proto::message_content::Kind;
 use crate::proto::player::Kind as EntityKind;
-use crate::proto::{Damage, Direction, Kill, MessageContent, Player};
+use crate::proto::{
+    Damage, Direction, Impact, Kill, MessageContent, MonsterAttack, MonsterSpec, MonsterSpecies,
+    Player,
+};
 use crate::visualizer::{MAX_HP, NPC_ROAM, xorshift};
 
 /// 플레이어와 NPC의 공격이 닿는 반경. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다(docs/adr/0022).
 pub(crate) const REACH: f32 = 2.0;
-/// 멈춰 선 몬스터의 공격이 닿는 반경. 한 칸 대각선도 닿는다.
-pub(crate) const MONSTER_REACH: f32 = 1.5;
 const KNOCKBACK_DISTANCE: f32 = 1.0;
 /// 몬스터 한 마리를 잡은 플레이어가 얻는 경험치
 pub(crate) const KILL_EXP: u32 = 10;
@@ -27,7 +28,44 @@ pub(crate) const RESPAWN_TICKS: u64 = 60;
 /// 공격이 이어지는 tick 수. 맵 파일에 실어 클라이언트도 이 동안 그린다.
 pub(crate) const ATTACK_TICKS: u64 = 8;
 
-pub(crate) const MONSTER_PREPARE_TICKS: u64 = 10;
+impl MonsterSpecies {
+    pub(crate) const fn spec(self) -> MonsterSpec {
+        const MELEE: MonsterSpec = MonsterSpec {
+            attack: MonsterAttack::Melee as i32,
+            radius: 1.5,
+            prepare_ticks: 10,
+            damage: DAMAGE,
+            max_hp: MAX_HP,
+            respawn_ticks: RESPAWN_TICKS,
+        };
+        match self {
+            Self::Melee => MELEE,
+            Self::Ranged => MonsterSpec {
+                attack: MonsterAttack::Ranged as i32,
+                radius: 5.,
+                ..MELEE
+            },
+            Self::Area => MonsterSpec {
+                attack: MonsterAttack::Area as i32,
+                radius: 2.5,
+                prepare_ticks: 20,
+                ..MELEE
+            },
+        }
+    }
+}
+
+impl Player {
+    pub(crate) fn max_hp(&self) -> u32 {
+        self.monster().map_or(MAX_HP, |m| m.species().spec().max_hp)
+    }
+
+    fn respawn_ticks(&self) -> u64 {
+        self.monster()
+            .map_or(RESPAWN_TICKS, |m| m.species().spec().respawn_ticks)
+    }
+}
+
 /// 몬스터가 공격 준비를 마치고 반격할 수 있도록 NPC는 다음 공격까지 더 오래 기다린다.
 const NPC_ATTACK_INTERVAL: u64 = 20;
 
@@ -80,10 +118,10 @@ pub(crate) fn start(player: &mut Player, tick: u64, attack: Attack<'_>) {
         } => {
             player.direction = Direction::None as i32;
             player.facing = direction as i32;
-            out.push((target, damage(id, direction)));
+            out.push((target, damage(id, direction, DAMAGE)));
             0
         }
-        Attack::Monster => MONSTER_PREPARE_TICKS,
+        Attack::Monster => player.monster().unwrap().species().spec().prepare_ticks,
     };
     start_attack(player, tick, prepare);
 }
@@ -92,6 +130,7 @@ fn start_attack(player: &mut Player, tick: u64, prepare_ticks: u64) {
     player.attack_hit_at = Some(tick + prepare_ticks);
     if let Some(EntityKind::Monster(monster)) = &mut player.kind {
         monster.attack_target = monster.target;
+        monster.impact = None;
     }
 }
 
@@ -107,7 +146,7 @@ fn apply_damage(player: &mut Player, damage: Damage, tick: u64) {
     if player.hp == 0 || tick < player.invulnerable_until {
         return;
     }
-    player.hp = player.hp.saturating_sub(DAMAGE);
+    player.hp = player.hp.saturating_sub(damage.amount);
     let preparing = attack_phase(player, tick) == AttackPhase::Preparing;
     if let Some(EntityKind::Monster(monster)) = &mut player.kind {
         // 같은 tick의 취소는 메시지 순서가 아니라 공격자 id로 밀릴 쪽을 정한다.
@@ -127,19 +166,19 @@ fn apply_damage(player: &mut Player, damage: Damage, tick: u64) {
         player.invulnerable_until = tick + INVULNERABLE_TICKS;
     }
     if player.hp == 0 {
-        player.respawn_at = tick + RESPAWN_TICKS;
+        player.respawn_at = tick + player.respawn_ticks();
     }
 }
 
 fn died_this_tick(player: &Player, tick: u64) -> bool {
-    player.hp == 0 && player.respawn_at == tick + RESPAWN_TICKS
+    player.hp == 0 && player.respawn_at == tick + player.respawn_ticks()
 }
 
 fn respawn_if_due(player: &mut Player, tick: u64) -> bool {
     if player.hp != 0 || tick < player.respawn_at {
         return false;
     }
-    player.hp = MAX_HP;
+    player.hp = player.max_hp();
     if let Some(EntityKind::Monster(monster)) = &mut player.kind {
         monster.target = None;
     }
@@ -190,6 +229,7 @@ pub(crate) fn step(
     }
 
     let phase = attack_phase(player, tick);
+    let facing = player.facing();
     if let Some(EntityKind::Monster(monster)) = &mut player.kind {
         let direction = monster.knockback();
         if direction != Direction::None {
@@ -208,22 +248,43 @@ pub(crate) fn step(
         if phase == AttackPhase::Hit
             && let Some(target) = monster.attack_target.take()
         {
-            let (fx, fy) = toward(player.facing());
-            if view.near(*x, *y, MONSTER_REACH).any(|(id, tx, ty, p)| {
-                id == target && p.hp > 0 && (tx - *x) * fx + (ty - *y) * fy > 0.0
-            }) {
-                out.push((target, damage(id, player.facing())));
+            let spec = monster.species().spec();
+            let attack = spec.attack();
+            let (fx, fy) = toward(facing);
+            let mut hit = None;
+            for (other, tx, ty, p) in view.near(*x, *y, spec.radius) {
+                if p.hp == 0 {
+                    continue;
+                }
+                let hits = match attack {
+                    MonsterAttack::Area => p.kind.is_none(),
+                    MonsterAttack::Ranged => other == target,
+                    MonsterAttack::Melee => other == target && (tx - *x) * fx + (ty - *y) * fy > 0.,
+                };
+                if hits {
+                    out.push((
+                        other,
+                        hit.get_or_insert_with(|| damage(id, facing, spec.damage))
+                            .clone(),
+                    ));
+                    if attack == MonsterAttack::Ranged {
+                        monster.impact = Some(Impact { x: tx, y: ty });
+                    }
+                    if attack != MonsterAttack::Area {
+                        break;
+                    }
+                }
             }
         }
     } else if phase == AttackPhase::Hit {
-        let facing = player.facing();
         let (fx, fy) = toward(facing);
         let mut hit = None;
         for (target, tx, ty, other) in view.near(*x, *y, REACH) {
             if other.is_monster() && other.hp > 0 && (tx - *x) * fx + (ty - *y) * fy > 0.0 {
                 out.push((
                     target,
-                    hit.get_or_insert_with(|| damage(id, facing)).clone(),
+                    hit.get_or_insert_with(|| damage(id, facing, DAMAGE))
+                        .clone(),
                 ));
             }
         }
@@ -235,11 +296,12 @@ pub(crate) fn step(
     false
 }
 
-pub(crate) fn damage(id: u32, facing: Direction) -> Bytes {
+pub(crate) fn damage(id: u32, facing: Direction, amount: u32) -> Bytes {
     MessageContent {
         kind: Some(Kind::Damage(Damage {
             from: id,
             facing: facing as i32,
+            amount,
         })),
     }
     .encode_to_vec()
@@ -263,6 +325,7 @@ mod tests {
         Damage {
             from,
             facing: Direction::Right as i32,
+            amount: DAMAGE,
         }
     }
 
