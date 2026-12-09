@@ -5,7 +5,7 @@ hub, gw, node, 컨트롤러를 프로세스마다 Linux 컨테이너로 실행�
 - 바이너리는 `cargo zigbuild`로 만든 `target/aarch64-unknown-linux-gnu/release`를 컨테이너에 마운트한다. 처음 한 번 `rustup target add aarch64-unknown-linux-gnu`.
 - 설정은 `loadtest/config/`에 있다. bind는 `0.0.0.0`, 붙는 주소의 호스트 이름은 compose 서비스 이름이다.
 - 같은 compose에서 Prometheus(`loadtest/prometheus.yml`)와 Grafana가 뜬다. 주소는 로컬 지표와 같다(`docs/guide/monitoring.md`). `monitoring/compose.yaml`과 포트가 겹쳐 하나씩 띄운다.
-- 호스트의 Unity 클라이언트는 `<VM 주소>:9003`으로 연결된다. VM 주소는 `colima start --network-address`로 띄운 VM의 `colima list` ADDRESS다.
+- 호스트의 Unity 클라이언트와 봇 발생기는 `<VM 주소>:9003`으로 연결된다. VM 주소는 `colima start --network-address`로 띄운 VM의 `colima list` ADDRESS다.
 - [분할]과 [병합]은 게임 주소 대신 hub의 TCP 관리자용 경로를 쓴다. [병합]은 합칠 두 구역의 줄에서 차례로 누른다. compose는 이 포트를 루프백에만 열며, Unity의 Operator Host와 Operator Port 기본값은 `127.0.0.1`, `9004`다.
 - gw는 로컬 실행과 같은 맵(`config/map.bin`)을 보내고, hub는 같은 spawn 목록(`config/spawns.bin`)을 읽는다. `batch_check`가 세는 EntityState에는 그 NPC와 몬스터의 것도 들어간다.
 - hub는 Docker 소켓으로 미리 만든 node-0~7 가운데 멈춘 것을 시작한다. 처음에는 구역 하나의 소유 node와 대기 node 둘을 띄우고, 분할/병합 뒤에도 이 여덟 안에서 대기 node를 채운다(docs/adr/0025).
@@ -34,6 +34,8 @@ docker compose -f loadtest/compose.yaml down
 
 - VM은 6 CPU, 2 GiB로 띄운다(`colima start --cpu 6 --memory 2 --network-address`). hub, gw, node는 각각 CPU 1로 제한한다. 6은 hub 1, gw 1, 부하를 받는 node 2에 Prometheus와 Grafana의 여유 2를 더한 수다.
 - 클라이언트는 Unity Editor를 연 채로 `unity command build run --output-path Build/x2.app --confirm`으로 빌드한다. 다른 자리의 빌드는 `--client`로 가리킨다.
+- `spawn N`은 Unity 하나가 NPC N개를 더한다. `bots N`은 호스트의 봇 발생기가 목표 동접 수 N(0~256)에 맞춰 봇을 붙이거나 끊는다. 실행기는 `wait`뿐 아니라 spawn과 시계 맞추기를 마친 봇 수(`bots_ready`)가 N인지 확인한다.
+- 부하 테스트의 Prometheus는 호스트의 봇 발생기(`host.docker.internal:9120`)를 매초 읽는다. 시나리오의 지표 식에서 `rate(process_cpu_seconds_total{process="bots"}[$window]) * 100`으로 CPU 사용률을, `bot_entity_states_received_total`로 받은 `EntityState` 누계를 읽는다.
 - 실행기는 환경을 내렸다가 다시 띄우며 시작하고, 끝난 뒤에는 띄워 둔다.
 - 실행기는 클라이언트, Grafana 키오스크, `logs/compose.log`를 따라가는 Terminal을 맥북 내장 화면에 나눠 놓고(실행 화면) 실행이 끝나면 닫는다. 실행하는 동안 내장 화면은 시험이 차지한다. 실행기를 띄우는 터미널 앱에 손쉬운 사용과 화면 기록 권한을 한 번 준다.
 - 시나리오 단계에 `capture = ["화면", "클라이언트", "대시보드", "로그"]` 가운데 대상을 적으면, 그 단계의 측정 구간이 끝난 때 대상을 찍어 `captures/<단계 번호>-<대상>.png`로 남기고 리포트의 "단계 · 캡처와 그래프"에 싣는다. `charts = ["지표명"]`을 적으면 그 지표를 측정 구간 동안 초마다 읽어 같은 자리에 측정 구간의 시작부터 끝까지 그래프로 싣는다.
@@ -42,6 +44,7 @@ docker compose -f loadtest/compose.yaml down
 ```sh
 cargo zigbuild --release --target aarch64-unknown-linux-gnu --bins
 cargo build --release --example gw_client   # load 요청이 띄우는 부하 전용 클라이언트(호스트용)
+cargo build --release -p x2-game --bin bots # bots 요청이 띄우는 봇 발생기(호스트용)
 python3 loadtest/lt.py run loadtest/scenarios/1-1-split-merge.toml
 python3 loadtest/lt.py run loadtest/scenarios/1-1-split-merge.toml --record   # 화면 녹화를 함께 남긴다
 python3 loadtest/lt.py report loadtest/runs/<실행 디렉터리>   # 리포트만 다시 만든다

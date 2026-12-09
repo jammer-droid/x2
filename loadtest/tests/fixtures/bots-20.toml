@@ -1,0 +1,55 @@
+name = "봇 발생기 연결 확인"
+question = "실행기가 봇 20개를 붙이고 Prometheus에서 발생기 지표를 읽는가?"
+kind = "verify"
+terms = ["봇 발생기"]
+
+[run]
+limits = "부하 테스트 VM 기본값"
+initial = "봇 없음"
+spawn = "봇 목표 동접 수 20"
+
+[metrics.ready]
+expr = "bots_ready"
+unit = "개"
+aggregation = "마지막"
+target = "봇 발생기"
+
+[metrics.cpu]
+expr = 'process_cpu_seconds_total{process="bots"}'
+unit = "초"
+aggregation = "누계"
+target = "봇 발생기"
+
+[metrics.states]
+expr = "bot_entity_states_received_total"
+unit = "개"
+aggregation = "누계"
+target = "봇 발생기"
+
+[metrics.timeout]
+expr = "elapsed > limit"
+unit = "회"
+aggregation = "합계"
+target = "단계"
+
+[criteria.timeout]
+metric = "timeout"
+op = "="
+threshold = 0
+
+[criteria.cpu]
+metric = "cpu"
+op = ">"
+threshold = 0
+
+[criteria.states]
+metric = "states"
+op = ">"
+threshold = 0
+
+[[steps]]
+request = "bots 20"
+wait = "ready = 20"
+limit = 60
+hold = 3
+measure = "단계 전체"
