@@ -27,7 +27,7 @@ impl Player {
 }
 
 /// 클라이언트가 요청하면 내용에서 종류와 캐릭터 스프라이트 번호를 읽어, NPC면 spawn 위치가 집인 NPC를, 아니면 아래를 보고 서 있는 플레이어를 만든다.
-/// NPC의 난수는 위치에서 정해 자리가 다른 NPC는 다르게 돌아다닌다. spawn 목록이 요청하면 내용에 적힌 entity를 만든다. 모두 HP가 찬 채로 생긴다.
+/// NPC의 난수는 위치에서 정해 자리가 다른 NPC는 다르게 돌아다닌다. 서버가 요청하면 내용에 적힌 entity를 만든다.
 pub(crate) fn spawn(x: f32, y: f32, content: Bytes, from_client: bool, nickname: String) -> Player {
     let request = Player::decode(content).unwrap_or_default();
     let mut player = if !from_client {
@@ -51,7 +51,9 @@ pub(crate) fn spawn(x: f32, y: f32, content: Bytes, from_client: bool, nickname:
         }
     };
     player.nickname = nickname;
-    player.hp = player.max_hp();
+    if !matches!(player.kind, Some(EntityKind::Item(_))) {
+        player.hp = player.max_hp();
+    }
     player
 }
 

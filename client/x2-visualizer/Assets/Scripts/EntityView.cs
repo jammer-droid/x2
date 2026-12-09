@@ -34,7 +34,7 @@ public class EntityView
         if (u.Tick < tick)
             return false;
         bool damaged = player.Hp < Hp && u.Tick > tick;
-        from = Hp == 0 && player.Hp > 0 ? (u.X, u.Y) : At(now);
+        from = player.Item != null || (Hp == 0 && player.Hp > 0) ? (u.X, u.Y) : At(now);
         to = (u.X, u.Y);
         at = now;
         tick = u.Tick;

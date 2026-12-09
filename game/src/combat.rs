@@ -1,6 +1,6 @@
 use prost::Message;
 use prost::bytes::Bytes;
-use x2::world::{View, WORLD_MAX};
+use x2::world::{StepOutput, View, WORLD_MAX};
 
 use crate::map::ground_bounds;
 use crate::map::{START, blocked};
@@ -146,6 +146,9 @@ pub(crate) fn receive(player: &mut Player, kind: Kind, tick: u64) {
     match kind {
         Kind::Damage(damage) => apply_damage(player, damage, tick),
         Kind::Kill(Kill { exp }) => player.exp += exp,
+        Kind::Heal(_) if player.kind.is_none() && player.hp > 0 => {
+            player.hp = (player.hp + 10).min(MAX_HP);
+        }
         _ => {}
     }
 }
@@ -200,14 +203,15 @@ pub(crate) fn step(
     y: &mut f32,
     player: &mut Player,
     view: &View<Player>,
-    out: &mut Vec<(u32, Bytes)>,
+    out: &mut StepOutput,
 ) -> bool {
     let tick = view.tick();
     if player.hp == 0 {
         if died_this_tick(player, tick)
             && let Some(target) = player.monster().and_then(|m| m.target)
         {
-            out.push((target, kill()));
+            out.messages.push((target, kill()));
+            out.spawns.push((*x, *y, crate::pickup::drop_content()));
         }
         if respawn_if_due(player, tick) {
             if let Some(EntityKind::Monster(monster)) = &mut player.kind {
@@ -270,7 +274,7 @@ pub(crate) fn step(
                     MonsterAttack::Melee => other == target && (tx - *x) * fx + (ty - *y) * fy > 0.,
                 };
                 if hits {
-                    out.push((
+                    out.messages.push((
                         other,
                         hit.get_or_insert_with(|| damage(id, facing, spec.damage))
                             .clone(),
@@ -289,7 +293,7 @@ pub(crate) fn step(
         let mut hit = None;
         for (target, tx, ty, other) in view.near(*x, *y, REACH) {
             if other.is_monster() && other.hp > 0 && (tx - *x) * fx + (ty - *y) * fy > 0.0 {
-                out.push((
+                out.messages.push((
                     target,
                     hit.get_or_insert_with(|| damage(id, facing, DAMAGE))
                         .clone(),

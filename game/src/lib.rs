@@ -4,6 +4,7 @@ mod behavior;
 mod combat;
 pub mod map;
 mod movement;
+mod pickup;
 mod request;
 pub mod visualizer;
 
