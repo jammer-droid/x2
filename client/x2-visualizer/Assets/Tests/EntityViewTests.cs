@@ -7,6 +7,28 @@ public class EntityViewTests
     static X2.EntityState State(ulong tick, float x, float y) => new() { Update = new X2.Update { Tick = tick, X = x, Y = y } };
 
     [Test]
+    public void OnlyTheGroundWhereAnAttackHitsOrHpDropsLightsForTwoSeconds()
+    {
+        var map = new MapView(new MapContent { SimTick = 0.1f, AttackTicks = 3, Grounds = {
+            new HuntingGround { X0 = 2, Y0 = 2, X1 = 6, Y1 = 6 },
+            new HuntingGround { X0 = 10, Y0 = 2, X1 = 14, Y1 = 6 } } });
+        var entity = new EntityView(map);
+        var player = new Player { Hp = 30, AttackHitAt = 11 };
+        entity.Receive(State(10, 5, 5), player, 1);
+        Assert.IsFalse(map.Fighting(0, 1));
+        entity.Receive(State(11, 5, 5), player, 1.1f);
+        Assert.IsTrue(map.Fighting(0, 3));
+        Assert.IsFalse(map.Fighting(1, 3));
+        entity.Receive(State(12, 11, 5), player, 1.2f);
+        Assert.IsFalse(map.Fighting(1, 1.2f));
+        player.Hp--;
+        entity.Receive(State(13, 14, 6), player, 1.3f);
+        Assert.IsFalse(map.Fighting(0, 3.1f));
+        Assert.IsTrue(map.Fighting(1, 3.1f));
+        Assert.IsFalse(map.Fighting(1, 3.3f));
+    }
+
+    [Test]
     public void LungePeaksHalfATileIntoTheSwingThenReturnsToZero()
     {
         var entity = new EntityView(TestMap.Create());

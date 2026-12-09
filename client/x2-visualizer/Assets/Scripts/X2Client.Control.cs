@@ -69,35 +69,24 @@ public partial class X2Client
                 else if (Login(q["gw"] ?? "", LoginNickname(q["nickname"] ?? ""), sprite)) Reply(c, 200, "ok");
                 else Reply(c, 400, "주소를 읽지 못함");
                 break;
-            case ("POST", "/map" or "/spawn" or "/move-npcs") when view == null:
+            case ("POST", "/map" or "/spawn") when view == null:
                 Reply(c, 503, "맵을 받는 중");
                 break;
             case ("POST", "/map"):
-                ShowMap(q["on"] == "1");
+                ShowMap(q["on"] == "1", q["zoom"] == "grounds");
                 Reply(c, 200, "ok");
                 break;
-            case ("POST", "/spawn" or "/move-npcs") when mine == null:
+            case ("POST", "/spawn") when mine == null:
                 Reply(c, 409, "내 플레이어의 Spawned를 받기 전");
                 break;
-            case ("POST", "/move-npcs"):
-                Pick(new Vector2(Number(q["x"]), Number(q["y"])));
-                int moved = MoveNpcs(q["r"] is string given ? Number(given) : SpawnRadius);
-                Reply(c, 200, moved.ToString());
-                break;
             case ("POST", "/spawn"):
-                if (q["kind"] is not (null or "home" or "patrol"))
+                if (q["x"] == null || q["y"] == null || q["kind"] != null || q["r"] != null)
                 {
-                    Reply(c, 400, "kind는 home 또는 patrol");
+                    Reply(c, 400, "spawn은 x, y, n을 받는다");
                     break;
                 }
-                bool patrol = q["kind"] == "patrol";
-                if (q["x"] == null)
-                    SpawnNpcs(view.Spread(int.Parse(q["n"])), patrol);
-                else
-                {
-                    Pick(new Vector2(Number(q["x"]), Number(q["y"])));
-                    SpawnNpcs(view.Scatter(pickedAt.x, pickedAt.y, int.Parse(q["n"]), q["r"] is string r ? Number(r) : SpawnRadius), patrol);
-                }
+                Pick(new Vector2(Number(q["x"]), Number(q["y"])));
+                SpawnNpcs(int.Parse(q["n"]));
                 Reply(c, 200, "ok");
                 break;
             case ("POST", "/split"):
@@ -163,7 +152,7 @@ public partial class X2Client
         return s.Append("]}").ToString();
     }
 
-    /// 컨트롤 패널의 대기 node 줄과 구역 줄의 글. 구역 줄은 전체 맵을 켠 동안만 바뀐다.
+    /// 구역 패널의 대기 node 줄과 구역 줄의 글.
     string ZonesJson() =>
         $"{{\"standby\":\"{standbyLabel.text}\",\"zones\":[{string.Join(",", zoneRows.Select(r => $"\"{r.text}\""))}]}}";
 

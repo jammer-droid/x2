@@ -24,9 +24,7 @@ using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.Player
 /// 다른 entity는 받은 EntityState로 그린다. 플레이어는 닌자 캐릭터로 그린다.
 /// 다친 entity 위에는 HP 막대를 그리고, 죽은 entity는 되살아날 때까지 숨긴다. 내 플레이어가 되살아나면 그 자리에서 예측을 다시 시작한다.
 /// 서버 좌표 (x, y)를 Unity (x, y)에 그대로 놓는다. 서버 좌표 1이 타일 한 칸이다.
-/// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다. 전체 맵 옆에는 컨트롤 패널이 함께 켜진다.
-/// 패널의 [균등]은 맵 전체에 고르게, 전체 맵을 눌러 찍은 뒤의 [집중]은 찍은 지점 둘레 반경 안에, 정한 수만큼 NPC를 spawn한다.
-/// [이동]은 이 클라이언트가 spawn한 집 둘레 NPC의 집을 찍은 지점 둘레 반경 안으로 옮긴다.
+/// M으로 맵 화면을 열고 Z로 사냥터 확대와 전체 보기를 전환한다. 측정 패널은 찍은 지점 둘레에 집 둘레 NPC를 spawn한다.
 /// 전체 맵 위에는 받은 구역 배치의 구역마다 범위의 테두리와 소유 node를, 패널에는 구역마다 소유 node와 entity 수를 적는다. 평소 화면에는 구역을 그리지 않는다.
 public partial class X2Client : MonoBehaviour
 {
@@ -65,8 +63,7 @@ public partial class X2Client : MonoBehaviour
         .Select(d => new PlayerInput { Direction = d }.ToByteArray()).ToArray();
     // 움직이는 타일의 프레임이 1초에 넘어가는 장 수
     const float TileRate = 4;
-    // [집중]의 기본 반경(칸). 전체 맵에서 NPC 50의 표시가 덩어리로 뭉치지 않고 찍은 지점 둘레로 보이는 넓이다.
-    const float SpawnRadius = 40;
+    const int ZoomMin = 280, ZoomMax = 710;
     // 화면 가장자리와 컨트롤 패널, 전체 맵 사이의 여백(화면 픽셀)
     const float Margin = 16;
     // 컨트롤 패널의 구역 줄 너비(테마 픽셀). "[분할] [병합] 구역 10 · node 10 · entity 1000"이 들어가, entity 수가 바뀌어도 패널과 맵 그림이 움직이지 않는다.
@@ -158,7 +155,6 @@ public partial class X2Client : MonoBehaviour
     Image preview;
     Text loginStatus;
     uint? mine; // 첫 Spawned로 받은 내 entity id
-    readonly List<uint> myNpcs = new(); // 첫 Spawned 뒤에 받은 Spawned의 id. 이 클라이언트가 spawn한 NPC다.
     Prediction prediction; // 내 플레이어의 예측. 첫 Spawned를 받으면 만든다.
     AudioSource combatAudio;
     Facing myFacing = Facing.Down; // 내 플레이어를 그린 보는 쪽. 예측하는 동안 로컬 입력의 방향으로 바꾼다.
@@ -169,11 +165,11 @@ public partial class X2Client : MonoBehaviour
     PlayerHpHud hpHud;
     Image picked; // 전체 맵 위의 찍은 지점. 찍기 전에는 끈다.
     Vector2 pickedAt; // 찍은 지점의 서버 좌표
-    Text pickedLabel; // 패널에 적는 찍은 지점
-    InputField count, radius; // spawn할 NPC 수, [집중]의 반경
-    Button mapButton; // 내 플레이어의 Spawned를 받았으면 누를 수 있다.
+    bool zoomGrounds;
+    Text zoomLabel;
+    Image[] fighting;
+    RectTransform measurementPanel, zonePanel;
     Button pointButton; // 찍은 지점이 있고 내 플레이어의 Spawned를 받았으면 누를 수 있다.
-    Button moveButton; // [집중]과 같은 때 누를 수 있다.
     readonly ZoneView zones = new(); // 받은 구역 배치
     // 그리고 있는 구역과 이번 frame에 그릴 구역. 구역 번호 순이다.
     List<(ZoneInfo info, bool pending)> drawnZones = new(), shownZones = new();
@@ -229,7 +225,6 @@ public partial class X2Client : MonoBehaviour
         outline.SetPixels32(new Color32[] { Color.white, Color.white, Color.white, Color.white, Color.clear, Color.white, Color.white, Color.white, Color.white });
         outline.Apply();
         frame = Sprite.Create(outline, new Rect(0, 0, 3, 3), new Vector2(0.5f, 0.5f), 100, 0, SpriteMeshType.FullRect, Vector4.one);
-        // 전체 맵 화면은 화면을 덮는 어두운 바탕과, 화면 가운데에 맞춘 맵 그림과, 왼쪽 위의 컨트롤 패널이고, 꺼 둔다. 그림의 가로세로 비는 맵을 받으면 맞춘다.
         // 맵 그림은 창의 가로세로 비와 상관없이 가운데에서 가장 크게 그린다. 세로로 긴 창에서 패널 옆에 두면 그림이 패널 너비만큼 작아진다.
         mapScreen = Cover<Image>("Full Map", canvas.transform);
         mapScreen.color = new Color(0, 0, 0, 0.6f);
@@ -237,10 +232,13 @@ public partial class X2Client : MonoBehaviour
         area.SetParent(mapScreen.transform, false);
         area.anchorMin = Vector2.zero;
         area.anchorMax = Vector2.one;
-        ControlPanel(mapScreen.transform);  // 맵 그림과 겹치는 창에서도 누를 수 있게 그림 위에 그린다.
-        fullMap = new GameObject("Picture").AddComponent<RawImage>();
-        fullMap.transform.SetParent(area, false);
-        fullMap.gameObject.AddComponent<AspectRatioFitter>().aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+        ControlPanel(mapScreen.transform);
+        var viewport = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D)).GetComponent<RectTransform>();
+        viewport.SetParent(area, false);
+        var fit = viewport.gameObject.AddComponent<AspectRatioFitter>();
+        fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+        fit.aspectRatio = 1;
+        fullMap = Cover<RawImage>("Picture", viewport);
         var press = fullMap.gameObject.AddComponent<Button>();
         press.transition = Selectable.Transition.None;
         press.onClick.AddListener(Pick);
@@ -255,6 +253,13 @@ public partial class X2Client : MonoBehaviour
         picked.color = Color.yellow;
         picked.raycastTarget = false;
         picked.enabled = false;
+        var toggle = theme.Button(viewport, "전체 보기", ToggleZoom);
+        var toggleRect = (RectTransform)toggle.transform;
+        toggleRect.anchorMin = toggleRect.anchorMax = toggleRect.pivot = Vector2.zero;
+        toggleRect.anchoredPosition = Vector2.one * theme.padding;
+        var buttonSize = toggle.gameObject.AddComponent<ContentSizeFitter>();
+        buttonSize.horizontalFit = buttonSize.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        zoomLabel = toggle.GetComponentInChildren<Text>();
         mapScreen.gameObject.SetActive(false);
         hpHud = new PlayerHpHud(canvas.transform, theme, bar, Margin);
         // 두 막대가 맵을 가리지 않게 그 높이만큼 아래를 비우고, 그림이 가운데에 오게 위도 같이 비운다.
@@ -315,54 +320,29 @@ public partial class X2Client : MonoBehaviour
         return true;
     }
 
-    /// parent의 왼쪽 위에 놓는 컨트롤 패널. 첫 줄은 개수 입력칸과 [균등], 둘째 줄은 반경 입력칸, 찍은 지점, [집중]이다. 입력칸은 숫자만 받는다. 그 아래에 구역 줄을 늘어놓는다.
-    /// 구역 줄은 너비가 정해져 있어 늘어도 패널 너비가 그대로다.
     void ControlPanel(Transform parent)
     {
-        var panel = theme.Panel(parent);
-        panel.anchorMin = panel.anchorMax = panel.pivot = Vector2.up;
-        panel.anchoredPosition = new Vector2(Margin, -Margin);
-        var spread = theme.Row(panel);
-        theme.Label(spread, "NPC");
-        bool patrol = false;
-        Text kindLabel = null;
-        var kind = theme.Button(spread, "집 둘레", () => {
-            patrol = !patrol;
-            kindLabel.text = patrol ? "순회" : "집 둘레";
-        });
-        kindLabel = kind.GetComponentInChildren<Text>();
-        count = NumberField(spread, "10");
-        mapButton = theme.Button(spread, "균등", () => {
-            if (int.TryParse(count.text, out var n))
-                SpawnNpcs(view.Spread(n), patrol);
-        });
-        mapButton.interactable = false;
-        var point = theme.Row(panel);
-        theme.Label(point, "반경");
-        radius = NumberField(point, SpawnRadius.ToString());
-        pickedLabel = theme.Label(point, "(-, -)", 80);
-        pointButton = theme.Button(point, "집중", () => {
-            if (int.TryParse(count.text, out var n) && int.TryParse(radius.text, out var r) && r > 0)
-                SpawnNpcs(view.Scatter(pickedAt.x, pickedAt.y, n, r), patrol);
+        measurementPanel = theme.Panel(parent);
+        measurementPanel.anchorMin = measurementPanel.anchorMax = measurementPanel.pivot = Vector2.up;
+        measurementPanel.anchoredPosition = new Vector2(Margin, -Margin);
+        var row = theme.Row(measurementPanel);
+        theme.Label(row, "NPC");
+        var count = theme.Field(row, 44);
+        count.characterLimit = 4;
+        count.contentType = InputField.ContentType.IntegerNumber;
+        count.text = "10";
+        pointButton = theme.Button(row, "선택한 위치에 spawn", () => {
+            if (int.TryParse(count.text, out var n) && n > 0) SpawnNpcs(n);
         });
         pointButton.interactable = false;
-        moveButton = theme.Button(point, "이동", () => {
-            if (int.TryParse(radius.text, out var r) && r > 0)
-                MoveNpcs(r);
-        });
-        moveButton.interactable = false;
-        standbyLabel = theme.Label(panel, "대기 node: -");
-        zoneList = theme.Column(panel);
+        zonePanel = theme.Panel(parent);
+        zonePanel.anchorMin = zonePanel.anchorMax = zonePanel.pivot = Vector2.one;
+        zonePanel.anchoredPosition = new Vector2(-Margin, -Margin);
+        var header = theme.Row(zonePanel);
+        theme.Label(header, "구역", 60);
+        standbyLabel = theme.Label(header, "대기 node: -");
+        zoneList = theme.Column(zonePanel);
         zoneList.gameObject.AddComponent<LayoutElement>().minWidth = ZoneRowWidth * theme.scale;
-    }
-
-    InputField NumberField(Transform parent, string value)
-    {
-        var field = theme.Field(parent, 36);
-        field.characterLimit = 4;
-        field.onValidateInput = (_, _, c) => c is >= '0' and <= '9' ? c : '\0';
-        field.text = value;
-        return field;
     }
 
     /// 전체 맵에서 누른 자리를 찍는다.
@@ -374,40 +354,21 @@ public partial class X2Client : MonoBehaviour
         Pick(new Vector2(at.x * view.Width, at.y * view.Height));
     }
 
-    /// 서버 좌표 at을 찍은 지점으로 삼아 전체 맵과 패널에 표시하고, 내 플레이어의 Spawned를 받았으면 [집중]을 누를 수 있게 한다.
+    /// 선택한 월드 좌표를 두 보기에서 같은 지점에 표시한다.
     void Pick(Vector2 at)
     {
         pickedAt = at;
         picked.rectTransform.anchorMin = picked.rectTransform.anchorMax = new Vector2(at.x / view.Width, at.y / view.Height);
         picked.enabled = true;
-        pickedLabel.text = $"({pickedAt.x:0}, {pickedAt.y:0})";
-        pointButton.interactable = moveButton.interactable = mine != null;
+        pointButton.interactable = mine != null;
     }
 
     /// 자리마다 NPC 하나를 spawn 요청한다. 내용에는 종류만 적고 게임 상태는 게임이 만든다(docs/adr/0021).
-    void SpawnNpcs((float x, float y)[] at, bool patrol)
+    void SpawnNpcs(int count)
     {
-        var npc = new Player { Npc = new Npc { Patrol = patrol ? new Patrol() : null } }.ToByteArray();
-        foreach (var (x, y) in at)
+        var npc = new Player { Npc = new Npc() }.ToByteArray();
+        foreach (var (x, y) in view.Scatter(pickedAt.x, pickedAt.y, count, 40))
             x2_spawn(client, $"주민{UnityEngine.Random.Range(10000, 100000)}", x, y, npc, (UIntPtr)npc.Length);
-    }
-
-    /// Spawned는 요청 순서로 오지 않는다. 받은 게임 상태가 집 둘레 NPC인 내 id만 옮긴다.
-    int MoveNpcs(float radius)
-    {
-        var residents = myNpcs.Where(id => entities.TryGetValue(id, out var e) && e.Kind == EntityPictures.Kind.Npc);
-        var homes = view.Scatter(pickedAt.x, pickedAt.y, residents.Count(), radius);
-        if (homes.Length == 0)
-            return 0;
-        int moved = 0;
-        foreach (uint id in residents)
-        {
-            var (x, y) = homes[moved % homes.Length];
-            var content = new MessageContent { Move = new Move { X = x, Y = y } }.ToByteArray();
-            if (x2_message(client, id, content, (UIntPtr)content.Length) == X2_OK)
-                moved++;
-        }
-        return moved;
     }
 
     /// 캐릭터 시트의 걷는 그림 16장. 열 × 4 + 프레임 순서다.
@@ -508,7 +469,6 @@ public partial class X2Client : MonoBehaviour
                 case Packet.BodyOneofCase.Map:
                     view = new MapView(MapContent.Parser.ParseFrom(packet.Map.Content));
                     Props();
-                    fullMap.GetComponent<AspectRatioFitter>().aspectRatio = (float)view.Width / view.Height;
                     cam.transform.position = new Vector3(view.Start.x, view.Start.y, -10);
                     FillAround(new Vector2(view.Start.x, view.Start.y));
                     break;
@@ -519,7 +479,7 @@ public partial class X2Client : MonoBehaviour
                     break;
                 case Packet.BodyOneofCase.Spawned:
                     // hub는 소유 node가 없는 구역의 spawn을 쥐었다가 소유 node가 생기면 Spawned를 보내므로(docs/adr/0012) Spawned는 요청 순서로 오지 않는다.
-                    // 그래서 내 플레이어의 Spawned를 받기 전에는 [균등]과 [집중]을 누르지 못하게 해 NPC의 Spawn을 보내지 않는다. 첫 Spawned가 내 플레이어다.
+                    // 그래서 내 플레이어의 Spawned를 받기 전에는 NPC를 spawn하지 않는다.
                     if (mine == null)
                     {
                         mine = packet.Spawned.Id;
@@ -529,11 +489,8 @@ public partial class X2Client : MonoBehaviour
                         // Unreliable인 첫 상태가 Spawned보다 먼저 왔어도 곧바로 내 HUD를 보인다.
                         if (entities.TryGetValue(packet.Spawned.Id, out var existing))
                             hpHud.Show(existing.Received, view);
-                        mapButton.interactable = true;
-                        pointButton.interactable = moveButton.interactable = picked.enabled;
+                        pointButton.interactable = picked.enabled;
                     }
-                    else
-                        myNpcs.Add(packet.Spawned.Id);
                     break;
                 case Packet.BodyOneofCase.SpawnRejected:
                     rejected = packet.SpawnRejected.Reason.ToString();
@@ -599,23 +556,55 @@ public partial class X2Client : MonoBehaviour
             Attack();
         if (Keyboard.current.mKey.wasPressedThisFrame)
             ShowMap(!mapScreen.gameObject.activeSelf);
+        if (mapScreen.gameObject.activeSelf && Keyboard.current.zKey.wasPressedThisFrame)
+            ToggleZoom();
         if (mapScreen.gameObject.activeSelf)
             DrawZones();
         Draw();
     }
 
     /// 전체 맵 화면을 켜고 끈다. 맵 그림은 처음 켤 때 그린다.
-    void ShowMap(bool on)
+    void ShowMap(bool on, bool grounds = true)
     {
         if (on && fullMap.texture == null)
+        {
             fullMap.texture = DrawMap();
+            fighting = new Image[view.Grounds.Count];
+            for (int i = 0; i < fighting.Length; i++)
+            {
+                var g = view.Grounds[i];
+                var tint = Cover<Image>("전투", fullMap.transform);
+                tint.transform.SetAsFirstSibling();
+                tint.rectTransform.anchorMin = new Vector2(g.X0 / view.Width, g.Y0 / view.Height);
+                tint.rectTransform.anchorMax = new Vector2(g.X1 / view.Width, g.Y1 / view.Height);
+                tint.color = new Color32(212, 12, 28, 240);
+                tint.raycastTarget = false;
+                fighting[i] = tint;
+            }
+        }
+        if (on)
+        {
+            if (zoomGrounds != grounds) drawnZones.Clear();
+            zoomGrounds = grounds;
+            zoomLabel.text = grounds ? "전체 보기" : "사냥터 확대";
+            float span = ZoomMax - ZoomMin;
+            fullMap.rectTransform.anchorMin = grounds ? Vector2.one * (-ZoomMin / span) : Vector2.zero;
+            fullMap.rectTransform.anchorMax = grounds ? new Vector2(view.Width - ZoomMin, view.Height - ZoomMin) / span : Vector2.one;
+        }
         mapScreen.gameObject.SetActive(on);
     }
+
+    void ToggleZoom() => ShowMap(true, !zoomGrounds);
 
     /// hub 시계의 지금 tick에 그릴 구역이 바뀌었으면 전체 맵의 테두리와 패널의 구역 줄을 다시 만들고, 구역 줄의 entity 수를 센다.
     /// 시계를 맞추기 전에는 tick을 몰라 그리던 대로 둔다.
     void DrawZones()
     {
+        var width = measurementPanel.rect.width + zonePanel.rect.width;
+        var scale = Mathf.Min(1, (Screen.width - 3 * Margin) / width);
+        measurementPanel.localScale = zonePanel.localScale = Vector3.one * scale;
+        for (int i = 0; i < fighting.Length; i++)
+            fighting[i].enabled = view.Fighting(i, Time.time);
         if (x2_clock(client, out var now) != X2_OK)
             return;
         zones.At(now, shownZones);
@@ -657,6 +646,10 @@ public partial class X2Client : MonoBehaviour
         range.offsetMax = Vector2.one * theme.scale / 2f;
         var label = theme.Label(range, ZoneView.Label(info, pending));
         label.rectTransform.anchorMin = label.rectTransform.anchorMax = label.rectTransform.pivot = Vector2.up;
+        if (zoomGrounds)
+            label.rectTransform.anchorMin = label.rectTransform.anchorMax = new Vector2(
+                Mathf.InverseLerp(info.XMin, info.XMax, Mathf.Max(info.XMin, ZoomMin)),
+                Mathf.InverseLerp(info.YMin, info.YMax, Mathf.Min(info.YMax, ZoomMax)));
         var line = pending ? theme.fontSize + theme.spacing : 0;
         label.rectTransform.anchoredPosition = new Vector2(theme.padding, -theme.padding - line) * theme.scale;
         // 버튼을 줄의 앞에 두어 entity 수가 바뀌어도 제자리다.
@@ -898,6 +891,16 @@ public partial class X2Client : MonoBehaviour
     Texture2D DrawMap()
     {
         var pixels = Array.ConvertAll(view.Visible(), kind => colors[(int)kind]);
+        // 점선을 확대 범위 바로 밖에 칠해 확대하면 보이지 않게 한다.
+        Color32 dash = new(255, 226, 100, 255);
+        for (int i = ZoomMin; i < ZoomMax; i++)
+            if ((i - ZoomMin) % 26 < 16)
+                for (int w = 0; w < 6; w++)
+                {
+                    var color = w is 0 or 5 ? zoneColor : dash;
+                    pixels[(ZoomMin - 1 - w) * view.Width + i] = pixels[(ZoomMax + w) * view.Width + i] = color;
+                    pixels[i * view.Width + ZoomMin - 1 - w] = pixels[i * view.Width + ZoomMax + w] = color;
+                }
         var texture = new Texture2D(view.Width, view.Height);
         texture.SetPixels32(pixels);
         texture.Apply();

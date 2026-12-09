@@ -131,7 +131,7 @@ class Client:
     def request(self, words):
         match words:
             case ["map", "on"]:
-                self.call("POST", "/map", on=1)
+                self.call("POST", "/map", on=1, zoom="grounds")
             case ["spawn", n]:
                 for (x, y), k in centers(int(n)):
                     self.call("POST", "/spawn", x=x, y=y, n=k)
