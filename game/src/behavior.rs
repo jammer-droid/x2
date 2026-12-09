@@ -11,7 +11,7 @@ use crate::visualizer::{NPC_ROAM, xorshift};
 pub(crate) const NPC_SPEED: f32 = 2.0;
 /// 몬스터가 걷는 속도
 const MONSTER_SPEED: f32 = 1.5;
-/// NPC가 몬스터를 보고 몬스터가 때린 entity를 쫓는 거리. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다.
+/// NPC와 몬스터가 대상을 찾고 쫓는 거리. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다.
 const CHASE_RANGE: f32 = 6.0;
 /// 쫓는 몬스터는 플레이어와 가로세로 모두 이 칸 수 안이면 멈춘다.
 const HOLD: f32 = 1.0;
@@ -37,14 +37,7 @@ pub(crate) fn decide(
         stride = NPC_SPEED * dt;
         movement = Movement::Npc(id);
         let open = |direction| try_step(from, direction, stride, movement, view).is_some();
-        let nearest = view
-            .near(x, y, CHASE_RANGE)
-            .filter(|(_, _, _, p)| p.is_monster() && p.hp > 0)
-            .map(|(target, tx, ty, _)| {
-                let (dx, dy) = (tx - x, ty - y);
-                (dx * dx + dy * dy, target, dx, dy)
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        let nearest = nearest_living(view, x, y, Player::is_monster);
         if let Some((distance2, target, dx, dy)) = nearest {
             let direction = heading(dx, dy);
             let (hx, hy) = (npc.home_x - x, npc.home_y - y);
@@ -73,12 +66,17 @@ pub(crate) fn decide(
     if let Some(EntityKind::Monster(monster)) = &mut player.kind {
         movement = Movement::Monster(WORLD);
         stride = MONSTER_SPEED * dt;
-        let chased = monster.target.and_then(|target| {
-            view.near(x, y, CHASE_RANGE)
+        let chased = match monster.target {
+            Some(target) => view
+                .near(x, y, CHASE_RANGE)
                 .find(|&(id, _, _, other)| id == target && other.hp > 0)
-        });
-        if let Some((_, tx, ty, _)) = chased {
-            let (dx, dy) = (tx - x, ty - y);
+                .map(|(id, tx, ty, _)| (id, tx - x, ty - y)),
+            None => {
+                nearest_living(view, x, y, |p| p.kind.is_none()).map(|(_, id, dx, dy)| (id, dx, dy))
+            }
+        };
+        if let Some((target, dx, dy)) = chased {
+            monster.target = Some(target);
             player.direction = heading(dx, dy) as i32;
             stride = (dx.abs().max(dy.abs()) - HOLD).clamp(0.0, stride);
             attack_if_stopped = Some((dx, dy));
@@ -112,6 +110,21 @@ pub(crate) fn decide(
         }
     }
     Action::Step(to)
+}
+
+fn nearest_living(
+    view: &View<Player>,
+    x: f32,
+    y: f32,
+    eligible: impl Fn(&Player) -> bool,
+) -> Option<(f32, u32, f32, f32)> {
+    view.near(x, y, CHASE_RANGE)
+        .filter(|(_, _, _, p)| p.hp > 0 && eligible(p))
+        .map(|(id, tx, ty, _)| {
+            let (dx, dy) = (tx - x, ty - y);
+            (dx * dx + dy * dy, id, dx, dy)
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
 }
 
 fn wander(direction: &mut i32, ticks: &mut u32, seed: &mut u32, salt: u32) {
