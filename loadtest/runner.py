@@ -9,6 +9,7 @@
   Prometheus가 아니라 실행기가 그 단계의 대기 조건이 시간 제한을 넘겼는지(0 또는 1)를 넣는다.
 • [criteria.기준명]은 metric·op·threshold와 선택 steps(판정할 단계 번호, 없으면 실행한 모든 단계),
   선택 event다. event가 있는 기준은 그 사건이 일어나지 않으면 판정 불가다. event가 없는 기준에 측정값이 없으면 실행은 실패다.
+  사건은 단계의 요청(split, merge)이 일으킨 분할·병합이고, 요청 없이 구역 수가 는 단계는 컨트롤러가 일으킨 분할로 적는다.
   대기 조건이 시간 제한을 넘기면 steps·threshold와 상관없이 "elapsed > limit"에 걸리고 event가 없는 첫 기준이 그 단계에서 실패한다.
 • [[steps]]의 request는 "map on", "spawn N", "split 구역", "merge 구역 구역" 가운데 하나이거나 없다.
   spawn은 월드를 4×4로 나눈 칸의 중심 16곳에 나눠 한다. 한 지점에 몰면 분할 선이 무리 가운데를 지난다.
@@ -20,6 +21,7 @@
   선택 capture는 측정 구간이 끝난 때 찍을 캡처 대상(화면, 클라이언트, 대시보드, 로그)의 목록이다.
   캡처는 captures/<단계 번호>-<대상>.png로 남는다.
   선택 charts는 측정 구간 동안 초마다 읽어 리포트에 그래프로 그릴 지표명의 목록이다. 이때 $window는 CHART_WINDOW다.
+• controller가 true면 컨트롤러(config/controller.toml)도 함께 켠다. 없으면 켜지 않는다. 컨트롤러를 켰다는 것은 [run]의 글에 적는다.
 • 실행 동안 클라이언트, Grafana 키오스크, 로그를 따라가는 터미널을 내장 화면에 나눠 놓는다(실행 화면).
   터미널 앱에 손쉬운 사용 권한이, 캡처와 녹화에는 화면 기록 권한도 있어야 한다.
 • --record를 주면 실행 동안 실행 화면을 recording.mp4로 찍고, 자막을 녹화의 초로 바꿔 captions.toml에 쓴다(꼴은 annotate.py의 머리).
@@ -277,6 +279,7 @@ def check(scenario, source):
         lt.require(all(c.get("at") in MOMENTS for c in s.get("captions", [])), p + ".captions", f"자막의 at은 {' 또는 '.join(MOMENTS)}다")
         lt.require(isinstance(s.get("capture", []), list) and all(t in CAPTURES for t in s.get("capture", [])), p + ".capture", f"캡처 대상({', '.join(CAPTURES)})의 목록이다")
         lt.require(isinstance(s.get("charts", []), list) and all(m in metrics and metrics[m]["expr"] != TIMEOUT for m in s.get("charts", [])), p + ".charts", "Prometheus로 재는 지표명의 목록이다")
+    lt.require(lt.typed(scenario.get("controller", False), bool), "controller", "true 또는 false다")
     return timeout
 
 
@@ -292,7 +295,7 @@ def run(args):
     subprocess.run(["colima", "ssh", "--", "sudo", "sysctl", "-w", f"net.core.rmem_max={args.rmem_max}"], check=True, capture_output=True)
     subprocess.run([*COMPOSE, "down"], check=True, capture_output=True)
     subprocess.run([*COMPOSE, "create"], check=True, capture_output=True)
-    subprocess.run([*COMPOSE, "start", "hub", "gw", "prometheus", "grafana"], check=True, capture_output=True)
+    subprocess.run([*COMPOSE, "start", "hub", "gw", "prometheus", "grafana", *(["controller"] if scenario.get("controller") else [])], check=True, capture_output=True)
     log = (directory / "logs/compose.log").open("w")
     logs = subprocess.Popen([*COMPOSE, "logs", "-f", "--no-color"], stdout=log, stderr=subprocess.STDOUT)
     vm = subprocess.run(["colima", "list", "--json"], check=True, capture_output=True, text=True).stdout.splitlines()
@@ -358,7 +361,11 @@ def run(args):
                 step["series"] = {m: [[at(t), v] for t, v in chart(metrics[m]["expr"], begin, end) if math.isfinite(v)] for m in declared["charts"]}
             if scenario["kind"] == "capacity":
                 step["quantity"] = int(instant("entities", end))
+            zones = layout(end) if met else None
             event = EVENTS.get(words[0]) if words and met else None
+            requester = "클라이언트"
+            if met and not event and drawn is not None and len(zones) > len(drawn):
+                event, requester = "분할", "컨트롤러"
             if event:
                 happened.add(event)
             verdicts = []
@@ -392,7 +399,6 @@ def run(args):
                     }
                 )
             else:
-                zones = layout(end)
                 cited = {"criterion": cites, "step": n, "at": at(begin + elapsed)}
                 state = {"kind": "layout", **cited, "zones": zones}
                 ids = {z["id"] for z in zones}
@@ -401,7 +407,7 @@ def run(args):
                         evidence.append(before)
                     before = False
                     if event:
-                        evidence.append({"kind": "event", **cited, "event": event, "requester": "클라이언트"})
+                        evidence.append({"kind": "event", **cited, "event": event, "requester": requester})
                     evidence.append(state)
                 elif before is not False:
                     before = state
