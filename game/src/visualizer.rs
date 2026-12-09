@@ -66,6 +66,11 @@ impl Game for Visualizer {
             crate::pickup::step(item, *x, *y, view, out);
             return;
         }
+        let facing = player.facing();
+        if let Some(crate::proto::player::Kind::Projectile(shot)) = &mut player.kind {
+            crate::projectile::step(shot, facing, x, y, view, out);
+            return;
+        }
         if combat::step(id, x, y, player, view, out) {
             return;
         }
@@ -986,30 +991,62 @@ mod tests {
     }
 
     #[test]
-    fn ranged_attack_hits_only_its_locked_target_still_in_range() {
+    fn ranged_projectile_hits_the_first_living_player_or_expires_after_five_tiles() {
         let mut game = Visualizer;
         let alive = Player {
             hp: MAX_HP,
             ..Default::default()
         };
-        for (distance, hits) in [(5., true), (5.1, false)] {
-            let mut caster = (500., 400., monster(&mut game));
-            let Some(EntityKind::Monster(m)) = &mut caster.2.kind else {
-                unreachable!()
-            };
-            m.species = MonsterSpecies::Ranged as i32;
-            let mut others = [
-                (1, 505., 400., alive.clone()),
-                (2, 500., 405., alive.clone()),
-            ];
-            assert!(step_among(&mut game, 8, &mut caster, &others, 100).is_empty());
-            assert_eq!(caster.2.attack_hit_at, Some(110));
-            others[0].1 = 500. - distance;
-            let messages = step_among(&mut game, 8, &mut caster, &others, 110);
-            if hits {
-                assert_eq!(messages, [(1, damage(8, Direction::Right))]);
-            } else {
-                assert!(messages.is_empty());
+        let (mut x, mut y, mut caster) = (500., 400., monster(&mut game));
+        let Some(EntityKind::Monster(m)) = &mut caster.kind else {
+            unreachable!()
+        };
+        m.species = MonsterSpecies::Ranged as i32;
+        let mut others = HashMap::from([(1, Entity::new(505., 400., alive.clone()))]);
+        let mut out = StepOutput::default();
+        for tick in [100, 110] {
+            game.step(
+                8,
+                &mut x,
+                &mut y,
+                &mut caster,
+                &View::new(&others, tick),
+                &mut out,
+            );
+        }
+        assert!(out.messages.is_empty());
+        let [(sx, sy, content)] = out.spawns.as_slice() else {
+            panic!("expected one projectile")
+        };
+        assert_eq!((*sx, *sy), (500., 400.));
+        others.insert(1, Entity::new(505., 401., alive.clone()));
+        others.insert(2, Entity::new(501., 400., Player::default()));
+        others.insert(3, Entity::new(505.6, 400., alive.clone()));
+        for intercept in [false, true] {
+            if intercept {
+                others.insert(4, Entity::new(502., 400., alive.clone()));
+                others.insert(5, Entity::new(502.2, 400., alive.clone()));
+            }
+            let (mut x, mut y) = (*sx, *sy);
+            let mut shot = game.spawn(x, y, content.clone(), false, String::new());
+            let last = if intercept { 3 } else { 10 };
+            for i in 1..=last {
+                let mut output = StepOutput::default();
+                game.step(
+                    9,
+                    &mut x,
+                    &mut y,
+                    &mut shot,
+                    &View::new(&others, 110 + i),
+                    &mut output,
+                );
+                assert_eq!(output.despawn, i == last);
+                if i == last && intercept {
+                    assert_eq!(output.messages, [(4, damage(8, Direction::Right))]);
+                } else {
+                    assert!(output.messages.is_empty());
+                    assert_eq!((x, y), (500. + i as f32 * 0.5, 400.));
+                }
             }
         }
     }

@@ -5,6 +5,7 @@ mod combat;
 pub mod map;
 mod movement;
 mod pickup;
+mod projectile;
 mod request;
 pub mod visualizer;
 

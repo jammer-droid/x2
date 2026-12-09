@@ -20,6 +20,7 @@ message Player {
     Npc npc = 2;
     Monster monster = 3;
     Item item = 13;
+    Projectile projectile = 14;
   }
   Direction facing = 4; // 보는 쪽. 마지막으로 걸은 쪽이고 쫓는 몬스터는 대상 쪽이다. 플레이어는 걷기 전에 아래다. 공격은 이쪽 앞을 친다
   uint32 hp = 6; // 0이면 죽어 있다. 죽은 entity는 움직이지 않고 맞지 않는다
@@ -47,12 +48,14 @@ message Monster {
   optional uint32 attack_target = 5; // 준비를 시작할 때의 대상. 쫓는 대상이 바뀌어도 같은 대상을 친다
   MonsterSpecies species = 7;
   Direction knockback = 6; // 피해를 받은 tick의 step에서 한 번 밀릴 쪽
-  Impact impact = 8; // 사거리 안에서 맞은 자리. 빗나가거나 다음 공격을 준비하면 비어 있다.
+  reserved 8;
 }
 
-message Impact {
-  float x = 1;
-  float y = 2;
+message Projectile {
+  uint32 shooter = 1;
+  float dx = 2; // 발사 순간 정한 단위 방향
+  float dy = 3;
+  uint32 age = 4; // 날아간 tick 수
 }
 
 message Item {

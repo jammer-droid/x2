@@ -23,7 +23,6 @@ public class EntityView
     /// HP. 0이면 죽어 있다.
     public uint Hp { get; private set; }
     public uint Exp { get; private set; }
-    public Impact Impact { get; private set; }
     public (float x, float y) LatestPosition => to;
 
     /// now(초)에 받은 EntityState. player는 그 게임 상태를 푼 것이다. 받아들인 것보다 tick이 작으면 버린다.
@@ -34,7 +33,7 @@ public class EntityView
         if (u.Tick < tick)
             return false;
         bool damaged = player.Hp < Hp && u.Tick > tick;
-        from = player.Item != null || (Hp == 0 && player.Hp > 0) ? (u.X, u.Y) : At(now);
+        from = tick == 0 || (Hp == 0 && player.Hp > 0) ? (u.X, u.Y) : At(now);
         to = (u.X, u.Y);
         at = now;
         tick = u.Tick;
@@ -45,10 +44,7 @@ public class EntityView
             Facing = Facing.Toward(player.Facing);
         attackHitAt = player.HasAttackHitAt ? player.AttackHitAt : null;
         if (player.Monster is Monster monster)
-        {
             species = monster.Species;
-            Impact = monster.Impact;
-        }
         invulnerableUntil = player.InvulnerableUntil;
         Hp = player.Hp;
         Exp = player.Exp;

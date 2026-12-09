@@ -37,7 +37,7 @@ curl '127.0.0.1:9010/screenshot' -o shot.png          # Game 뷰
 
 ## 응답
 
-`/state`: 받은 entity마다 화면에 그리는 위치와 HP, `nickname`과 `sprite`(캐릭터 스프라이트 번호)를 담는다. `rejected`는 마지막 spawn 거절 이유(`Empty`, `TooLong`, `Duplicate`)이고 아직 없으면 `null`이다. `kind`는 `Player`, `Npc`, `Monster`, `Item`이고 `exp`는 내 플레이어에만 있다. `Item`은 처치한 몬스터 자리에 떨어지는 회복약이다. 살아 있는 플레이어가 0.5칸 안에 닿으면 HP를 10 회복하고(최대 30), 아무도 줍지 않으면 600 tick 뒤 사라진다. 로그인해 내 플레이어가 spawn되기 전에는 `mine`이 `null`이다. `/move`도 ms가 지난 뒤 같은 내용으로 응답한다.
+`/state`: 받은 entity마다 화면에 그리는 위치와 HP, `nickname`과 `sprite`(캐릭터 스프라이트 번호)를 담는다. `rejected`는 마지막 spawn 거절 이유(`Empty`, `TooLong`, `Duplicate`)이고 아직 없으면 `null`이다. `kind`는 `Player`, `Npc`, `Monster`, `Item`, `Projectile`이고 `exp`는 내 플레이어에만 있다. `Projectile`은 원거리 몬스터가 쏜 투사체다. `Item`은 처치한 몬스터 자리에 떨어지는 회복약이다. 살아 있는 플레이어가 0.5칸 안에 닿으면 HP를 10 회복하고(최대 30), 아무도 줍지 않으면 600 tick 뒤 사라진다. 로그인해 내 플레이어가 spawn되기 전에는 `mine`이 `null`이다. `/move`도 ms가 지난 뒤 같은 내용으로 응답한다.
 
 ```json
 {"mine":104,"rejected":null,"entities":[{"id":104,"kind":"Player","nickname":"Spring","sprite":0,"x":499.96,"y":495,"hp":30,"exp":0},{"id":44,"kind":"Monster","nickname":"","sprite":0,"x":488.1,"y":531.95,"hp":10}]}

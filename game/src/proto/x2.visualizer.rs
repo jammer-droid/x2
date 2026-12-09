@@ -28,7 +28,7 @@ pub struct Player {
     #[prost(uint64, optional, tag = "10")]
     pub attack_hit_at: ::core::option::Option<u64>,
     /// 비었으면 플레이어다
-    #[prost(oneof = "player::Kind", tags = "2, 3, 13")]
+    #[prost(oneof = "player::Kind", tags = "2, 3, 13, 14")]
     pub kind: ::core::option::Option<player::Kind>,
 }
 /// Nested message and enum types in `Player`.
@@ -42,6 +42,8 @@ pub mod player {
         Monster(super::Monster),
         #[prost(message, tag = "13")]
         Item(super::Item),
+        #[prost(message, tag = "14")]
+        Projectile(super::Projectile),
     }
 }
 /// NPC가 돌아다니는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
@@ -61,7 +63,7 @@ pub struct Npc {
 }
 /// 몬스터가 돌아다니고 쫓는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
 /// 몬스터는 사냥터 안에서 돌아다니지만 대상을 쫓으면 밖으로 나가고, 놓치면 사냥터로 돌아온다.
-#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Monster {
     /// 사냥터 id
     #[prost(uint32, tag = "1")]
@@ -83,16 +85,19 @@ pub struct Monster {
     /// 피해를 받은 tick의 step에서 한 번 밀릴 쪽
     #[prost(enumeration = "Direction", tag = "6")]
     pub knockback: i32,
-    /// 사거리 안에서 맞은 자리. 빗나가거나 다음 공격을 준비하면 비어 있다.
-    #[prost(message, optional, tag = "8")]
-    pub impact: ::core::option::Option<Impact>,
 }
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
-pub struct Impact {
-    #[prost(float, tag = "1")]
-    pub x: f32,
+pub struct Projectile {
+    #[prost(uint32, tag = "1")]
+    pub shooter: u32,
+    /// 발사 순간 정한 단위 방향
     #[prost(float, tag = "2")]
-    pub y: f32,
+    pub dx: f32,
+    #[prost(float, tag = "3")]
+    pub dy: f32,
+    /// 날아간 tick 수
+    #[prost(uint32, tag = "4")]
+    pub age: u32,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Item {

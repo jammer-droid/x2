@@ -5,19 +5,20 @@ using X2.Visualizer;
 /// 모든 entity가 공유하는 그림. 종류에 따라 걷는 시트와 전투 그림을 고른다.
 public sealed class EntityPictures
 {
-    internal enum Kind { Player, Npc, Monster, Item }
+    internal enum Kind { Player, Npc, Monster, Item, Projectile }
     readonly Sprite[][] ninjas, characters, monsters;
-    readonly Sprite[] slashes, item;
+    readonly Sprite[] slashes, item, projectile;
     readonly Font nameFont;
     readonly Sprite bar;
 
-    public EntityPictures(Sprite[][] ninjas, Sprite[][] characters, Sprite[][] monsters, Sprite item, Sprite[] slashes, Sprite bar, Font nameFont)
+    public EntityPictures(Sprite[][] ninjas, Sprite[][] characters, Sprite[][] monsters, Sprite item, Sprite projectile, Sprite[] slashes, Sprite bar, Font nameFont)
     {
         this.nameFont = nameFont;
         this.ninjas = ninjas;
         this.characters = characters;
         this.monsters = monsters;
         this.item = new[] { item };
+        this.projectile = new[] { projectile };
         this.slashes = slashes;
         this.bar = bar;
     }
@@ -28,6 +29,7 @@ public sealed class EntityPictures
     public Picture Create(uint id, Player player, MapView view, Transform map) => player.KindCase switch
     {
         Player.KindOneofCase.Item => new Picture(id, player, Kind.Item, view, map, item, null, bar, nameFont),
+        Player.KindOneofCase.Projectile => new Picture(id, player, Kind.Projectile, view, map, projectile, null, bar, nameFont),
         Player.KindOneofCase.Monster => new Picture(id, player, Kind.Monster, view, map, monsters[player.Sprite], null, bar, nameFont),
         Player.KindOneofCase.Npc => new Picture(id, player, Kind.Npc, view, map, characters[id % characters.Length], slashes, bar, nameFont),
         _ => new Picture(id, player, Kind.Player, view, map, NinjaSheet(player.Sprite), slashes, bar, nameFont),
@@ -61,22 +63,23 @@ public sealed class EntityPictures
             this.slashes = slashes;
             body = new GameObject($"entity {id}").AddComponent<SpriteRenderer>();
             body.sortingOrder = 2;
-            if (monster != null && monster.Attack != MonsterAttack.Melee)
+            if (player.Projectile is Projectile shot)
+                body.transform.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(shot.Dy, shot.Dx) * Mathf.Rad2Deg);
+            if (monster?.Attack == MonsterAttack.Area)
             {
-                bool area = monster.Attack == MonsterAttack.Area;
-                ring = new GameObject(area ? "area" : "impact").AddComponent<LineRenderer>();
+                ring = new GameObject("area").AddComponent<LineRenderer>();
                 ring.transform.SetParent(body.transform, false);
                 ring.sharedMaterial = body.sharedMaterial;
-                ring.sortingOrder = area ? 1 : 3;
+                ring.sortingOrder = 1;
                 ring.useWorldSpace = false;
                 ring.loop = true;
                 ring.widthMultiplier = 0.1f;
-                ring.startColor = ring.endColor = area ? new Color(1f, 0.45f, 0f) : Color.cyan;
-                ring.positionCount = area ? 48 : 4;
+                ring.startColor = ring.endColor = new Color(1f, 0.45f, 0f);
+                ring.positionCount = 48;
                 for (int i = 0; i < ring.positionCount; i++)
                 {
                     var angle = i * (2 * Mathf.PI / ring.positionCount);
-                    ring.SetPosition(i, new Vector3(Mathf.Cos(angle), Mathf.Sin(angle)) * (area ? monster.Radius : 1));
+                    ring.SetPosition(i, new Vector3(Mathf.Cos(angle), Mathf.Sin(angle)) * monster.Radius);
                 }
                 ring.enabled = false;
             }
@@ -97,7 +100,7 @@ public sealed class EntityPictures
             }
             if (slashes != null)
                 slash = Child("slash");
-            if (kind != Kind.Item)
+            if (kind != Kind.Item && kind != Kind.Projectile)
             {
                 hpBack = Bar(bar, -0.1f, new Color(0, 0, 0, 0.6f));
                 hpFill = Bar(bar, -0.2f, Color.red);
@@ -141,22 +144,10 @@ public sealed class EntityPictures
             }
             body.transform.position = bodyPosition;
             if (ring != null)
-            {
-                if (monster.Attack == MonsterAttack.Area)
-                    ring.enabled = hp > 0 && attacked < 0;
-                else
-                {
-                    var impact = Received.Impact;
-                    ring.enabled = impact != null && attacked >= 0 && attacked < view.AttackTicks;
-                    if (ring.enabled)
-                    {
-                        ring.transform.position = new Vector3(impact.X, impact.Y);
-                        ring.transform.localScale = Vector3.one * (0.2f + 0.6f * attacked / view.AttackTicks);
-                    }
-                }
-            }
-            body.sprite = walk[Kind == Kind.Item ? 0 : facing.WalkFrame(now)];
-            body.enabled = Kind == Kind.Item || Received.BodyVisible(now);
+                ring.enabled = hp > 0 && attacked < 0;
+            bool singleSprite = Kind == Kind.Item || Kind == Kind.Projectile;
+            body.sprite = walk[singleSprite ? 0 : facing.WalkFrame(now)];
+            body.enabled = singleSprite || Received.BodyVisible(now);
             if (slash != null)
             {
                 var frame = (int)(attacked / view.AttackTicks * slashes.Length);
@@ -176,7 +167,7 @@ public sealed class EntityPictures
             }
             if (nameRenderer != null)
                 nameRenderer.enabled = hp > 0;
-            marker.enabled = Kind == Kind.Item || hp > 0;
+            marker.enabled = singleSprite || hp > 0;
             if (mapOpen)
             {
                 marker.rectTransform.anchorMin = marker.rectTransform.anchorMax = new Vector2(position.x / view.Width, position.y / view.Height);

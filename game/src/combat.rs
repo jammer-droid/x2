@@ -8,8 +8,7 @@ use crate::movement::{Movement, WORLD, toward, try_step};
 use crate::proto::message_content::Kind;
 use crate::proto::player::Kind as EntityKind;
 use crate::proto::{
-    Damage, Direction, Impact, Kill, MessageContent, MonsterAttack, MonsterSpec, MonsterSpecies,
-    Player,
+    Damage, Direction, Kill, MessageContent, MonsterAttack, MonsterSpec, MonsterSpecies, Player,
 };
 use crate::visualizer::{MAX_HP, NPC_ROAM, xorshift};
 
@@ -130,7 +129,6 @@ fn start_attack(player: &mut Player, tick: u64, prepare_ticks: u64) {
     player.attack_hit_at = Some(tick + prepare_ticks);
     if let Some(EntityKind::Monster(monster)) = &mut player.kind {
         monster.attack_target = monster.target;
-        monster.impact = None;
     }
 }
 
@@ -262,7 +260,12 @@ pub(crate) fn step(
                 }
                 let hits = match attack {
                     MonsterAttack::Area => p.kind.is_none(),
-                    MonsterAttack::Ranged => other == target,
+                    MonsterAttack::Ranged if other == target => {
+                        let content = crate::projectile::launch(id, facing, tx - *x, ty - *y);
+                        out.spawns.push((*x, *y, content));
+                        break;
+                    }
+                    MonsterAttack::Ranged => false,
                     MonsterAttack::Melee => other == target && (tx - *x) * fx + (ty - *y) * fy > 0.,
                 };
                 if hits {
@@ -271,9 +274,6 @@ pub(crate) fn step(
                         hit.get_or_insert_with(|| damage(id, facing, spec.damage))
                             .clone(),
                     ));
-                    if attack == MonsterAttack::Ranged {
-                        monster.impact = Some(Impact { x: tx, y: ty });
-                    }
                     if attack != MonsterAttack::Area {
                         break;
                     }
