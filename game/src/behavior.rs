@@ -38,7 +38,7 @@ pub(crate) fn decide(
         let open = |direction| try_step(from, direction, stride, movement, view).is_some();
         let nearest = view
             .near(x, y, CHASE_RANGE)
-            .filter(|(_, _, _, p)| p.monster.is_some() && p.hp > 0)
+            .filter(|(_, _, _, p)| p.is_monster() && p.hp > 0)
             .map(|(target, tx, ty, _)| {
                 let (dx, dy) = (tx - x, ty - y);
                 (dx * dx + dy * dy, target, dx, dy)

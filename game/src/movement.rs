@@ -44,9 +44,7 @@ pub(crate) fn try_step(
         Movement::Monster(_) => return Some((nx, ny)),
     };
     let crowded = view.near(nx, ny, NPC_SPACING).any(|(other, ox, oy, p)| {
-        if other == id
-            || p.monster.is_some()
-            || (matches!(movement, Movement::Player(_)) && p.npc.is_none())
+        if other == id || p.is_monster() || (matches!(movement, Movement::Player(_)) && !p.is_npc())
         {
             return false;
         }

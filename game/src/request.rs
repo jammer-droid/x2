@@ -9,13 +9,24 @@ use crate::proto::message_content::Kind;
 use crate::proto::{Direction, MessageContent, Move, Npc, Player, PlayerInput};
 use crate::visualizer::MAX_HP;
 
+// 두 필드는 oneof가 아니다. 한 종류인지는 다른 종류인지와 독립적으로 판독한다.
+impl Player {
+    pub(crate) fn is_npc(&self) -> bool {
+        self.npc.is_some()
+    }
+
+    pub(crate) fn is_monster(&self) -> bool {
+        self.monster.is_some()
+    }
+}
+
 /// 클라이언트가 요청하면 내용에서 종류와 캐릭터 스프라이트 번호를 읽어, NPC면 spawn 위치가 집인 NPC를, 아니면 아래를 보고 서 있는 플레이어를 만든다.
 /// NPC의 난수는 위치에서 정해 자리가 다른 NPC는 다르게 돌아다닌다. spawn 목록이 요청하면 내용에 적힌 entity를 만든다. 모두 HP가 찬 채로 생긴다.
 pub(crate) fn spawn(x: f32, y: f32, content: Bytes, from_client: bool, nickname: String) -> Player {
     let request = Player::decode(content).unwrap_or_default();
     let mut player = if !from_client {
         request
-    } else if request.npc.is_some() {
+    } else if request.is_npc() {
         Player {
             sprite: request.sprite,
             npc: Some(Npc {

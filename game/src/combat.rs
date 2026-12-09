@@ -38,7 +38,7 @@ enum AttackPhase {
 }
 
 fn attack_phase(player: &Player, tick: u64) -> AttackPhase {
-    let repeat_after = if player.npc.is_some() {
+    let repeat_after = if player.is_npc() {
         NPC_ATTACK_INTERVAL
     } else {
         ATTACK_TICKS
@@ -121,7 +121,7 @@ fn apply_damage(player: &mut Player, damage: Damage, tick: u64) {
         if player.hp == 0 {
             monster.knockback = Direction::None as i32;
         }
-    } else if player.npc.is_none() {
+    } else if !player.is_npc() {
         player.invulnerable_until = tick + INVULNERABLE_TICKS;
     }
     if player.hp == 0 {
@@ -218,7 +218,7 @@ pub(crate) fn step(
         let (fx, fy) = toward(facing);
         let mut hit = None;
         for (target, tx, ty, other) in view.near(*x, *y, REACH) {
-            if other.monster.is_some() && other.hp > 0 && (tx - *x) * fx + (ty - *y) * fy > 0.0 {
+            if other.is_monster() && other.hp > 0 && (tx - *x) * fx + (ty - *y) * fy > 0.0 {
                 out.push((
                     target,
                     hit.get_or_insert_with(|| damage(id, facing)).clone(),
@@ -226,7 +226,7 @@ pub(crate) fn step(
             }
         }
     }
-    if phase != AttackPhase::Idle && (player.monster.is_some() || player.npc.is_some()) {
+    if phase != AttackPhase::Idle && (player.is_monster() || player.is_npc()) {
         player.direction = Direction::None as i32;
         return true;
     }
