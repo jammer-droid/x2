@@ -2051,6 +2051,7 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-subscriber",
+ "x2-game",
 ]
 
 [[package]]

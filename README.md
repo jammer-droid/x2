@@ -34,7 +34,7 @@ flowchart LR
 |---|---|
 | 서버(gw·hub·node·컨트롤러) | Rust 2024, tokio |
 | 통신 | 자체 UDP 링크([ADR 0001](docs/adr/0001-udp-only-game-links.md)), Protobuf(prost, `tools/protogen`이 Rust·C# 코드 생성) |
-| 클라이언트 | Unity 6(URP, Input System), C#에서 Rust 네이티브 플러그인(`src/ffi.rs`) 호출 |
+| 클라이언트 | Unity 6(URP, Input System), Rust 네이티브 플러그인(`src/ffi.rs`)이 클라이언트 세션(`src/client.rs`) 사용 |
 | 설정 | TOML |
 | 실행·배포 | process-compose, systemd, GitHub Actions, Tailscale |
 | 관측 | tracing, metrics(Prometheus exporter), Grafana Alloy → Grafana Cloud(Loki·Prometheus) |
