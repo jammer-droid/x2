@@ -8,9 +8,10 @@ use x2::proto::{Spawn, Spawns};
 use x2::world::WORLD_MAX;
 
 use crate::combat::{ATTACK_TICKS, MONSTER_PREPARE_TICKS};
+use crate::movement::{NPC_SPACING, SPEED};
 use crate::proto::TileKind::{self, *};
 use crate::proto::{MapContent, Monster, Npc, Player, TileSpec};
-use crate::visualizer::{EXP_SEGMENT, GROUNDS, MAX_HP, NPC_SPACING, SPEED};
+use crate::visualizer::{EXP_SEGMENT, GROUNDS, MAX_HP};
 
 /// 맵 한 변의 타일 수
 const SIZE: i32 = WORLD_MAX as i32;

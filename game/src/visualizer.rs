@@ -8,13 +8,12 @@ use x2::world::{Game, StepOutput, View, WORLD_MAX};
 
 use crate::combat::{self, AttackPhase, MONSTER_PREPARE_TICKS};
 use crate::map::{START, blocked, hash};
+use crate::movement::{Movement, SPEED, WORLD, toward, try_step};
 use crate::proto::message_content::Kind;
 use crate::proto::{
     Damage, Direction, Kill, MessageContent, Monster, Move, Npc, Player, PlayerInput,
 };
 
-/// 걷는 속도. 1초에 가는 타일 수다. 맵 파일에 실어 클라이언트도 이 값으로 예측한다.
-pub(crate) const SPEED: f32 = 5.0;
 /// 가득 찬 HP. 플레이어, NPC, 몬스터가 모두 이만큼으로 생기고 되살아난다. 맵 파일에 실어 클라이언트가 HP 막대를 그린다.
 pub(crate) const MAX_HP: u32 = 30;
 /// 플레이어와 NPC의 공격이 닿는 반경. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다(docs/adr/0022).
@@ -25,8 +24,6 @@ const KILL_EXP: u32 = 10;
 pub(crate) const EXP_SEGMENT: u32 = 100;
 /// NPC가 걷는 속도
 const NPC_SPEED: f32 = 2.0;
-/// NPC와 플레이어, 또는 NPC끼리 겹치지 않고 설 수 있는 거리. 맵에 실어 예측도 같은 값을 쓴다.
-pub(crate) const NPC_SPACING: f32 = 1.0;
 /// NPC는 집에서 가로나 세로로 이 칸 수를 넘게 벗어나면 집 쪽으로 돌아선다.
 const NPC_ROAM: f32 = 8.0;
 /// 몬스터가 걷는 속도
@@ -194,19 +191,13 @@ impl Game for Visualizer {
         }
         let dt = SIM_TICK.as_secs_f32();
         let mut stride = SPEED * dt;
+        let mut movement = Movement::Player(id);
         let walking = player.direction();
         if let Some(npc) = &mut player.npc {
             stride = NPC_SPEED * dt;
-            let (px, py) = (*x, *y);
-            // 한 걸음 간 자리가 막힌 칸도 아니고 다른 NPC나 플레이어에게 다가서지도 않는가. 아래의 걸음과 같은 판정이다.
-            let open = move |direction: Direction| {
-                let (dx, dy) = toward(direction);
-                let (nx, ny) = (
-                    (px + dx * stride).clamp(0.0, WORLD_MAX),
-                    (py + dy * stride).clamp(0.0, WORLD_MAX),
-                );
-                !blocked(nx, ny) && !crowded(view, id, true, (px, py), (nx, ny), (dx, dy))
-            };
+            movement = Movement::Npc(id);
+            let from = (*x, *y);
+            let open = |direction| try_step(from, direction, stride, movement, view).is_some();
             if phase != AttackPhase::Idle {
                 player.direction = Direction::None as i32;
                 return;
@@ -258,15 +249,15 @@ impl Game for Visualizer {
                 }
             }
         }
-        let (mut x0, mut y0, mut x1, mut y1) = (0.0, 0.0, WORLD_MAX, WORLD_MAX);
         let mut attack_if_stopped = None;
         if let Some(monster) = &mut player.monster {
+            movement = Movement::Monster(WORLD);
             if monster.knockback() != Direction::None {
-                let (dx, dy) = toward(monster.knockback());
+                let direction = monster.knockback();
                 monster.knockback = Direction::None as i32;
-                let nx = (*x + dx * KNOCKBACK_DISTANCE).clamp(x0, x1);
-                let ny = (*y + dy * KNOCKBACK_DISTANCE).clamp(y0, y1);
-                if !blocked(nx, ny) {
+                if let Some((nx, ny)) =
+                    try_step((*x, *y), direction, KNOCKBACK_DISTANCE, movement, view)
+                {
                     (*x, *y) = (nx, ny);
                 }
                 return;
@@ -302,7 +293,7 @@ impl Game for Visualizer {
                 if (gx, gy) != (*x, *y) {
                     player.direction = heading(gx - *x, gy - *y) as i32;
                 } else {
-                    (x0, y0, x1, y1) = ground;
+                    movement = Movement::Monster(ground);
                     if monster.ticks == 0 {
                         xorshift(&mut monster.seed);
                         (player.direction, monster.ticks) =
@@ -319,12 +310,9 @@ impl Game for Visualizer {
         if player.direction != Direction::None as i32 {
             player.facing = player.direction;
         }
-        let (dx, dy) = toward(player.direction());
-        let (nx, ny) = (
-            (*x + dx * stride).clamp(x0, x1),
-            (*y + dy * stride).clamp(y0, y1),
-        );
-        if (nx, ny) == (*x, *y) || blocked(nx, ny) {
+        let from = (*x, *y);
+        let to = try_step(from, player.direction(), stride, movement, view).unwrap_or(from);
+        if to == from {
             if let Some((dx, dy)) = attack_if_stopped {
                 player.direction = Direction::None as i32;
                 if dx.hypot(dy) <= MONSTER_REACH {
@@ -333,12 +321,7 @@ impl Game for Visualizer {
             }
             return;
         }
-        if player.monster.is_none()
-            && crowded(view, id, player.npc.is_some(), (*x, *y), (nx, ny), (dx, dy))
-        {
-            return;
-        }
-        (*x, *y) = (nx, ny);
+        (*x, *y) = to;
     }
 }
 
@@ -380,25 +363,6 @@ fn homeward(hx: f32, hy: f32, walking: Direction, open: impl Fn(Direction) -> bo
     }
 }
 
-/// entity id가 from에서 (dx, dy) 쪽으로 to까지 한 걸음 가면, NPC_SPACING 안의 그쪽에 있는 entity에게 다가서는가.
-/// 몬스터는 세지 않고, NPC가 아닌 entity(npc가 거짓)는 NPC에게만 다가서지 않는다.
-fn crowded(
-    view: &View<Player>,
-    id: u32,
-    npc: bool,
-    (x, y): (f32, f32),
-    (nx, ny): (f32, f32),
-    (dx, dy): (f32, f32),
-) -> bool {
-    view.near(nx, ny, NPC_SPACING).any(|(other, ox, oy, p)| {
-        if other == id || p.monster.is_some() || (!npc && p.npc.is_none()) {
-            return false;
-        }
-        let next = (nx - ox).powi(2) + (ny - oy).powi(2);
-        next < NPC_SPACING * NPC_SPACING && dx * (ox - x) + dy * (oy - y) > 0.0
-    })
-}
-
 /// id가 때린 피해 메시지의 내용
 fn damage(id: u32, facing: Direction) -> Bytes {
     MessageContent {
@@ -418,17 +382,6 @@ fn kill() -> Bytes {
     }
     .encode_to_vec()
     .into()
-}
-
-/// direction 쪽으로 한 칸 가는 (x, y)의 변화. NONE이면 가지 않는다.
-fn toward(direction: Direction) -> (f32, f32) {
-    match direction {
-        Direction::None => (0.0, 0.0),
-        Direction::Up => (0.0, 1.0),
-        Direction::Down => (0.0, -1.0),
-        Direction::Left => (-1.0, 0.0),
-        Direction::Right => (1.0, 0.0),
-    }
 }
 
 /// 난수의 상태 seed를 다음 것으로 바꾼다(xorshift).
