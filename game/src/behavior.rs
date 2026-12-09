@@ -37,6 +37,33 @@ pub(crate) fn decide(
         stride = NPC_SPEED * dt;
         movement = Movement::Npc(id);
         let open = |direction| try_step(from, direction, stride, movement, view).is_some();
+        if let Some(patrol) = &mut npc.patrol {
+            let path = &crate::map::ROUTES[patrol.route as usize];
+            let mut next = patrol.next as usize;
+            if (path.points[next].x, path.points[next].y) == from {
+                next = (next + 1) % path.points.len();
+                patrol.next = next as u32;
+            }
+            let point = path.points[next];
+            let mut target = (point.x, point.y);
+            if patrol.joining {
+                let foot = path.foot(next, x, y);
+                patrol.joining = foot != from;
+                if patrol.joining {
+                    target = foot;
+                }
+            }
+            let (dx, dy) = (target.0 - x, target.1 - y);
+            let direction = homeward(dx, dy, walking, open);
+            let (mx, my) = toward(direction);
+            let remaining = dx * mx + dy * my;
+            if remaining > 0.0 {
+                stride = stride.min(remaining);
+            }
+            player.direction = direction as i32;
+            player.facing = player.direction;
+            return Action::Step(try_step(from, direction, stride, movement, view).unwrap_or(from));
+        }
         let nearest = nearest_living(view, x, y, Player::is_monster);
         if let Some((distance2, target, dx, dy)) = nearest {
             let direction = heading(dx, dy);

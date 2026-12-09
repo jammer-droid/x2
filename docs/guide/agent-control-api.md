@@ -22,9 +22,10 @@ curl -d '' '127.0.0.1:9010/attack'                    # Space. attacked 또는 i
 
 # 운영
 curl -d '' '127.0.0.1:9010/map?on=1'                  # 전체 맵 화면을 켠다(M 키). on=0은 끈다
+# 두 spawn 방식 모두 kind=home(집 둘레, 생략할 때의 값) 또는 kind=patrol(순회)을 받는다.
 curl -d '' '127.0.0.1:9010/spawn?n=500'               # 맵 전체에 NPC n개를 고르게 spawn한다(패널의 [균등])
-curl -d '' '127.0.0.1:9010/spawn?n=5&x=520&y=520&r=40' # (x, y) 둘레 반경 r 안에 NPC n개를 spawn한다(패널의 [집중]). r의 기본은 40
-curl -d '' '127.0.0.1:9010/move-npcs?x=300&y=700&r=40' # 이 클라이언트가 spawn한 NPC 모두를 (x, y) 둘레 반경 r 안으로 걷게 한다(패널의 [이동]). 답은 옮긴 NPC 수
+curl -d '' '127.0.0.1:9010/spawn?kind=patrol&n=5&x=520&y=520&r=40' # (x, y) 둘레 반경 r 안에 순회 NPC n개를 spawn한다(패널의 [집중]). r의 기본은 40
+curl -d '' '127.0.0.1:9010/move-npcs?x=300&y=700&r=40' # 내 집 둘레 NPC의 집만 옮긴다(패널의 [이동]). 순회 NPC는 무시하고 옮긴 수만 돌려준다
 curl -d '' '127.0.0.1:9010/split?zone=0'              # 구역 분할
 curl -d '' '127.0.0.1:9010/merge?a=0&b=1'             # 구역 병합
 
@@ -37,7 +38,7 @@ curl '127.0.0.1:9010/screenshot' -o shot.png          # Game 뷰
 
 ## 응답
 
-`/state`: 받은 entity마다 화면에 그리는 위치와 HP, `nickname`과 `sprite`(캐릭터 스프라이트 번호)를 담는다. `rejected`는 마지막 spawn 거절 이유(`Empty`, `TooLong`, `Duplicate`)이고 아직 없으면 `null`이다. `kind`는 `Player`, `Npc`, `Monster`이고 `exp`는 내 플레이어에만 있다. 로그인해 내 플레이어가 spawn되기 전에는 `mine`이 `null`이다. `/move`도 ms가 지난 뒤 같은 내용으로 응답한다.
+`/state`: 받은 entity마다 화면에 그리는 위치와 HP, `nickname`과 `sprite`(캐릭터 스프라이트 번호)를 담는다. `rejected`는 마지막 spawn 거절 이유(`Empty`, `TooLong`, `Duplicate`)이고 아직 없으면 `null`이다. `kind`는 `Player`, `Npc`(집 둘레), `Patrol`(순회), `Monster`이고 `exp`는 내 플레이어에만 있다. 로그인해 내 플레이어가 spawn되기 전에는 `mine`이 `null`이다. `/move`도 ms가 지난 뒤 같은 내용으로 응답한다.
 
 ```json
 {"mine":104,"rejected":null,"entities":[{"id":104,"kind":"Player","nickname":"Spring","sprite":0,"x":499.96,"y":495,"hp":30,"exp":0},{"id":44,"kind":"Monster","nickname":"","sprite":0,"x":488.1,"y":531.95,"hp":10}]}

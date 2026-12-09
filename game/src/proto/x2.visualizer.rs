@@ -56,6 +56,21 @@ pub struct Npc {
     /// 다음 걸음을 고르는 난수의 상태
     #[prost(uint32, tag = "4")]
     pub seed: u32,
+    /// 없으면 집 둘레 NPC. 클라이언트 spawn에서는 유무만 읽는다
+    #[prost(message, optional, tag = "5")]
+    pub patrol: ::core::option::Option<Patrol>,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Patrol {
+    /// 맵의 경로 번호
+    #[prost(uint32, tag = "1")]
+    pub route: u32,
+    /// 다음 경유지 번호
+    #[prost(uint32, tag = "2")]
+    pub next: u32,
+    /// 경로 밖에서 spawn해 아직 첫 구간에 닿지 않았다
+    #[prost(bool, tag = "3")]
+    pub joining: bool,
 }
 /// 몬스터가 돌아다니고 쫓는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
 /// 몬스터는 사냥터 안에서 돌아다니지만 대상을 쫓으면 밖으로 나가고, 놓치면 사냥터로 돌아온다.
@@ -177,6 +192,19 @@ pub struct HuntingGround {
     #[prost(uint32, tag = "8")]
     pub count: u32,
 }
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct Waypoint {
+    #[prost(float, tag = "1")]
+    pub x: f32,
+    #[prost(float, tag = "2")]
+    pub y: f32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PatrolRoute {
+    /// 걷는 순서. 마지막 뒤에는 처음으로 돌아간다
+    #[prost(message, repeated, tag = "1")]
+    pub points: ::prost::alloc::vec::Vec<Waypoint>,
+}
 /// 맵. Map.content에 싣는 맵 파일의 내용이다(0017).
 /// kinds에는 타일 종류마다 항목이 하나씩 있다. 맵 생성(game/src/map.rs)의 표가 원본이다.
 /// tiles는 width × height 바이트이고, (x, y) 칸의 타일 종류가 y × width + x번째 바이트다.
@@ -186,6 +214,8 @@ pub struct HuntingGround {
 pub struct MapContent {
     #[prost(message, repeated, tag = "14")]
     pub grounds: ::prost::alloc::vec::Vec<HuntingGround>,
+    #[prost(message, repeated, tag = "15")]
+    pub routes: ::prost::alloc::vec::Vec<PatrolRoute>,
     #[prost(message, repeated, tag = "1")]
     pub kinds: ::prost::alloc::vec::Vec<TileSpec>,
     #[prost(bytes = "bytes", tag = "2")]

@@ -27,20 +27,27 @@ impl Player {
     }
 }
 
-/// 클라이언트가 요청하면 내용에서 종류와 캐릭터 스프라이트 번호를 읽어, NPC면 spawn 위치가 집인 NPC를, 아니면 아래를 보고 서 있는 플레이어를 만든다.
+/// 클라이언트가 보낸 종류와 스프라이트만 읽는다. NPC의 집이나 순회 경로는 spawn 자리에서 정한다.
 /// NPC의 난수는 위치에서 정해 자리가 다른 NPC는 다르게 돌아다닌다. spawn 목록이 요청하면 내용에 적힌 entity를 만든다. 모두 HP가 찬 채로 생긴다.
 pub(crate) fn spawn(x: f32, y: f32, content: Bytes, from_client: bool, nickname: String) -> Player {
     let request = Player::decode(content).unwrap_or_default();
     let mut player = if !from_client {
         request
-    } else if request.is_npc() {
+    } else if let Some(EntityKind::Npc(npc)) = request.kind {
         Player {
             sprite: request.sprite,
-            kind: Some(EntityKind::Npc(Npc {
-                home_x: x,
-                home_y: y,
-                ticks: 0,
-                seed: hash(x.to_bits() as i32, y.to_bits() as i32) | 1,
+            kind: Some(EntityKind::Npc(if npc.patrol.is_some() {
+                Npc {
+                    patrol: Some(crate::map::nearest_patrol(x, y)),
+                    ..Default::default()
+                }
+            } else {
+                Npc {
+                    home_x: x,
+                    home_y: y,
+                    seed: hash(x.to_bits() as i32, y.to_bits() as i32) | 1,
+                    ..Default::default()
+                }
             })),
             ..Default::default()
         }
@@ -74,9 +81,13 @@ pub(crate) fn message(player: &mut Player, content: Bytes, from_client: bool, ti
         return;
     };
     match kind {
-        Kind::Attack(_) => combat::start(player, tick, Attack::Requested),
+        Kind::Attack(_) if !matches!(&player.kind, Some(EntityKind::Npc(n)) if n.patrol.is_some()) => {
+            combat::start(player, tick, Attack::Requested)
+        }
         Kind::Move(Move { x, y }) if from_client => {
-            if let Some(EntityKind::Npc(npc)) = &mut player.kind {
+            if let Some(EntityKind::Npc(npc)) = &mut player.kind
+                && npc.patrol.is_none()
+            {
                 (npc.home_x, npc.home_y, npc.ticks) = (x, y, 0);
             }
         }

@@ -81,16 +81,22 @@ public partial class X2Client
                 break;
             case ("POST", "/move-npcs"):
                 Pick(new Vector2(Number(q["x"]), Number(q["y"])));
-                MoveNpcs(q["r"] is string given ? Number(given) : SpawnRadius);
-                Reply(c, 200, myNpcs.Count.ToString());
+                int moved = MoveNpcs(q["r"] is string given ? Number(given) : SpawnRadius);
+                Reply(c, 200, moved.ToString());
                 break;
             case ("POST", "/spawn"):
+                if (q["kind"] is not (null or "home" or "patrol"))
+                {
+                    Reply(c, 400, "kind는 home 또는 patrol");
+                    break;
+                }
+                bool patrol = q["kind"] == "patrol";
                 if (q["x"] == null)
-                    SpawnNpcs(view.Spread(int.Parse(q["n"])));
+                    SpawnNpcs(view.Spread(int.Parse(q["n"])), patrol);
                 else
                 {
                     Pick(new Vector2(Number(q["x"]), Number(q["y"])));
-                    SpawnNpcs(view.Scatter(pickedAt.x, pickedAt.y, int.Parse(q["n"]), q["r"] is string r ? Number(r) : SpawnRadius));
+                    SpawnNpcs(view.Scatter(pickedAt.x, pickedAt.y, int.Parse(q["n"]), q["r"] is string r ? Number(r) : SpawnRadius), patrol);
                 }
                 Reply(c, 200, "ok");
                 break;
