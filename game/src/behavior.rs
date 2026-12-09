@@ -98,7 +98,7 @@ pub(crate) fn decide(
                 .near(x, y, CHASE_RANGE)
                 .find(|&(id, _, _, other)| id == target && other.hp > 0)
                 .map(|(id, tx, ty, _)| (id, tx - x, ty - y)),
-            None => nearest_living(view, x, y, CHASE_RANGE, |p| p.kind.is_none())
+            None => nearest_living(view, x, y, CHASE_RANGE, Player::is_player)
                 .map(|(_, id, dx, dy)| (id, dx, dy)),
         };
         if let Some((target, dx, dy)) = chased {

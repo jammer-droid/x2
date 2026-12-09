@@ -85,7 +85,12 @@ pub struct StepOutput {
 }
 
 impl StepOutput {
-    fn take_requests(&mut self, id: u32, sent: &mut Vec<(Channel, Body)>) -> bool {
+    fn take_requests(
+        &mut self,
+        id: u32,
+        spawns: &mut Vec<((u32, usize), Spawn)>,
+        sent: &mut Vec<(Channel, Body)>,
+    ) -> bool {
         for (id, content) in self.messages.drain(..) {
             let m = EntityMessage {
                 id,
@@ -94,14 +99,14 @@ impl StepOutput {
             };
             sent.push((Channel::Unordered, Body::EntityMessage(m)));
         }
-        for (x, y, content) in self.spawns.drain(..) {
+        for (i, (x, y, content)) in self.spawns.drain(..).enumerate() {
             let spawn = Spawn {
                 x,
                 y,
                 content,
                 ..Default::default()
             };
-            sent.push((Channel::Ordered, Body::Spawn(spawn)));
+            spawns.push(((id, i), spawn));
         }
         let despawn = std::mem::take(&mut self.despawn);
         if despawn {
@@ -362,6 +367,7 @@ pub async fn run<G: Game>(
     let mut stepped = Vec::new(); // 이 tick에 움직인 entity의 id와 새 위치와 게임 상태. 모두 움직인 뒤에 적는다.
     let mut out = StepOutput::default();
     let mut sent = Vec::new();
+    let mut spawns = Vec::new();
     // 보낼 Update를 앞에서부터 잘라 쓴다. 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
     let mut buf = BytesMut::with_capacity(UPDATE_BUF);
     loop {
@@ -502,23 +508,16 @@ pub async fn run<G: Game>(
                         if moves(e) {
                             let (mut x, mut y, mut state) = (e.x, e.y, e.state.clone());
                             game.step(id, &mut x, &mut y, &mut state, &view, &mut out);
-                            let despawn = out.take_requests(id, &mut sent);
-                            stepped.push((id, x, y, (!despawn).then_some(state)));
+                            let despawn = out.take_requests(id, &mut spawns, &mut sent);
+                            stepped.push((id, x, y, state, despawn));
                         }
                     }
-                    for (id, x, y, state) in stepped.drain(..) {
-                        let Some(state) = state else {
-                            // hub의 Despawn이 돌아오기 전에도 이 entity가 다음 tick에 또 요청하지 않는다.
-                            entities.remove(&id);
-                            sent_ticks.remove(&id);
-                            despawned.insert(id);
-                            continue;
-                        };
+                    for (id, x, y, state, despawn) in stepped.drain(..) {
                         let e = entities.get_mut(&id).expect("stepped entities are held");
                         (e.x, e.y, e.state, e.tick) = (x, y, state, n);
                         // 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 보낸다.
                         // 넘었으면 쥐고 있던 내용을 버린다. 새 권한 node는 다음 입력에 겹쳐 실린 내용으로 메운다.
-                        let channel = if inside(e.x, e.y) {
+                        let channel = if !despawn && inside(e.x, e.y) {
                             Channel::Unreliable
                         } else {
                             e.inputs.clear();
@@ -530,8 +529,16 @@ pub async fn run<G: Game>(
                         if let Err(err) = hub.send(channel, buf.split().freeze()) {
                             warn!(id, error = %err, "send update failed");
                         }
+                        if despawn {
+                            // 이양할 복제본도 소비 여부를 알도록 마지막 게임 상태를 Despawn보다 먼저 보낸다.
+                            entities.remove(&id);
+                            sent_ticks.remove(&id);
+                            despawned.insert(id);
+                        }
                     }
-                    for (channel, body) in sent.drain(..) {
+                    spawns.sort_unstable_by_key(|&(order, _)| order);
+                    let ordered = spawns.drain(..).map(|(_, s)| (Channel::Ordered, Body::Spawn(s)));
+                    for (channel, body) in ordered.chain(sent.drain(..)) {
                         let packet = Packet { body: Some(body) };
                         let _ = hub.send(channel, Bytes::from(packet.encode_to_vec()));
                     }
@@ -729,6 +736,56 @@ mod tests {
             }
             body => Err(body),
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn spawn_requests_reach_the_hub_in_requester_order() {
+        struct Spawner;
+        impl Game for Spawner {
+            type State = Count;
+            fn spawn(&mut self, _: f32, _: f32, _: Bytes, _: bool, _: String) -> Count {
+                Count::default()
+            }
+            fn input(&mut self, _: &mut Count, _: Bytes) {}
+            fn message(&mut self, _: &mut Count, _: Bytes, _: bool, _: u64) {}
+            fn step(
+                &mut self,
+                id: u32,
+                _: &mut f32,
+                _: &mut f32,
+                _: &mut Count,
+                _: &View<Count>,
+                out: &mut StepOutput,
+            ) {
+                for y in [2., 1.] {
+                    out.spawns.push((id as f32, y, Bytes::new()));
+                }
+            }
+        }
+        let (mut hub, node) = start(Spawner);
+        let parents: Vec<_> = (1..=12).rev().map(|id| (id, 0., 0.)).collect();
+        let mut requests = Vec::new();
+        for _ in 0..64 {
+            match handshake(next(&mut hub).await, WORLD_MAX, &parents) {
+                Ok(reply) => {
+                    for body in reply {
+                        node.send(from_hub(body)).unwrap();
+                    }
+                }
+                Err(Body::Update(_)) => {}
+                Err(Body::Spawn(s)) => {
+                    requests.push((s.x, s.y));
+                    if requests.len() == 24 {
+                        break;
+                    }
+                }
+                Err(b) => panic!("unexpected {b:?}"),
+            }
+        }
+        let expected: Vec<_> = (1..=12)
+            .flat_map(|id| [(id as f32, 2.), (id as f32, 1.)])
+            .collect();
+        assert_eq!(requests, expected);
     }
 
     #[tokio::test(start_paused = true)]

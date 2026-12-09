@@ -23,7 +23,7 @@ pub(crate) fn launch(shooter: u32, facing: Direction, dx: f32, dy: f32) -> Bytes
             shooter,
             dx,
             dy,
-            age: 0,
+            ..Default::default()
         })),
         ..Default::default()
     }
@@ -39,11 +39,14 @@ pub(crate) fn step(
     view: &View<Player>,
     out: &mut StepOutput,
 ) {
+    if shot.consumed {
+        return;
+    }
     // 이번 걸음이 플레이어 둘레의 원에 처음 들어가는 거리로 고른다. 같은 거리면 작은 id가 먼저다.
     let hit = view
         .near(*x, *y, STRIDE + RADIUS)
         .filter_map(|(id, px, py, p)| {
-            if p.kind.is_some() || p.hp == 0 {
+            if !p.is_player() || p.hp == 0 {
                 return None;
             }
             let (rx, ry) = (px - *x, py - *y);
@@ -61,6 +64,7 @@ pub(crate) fn step(
     if let Some((_, id)) = hit {
         out.messages
             .push((id, damage(shot.shooter, facing, DAMAGE)));
+        shot.consumed = true;
         out.despawn = true;
         return;
     }
@@ -69,4 +73,5 @@ pub(crate) fn step(
     shot.age += 1;
     out.despawn =
         shot.age >= 10 || !(0.0..=WORLD_MAX).contains(x) || !(0.0..=WORLD_MAX).contains(y);
+    shot.consumed = out.despawn;
 }

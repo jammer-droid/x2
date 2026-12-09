@@ -10,6 +10,10 @@ use crate::proto::player::Kind as EntityKind;
 use crate::proto::{Direction, MessageContent, Move, Npc, Player, PlayerInput};
 
 impl Player {
+    pub(crate) fn is_player(&self) -> bool {
+        self.kind.is_none()
+    }
+
     pub(crate) fn is_npc(&self) -> bool {
         matches!(self.kind, Some(EntityKind::Npc(_)))
     }

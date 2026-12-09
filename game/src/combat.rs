@@ -144,8 +144,8 @@ pub(crate) fn receive(player: &mut Player, kind: Kind, tick: u64) {
     match kind {
         Kind::Damage(damage) => apply_damage(player, damage, tick),
         Kind::Kill(Kill { exp }) => player.exp += exp,
-        Kind::Heal(_) if player.kind.is_none() && player.hp > 0 => {
-            player.hp = (player.hp + 10).min(MAX_HP);
+        Kind::Heal(_) if player.is_player() && player.hp > 0 => {
+            player.pending_heal = (player.pending_heal + 10).min(MAX_HP);
         }
         _ => {}
     }
@@ -204,6 +204,10 @@ pub(crate) fn step(
     out: &mut StepOutput,
 ) -> bool {
     let tick = view.tick();
+    let heal = std::mem::take(&mut player.pending_heal);
+    if heal != 0 && player.hp > 0 {
+        player.hp = (player.hp + heal).min(MAX_HP);
+    }
     if player.hp == 0 {
         if died_this_tick(player, tick)
             && let Some(target) = player.monster().and_then(|m| m.target)
@@ -270,7 +274,7 @@ pub(crate) fn step(
                     continue;
                 }
                 let hits = match attack {
-                    MonsterAttack::Area => p.kind.is_none(),
+                    MonsterAttack::Area => p.is_player(),
                     MonsterAttack::Ranged if other == target => {
                         let content = crate::projectile::launch(id, facing, tx - *x, ty - *y);
                         out.spawns.push((*x, *y, content));

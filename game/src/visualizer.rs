@@ -412,6 +412,30 @@ mod tests {
     }
 
     #[test]
+    fn a_ticks_damage_precedes_healing_regardless_of_arrival_order() {
+        let heal = Bytes::from(
+            MessageContent {
+                kind: Some(Kind::Heal(crate::proto::Heal {})),
+            }
+            .encode_to_vec(),
+        );
+        let hit = damage(1, Direction::Right);
+        for (initial, expected) in [(10, 0), (MAX_HP, MAX_HP)] {
+            for messages in [[&heal, &hit], [&hit, &heal]] {
+                let mut player = Player {
+                    hp: initial,
+                    ..Default::default()
+                };
+                for message in messages {
+                    Visualizer.message(&mut player, message.clone(), false, 100);
+                }
+                step_alone(&mut Visualizer, &mut 32., &mut 40., &mut player, 100);
+                assert_eq!(player.hp, expected);
+            }
+        }
+    }
+
+    #[test]
     fn a_hit_player_takes_no_more_damage_until_the_end_tick() {
         let mut game = Visualizer;
         let mut player = game.spawn(0.0, 0.0, Bytes::new(), true, String::new());
@@ -746,7 +770,56 @@ mod tests {
             assert_eq!(*id, expected);
             let mut recipient = if *id == 9 { player.clone() } else { other };
             Visualizer.message(&mut recipient, message.clone(), false, 103);
+            step_alone(&mut Visualizer, &mut 32., &mut 40., &mut recipient, 103);
             assert_eq!(recipient.hp, hp_after);
+        }
+    }
+
+    #[test]
+    fn a_copy_of_a_consumed_item_or_projectile_cannot_trigger_it_again() {
+        let world = HashMap::from([(
+            3,
+            Entity::new(
+                32.,
+                40.,
+                Player {
+                    hp: 20,
+                    ..Default::default()
+                },
+            ),
+        )]);
+        let shot = crate::projectile::launch(8, Direction::Right, 1., 0.);
+        for mut entity in [
+            dropped_item(),
+            Visualizer.spawn(32., 40., shot, false, String::new()),
+        ] {
+            let (mut x, mut y) = (32., 40.);
+            let mut first = StepOutput::default();
+            Visualizer.step(
+                7,
+                &mut x,
+                &mut y,
+                &mut entity,
+                &View::new(&world, 100),
+                &mut first,
+            );
+            assert_eq!(first.messages.len(), 1);
+            assert!(first.despawn);
+
+            let mut copy = Player::decode(entity.encode_to_vec().as_slice()).unwrap();
+            let mut next = StepOutput::default();
+            Visualizer.step(
+                7,
+                &mut x,
+                &mut y,
+                &mut copy,
+                &View::new(&world, 101),
+                &mut next,
+            );
+            assert!(
+                next.messages.is_empty(),
+                "consumed entity sent another effect"
+            );
         }
     }
 
