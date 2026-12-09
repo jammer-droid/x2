@@ -51,6 +51,14 @@ impl MonsterSpecies {
                 prepare_ticks: 20,
                 ..MELEE
             },
+            Self::WorldBoss => MonsterSpec {
+                attack: MonsterAttack::Area as i32,
+                radius: 4.,
+                prepare_ticks: 20,
+                damage: 10,
+                max_hp: 300,
+                respawn_ticks: 600,
+            },
         }
     }
 }

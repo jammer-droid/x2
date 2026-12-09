@@ -268,7 +268,7 @@ mod tests {
             MAX_HP
         );
         for (x, y, p) in spawned(|_| true) {
-            assert_eq!(p.hp, MAX_HP, "({x}, {y})");
+            assert_eq!(p.hp, p.max_hp(), "({x}, {y})");
         }
     }
 
@@ -847,6 +847,39 @@ mod tests {
         let mut out = StepOutput::default();
         game.step(id, x, y, player, &View::new(&world, tick), &mut out);
         out.messages
+    }
+
+    #[test]
+    fn world_boss_hits_players_within_four_tiles_after_preparing() {
+        let mut bosses = spawned(|p| p.monster().is_some_and(|m| m.ground == 7));
+        let [boss] = bosses.as_mut_slice() else {
+            panic!("expected one boss in hunting ground 7")
+        };
+        assert_eq!(boss.2.hp, 300);
+        let players = [(1, 4., 0.), (2, -3., 2.), (3, 3., 3.)].map(|(id, dx, dy)| {
+            (
+                id,
+                boss.0 + dx,
+                boss.1 + dy,
+                Player {
+                    hp: MAX_HP,
+                    ..Default::default()
+                },
+            )
+        });
+        assert!(step_among(&mut Visualizer, 8, boss, &players, 100).is_empty());
+        assert_eq!(boss.2.attack_hit_at, Some(120));
+        let mut hits: Vec<_> = step_among(&mut Visualizer, 8, boss, &players, 120)
+            .into_iter()
+            .map(
+                |(id, bytes)| match MessageContent::decode(bytes).unwrap().kind {
+                    Some(Kind::Damage(damage)) => (id, damage.amount),
+                    other => panic!("expected boss damage, got {other:?}"),
+                },
+            )
+            .collect();
+        hits.sort_unstable();
+        assert_eq!(hits, [(1, 10), (2, 10)]);
     }
 
     #[test]

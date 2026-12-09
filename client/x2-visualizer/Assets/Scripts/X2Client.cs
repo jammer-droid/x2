@@ -400,8 +400,9 @@ public partial class X2Client : MonoBehaviour
     static Sprite[] Walk(Texture2D sheet)
     {
         var walk = new Sprite[16];
+        int size = sheet.width / 4;
         for (int k = 0; k < 16; k++)
-            walk[k] = Cell(sheet, k / 4, k % 4);
+            walk[k] = Sprite.Create(sheet, new Rect(k / 4 * size, (3 - k % 4) * size, size, size), new Vector2(0.5f, 0.5f), 16, 0, SpriteMeshType.FullRect);
         return walk;
     }
 

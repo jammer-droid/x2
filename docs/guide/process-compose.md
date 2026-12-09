@@ -20,6 +20,8 @@ git config core.hooksPath .githooks   # 커밋 전에 .githooks/pre-commit이 ca
 
 서버를 띄운 뒤 `cargo run -p x2-game --bin bots -- 127.0.0.1:9003 8 4`를 실행하면 봇 8개가 맵의 4번 사냥터로 걸어가 그 안에서 1초마다 공격한다. 마지막 인자를 빼면 봇마다 목적지를 무작위로 고른다. 몬스터를 잡으면 봇의 닉네임과 경험치가 출력된다. Ctrl-C로 봇 연결을 닫는다.
 
+월드 보스에 집결하려면 `cargo run -p x2-game --bin bots -- 127.0.0.1:9003 8 7`을 실행한다. 7번 사냥터는 시작 마을 남쪽 길의 (495, 463) 둘레다.
+
 ## 실행 명령어
 
 ```bash

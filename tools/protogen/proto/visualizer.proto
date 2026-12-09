@@ -128,6 +128,7 @@ enum MonsterSpecies {
   MONSTER_SPECIES_MELEE = 0;
   MONSTER_SPECIES_RANGED = 1;
   MONSTER_SPECIES_AREA = 2;
+  MONSTER_SPECIES_WORLD_BOSS = 3;
 }
 
 enum MonsterAttack {

@@ -41,7 +41,7 @@ const VILLAGE: i32 = 26;
 /// 마을 한가운데에서 광장 끝까지의 칸 수
 const PLAZA: i32 = 6;
 // 처음 둘은 구역 경계 x=500, y=500에 걸친다. id는 목록 순서와 독립이다.
-const GROUNDS: [HuntingGround; 7] = [
+const GROUNDS: [HuntingGround; 8] = [
     ground(0, (470., 370., 530., 420.), MonsterSpecies::Melee, 0, 6),
     ground(1, (560., 470., 640., 530.), MonsterSpecies::Melee, 0, 6),
     ground(2, (300., 300., 360., 360.), MonsterSpecies::Melee, 0, 6),
@@ -49,6 +49,7 @@ const GROUNDS: [HuntingGround; 7] = [
     ground(4, (480., 524., 520., 560.), MonsterSpecies::Melee, 0, 6),
     ground(5, (528., 489., 548., 501.), MonsterSpecies::Ranged, 1, 6),
     ground(6, (442., 489., 462., 501.), MonsterSpecies::Area, 2, 6),
+    ground(7, (492., 460., 498., 466.), MonsterSpecies::WorldBoss, 3, 1),
 ];
 
 const fn ground(

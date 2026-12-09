@@ -365,6 +365,7 @@ pub enum MonsterSpecies {
     Melee = 0,
     Ranged = 1,
     Area = 2,
+    WorldBoss = 3,
 }
 impl MonsterSpecies {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -376,6 +377,7 @@ impl MonsterSpecies {
             Self::Melee => "MONSTER_SPECIES_MELEE",
             Self::Ranged => "MONSTER_SPECIES_RANGED",
             Self::Area => "MONSTER_SPECIES_AREA",
+            Self::WorldBoss => "MONSTER_SPECIES_WORLD_BOSS",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -384,6 +386,7 @@ impl MonsterSpecies {
             "MONSTER_SPECIES_MELEE" => Some(Self::Melee),
             "MONSTER_SPECIES_RANGED" => Some(Self::Ranged),
             "MONSTER_SPECIES_AREA" => Some(Self::Area),
+            "MONSTER_SPECIES_WORLD_BOSS" => Some(Self::WorldBoss),
             _ => None,
         }
     }

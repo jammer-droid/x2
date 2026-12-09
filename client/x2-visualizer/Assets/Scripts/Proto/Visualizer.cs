@@ -77,11 +77,12 @@ namespace X2.Visualizer {
             "RV9LSU5EX0hPVVNFEAkSEgoOVElMRV9LSU5EX1NIT1AQChITCg9USUxFX0tJ",
             "TkRfU1RBTEwQCxIUChBUSUxFX0tJTkRfQkFSUkVMEAwSEgoOVElMRV9LSU5E",
             "X0ZMQUcQDRIUChBUSUxFX0tJTkRfU1RBVFVFEA4SEgoOVElMRV9LSU5EX0dB",
-            "VEUQDyphCg5Nb25zdGVyU3BlY2llcxIZChVNT05TVEVSX1NQRUNJRVNfTUVM",
-            "RUUQABIaChZNT05TVEVSX1NQRUNJRVNfUkFOR0VEEAESGAoUTU9OU1RFUl9T",
-            "UEVDSUVTX0FSRUEQAipdCg1Nb25zdGVyQXR0YWNrEhgKFE1PTlNURVJfQVRU",
-            "QUNLX01FTEVFEAASGQoVTU9OU1RFUl9BVFRBQ0tfUkFOR0VEEAESFwoTTU9O",
-            "U1RFUl9BVFRBQ0tfQVJFQRACYgZwcm90bzM="));
+            "VEUQDyqBAQoOTW9uc3RlclNwZWNpZXMSGQoVTU9OU1RFUl9TUEVDSUVTX01F",
+            "TEVFEAASGgoWTU9OU1RFUl9TUEVDSUVTX1JBTkdFRBABEhgKFE1PTlNURVJf",
+            "U1BFQ0lFU19BUkVBEAISHgoaTU9OU1RFUl9TUEVDSUVTX1dPUkxEX0JPU1MQ",
+            "AypdCg1Nb25zdGVyQXR0YWNrEhgKFE1PTlNURVJfQVRUQUNLX01FTEVFEAAS",
+            "GQoVTU9OU1RFUl9BVFRBQ0tfUkFOR0VEEAESFwoTTU9OU1RFUl9BVFRBQ0tf",
+            "QVJFQRACYgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::X2.Visualizer.Direction), typeof(global::X2.Visualizer.TileKind), typeof(global::X2.Visualizer.MonsterSpecies), typeof(global::X2.Visualizer.MonsterAttack), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -152,6 +153,7 @@ namespace X2.Visualizer {
     [pbr::OriginalName("MONSTER_SPECIES_MELEE")] Melee = 0,
     [pbr::OriginalName("MONSTER_SPECIES_RANGED")] Ranged = 1,
     [pbr::OriginalName("MONSTER_SPECIES_AREA")] Area = 2,
+    [pbr::OriginalName("MONSTER_SPECIES_WORLD_BOSS")] WorldBoss = 3,
   }
 
   public enum MonsterAttack {

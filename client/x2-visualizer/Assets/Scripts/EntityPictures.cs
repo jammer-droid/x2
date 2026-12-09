@@ -116,7 +116,7 @@ public sealed class EntityPictures
         {
             var layer = Child("hp");
             layer.sortingOrder = 4;
-            layer.transform.localPosition = new Vector3(-0.5f, 0.65f, z);
+            layer.transform.localPosition = new Vector3(-0.5f, walk[0].bounds.max.y + BarHeight, z);
             layer.transform.localScale = new Vector3(1, BarHeight, 1);
             layer.sprite = sprite;
             layer.color = color;
