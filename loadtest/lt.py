@@ -610,6 +610,13 @@ def main():
     )
     cmd.add_argument("--control", type=int, default=9010, metavar="클라이언트 HTTP 입구 포트")
     cmd.add_argument("--record", action="store_true", help="실행 화면을 녹화 recording.mp4로 남긴다")
+    cmd.add_argument(
+        "--rmem-max",
+        type=int,
+        default=4194304,
+        metavar="바이트",
+        help="VM의 net.core.rmem_max. 서버의 UDP 수신 버퍼는 이 값의 두 배와 4 MiB 가운데 작은 것이다. 기본값은 배포 호스트와 같다",
+    )
     cmd.set_defaults(action=run)
     args = parser.parse_args()
     try:

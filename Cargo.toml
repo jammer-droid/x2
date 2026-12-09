@@ -20,7 +20,11 @@ serde_json = "1.0.157" # hub가 node 프로세스·컨테이너 목록을 읽는
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-libc = "0.2.191" # 수신 버퍼가 찬 정도를 SO_MEMINFO로 읽는다.
+libc = "0.2.191" # 수신 버퍼를 SO_RCVBUF로 키우고 SO_MEMINFO로 읽는다.
+
+[features]
+# 받을 때마다 수신 버퍼가 찬 정도를 읽어 rcvbuf_peak_bytes로 낸다. datagram마다 시스템 호출이 하나 늘어 진단 빌드에서만 켠다(X2-198).
+rcvbuf-peak = []
 
 [dev-dependencies]
 rand = "0.10.4"

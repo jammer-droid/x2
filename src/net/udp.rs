@@ -67,13 +67,13 @@ impl Socket {
     async fn recv(&self, buf: &mut BytesMut) -> std::io::Result<(usize, SocketAddr)> {
         let received = self.inner.recv_buf_from(buf).await?;
         self.received.increment(1);
-        self.rcvbuf.observe(&self.inner);
+        self.rcvbuf.received(&self.inner);
         Ok(received)
     }
 
-    /// 받는 datagram이 없어도 수신 버퍼의 지표가 지난 초의 값에 머물지 않도록 net tick마다 부른다.
-    fn observe_rcvbuf(&self) {
-        self.rcvbuf.observe(&self.inner);
+    /// net tick마다 수신 버퍼의 지표를 낸다.
+    fn tick_rcvbuf(&self) {
+        self.rcvbuf.tick(&self.inner);
     }
 
     async fn send_to(&self, packet: &[u8], addr: SocketAddr) -> std::io::Result<()> {
@@ -355,7 +355,7 @@ pub async fn serve<F: Future>(
                 }
             }
             _ = interval.tick() => {
-                socket.observe_rcvbuf();
+                socket.tick_rcvbuf();
                 let now = Instant::now();
                 for (addr, token) in table.remove_expired(now) {
                     socket.send_disconnect(addr, token).await;
@@ -557,7 +557,7 @@ pub async fn connect<F: Future>(
                 }
             }
             _ = interval.tick() => {
-                socket.observe_rcvbuf();
+                socket.tick_rcvbuf();
                 let now = Instant::now();
                 if peer.is_expired(now, timeout) {
                     break DisconnectReason::Timeout;

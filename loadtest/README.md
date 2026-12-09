@@ -9,7 +9,8 @@ hub, gw, node, 컨트롤러를 프로세스마다 Linux 컨테이너로 실행�
 - [분할]과 [병합]은 게임 주소 대신 hub의 TCP 관리자용 경로를 쓴다. [병합]은 합칠 두 구역의 줄에서 차례로 누른다. compose는 이 포트를 루프백에만 열며, Unity의 Operator Host와 Operator Port 기본값은 `127.0.0.1`, `9004`다.
 - gw는 로컬 실행과 같은 맵(`config/map.bin`)을 보내고, hub는 같은 spawn 목록(`config/spawns.bin`)을 읽는다. `batch_check`가 세는 EntityState에는 그 NPC와 몬스터의 것도 들어간다.
 - hub는 Docker 소켓으로 미리 만든 node-0~7 가운데 멈춘 것을 시작한다. 처음에는 구역 하나의 소유 node와 대기 node 둘을 띄우고, 분할/병합 뒤에도 이 여덟 안에서 대기 node를 채운다(docs/adr/0025).
-- 서버(hub, gw, node)는 UDP 수신 버퍼를 4 MiB로 잡으려 하고, 커널은 그 요청을 `net.core.rmem_max`로 깎는다. 배포 호스트(x2, x2-gw)는 4,194,304다. colima VM의 기본값은 212,992라 손으로 띄울 때는 먼저 `colima ssh -- sudo sysctl -w net.core.rmem_max=4194304`를 넣는다. 실행기는 실행마다 넣는다. 깎였으면 서버가 시작할 때 `UDP receive buffer capped by net.core.rmem_max`를 남긴다.
+- 서버(hub, gw, node)는 UDP 수신 버퍼를 4 MiB로 잡으려 2 MiB를 요청하고, 커널은 그 요청을 `net.core.rmem_max`로 깎은 뒤 두 배로 잡는다. 배포 호스트(x2, x2-gw)는 4,194,304다. colima VM의 기본값은 212,992라 손으로 띄울 때는 먼저 `colima ssh -- sudo sysctl -w net.core.rmem_max=4194304`를 넣는다. 실행기는 실행마다 `--rmem-max`(기본 4,194,304)를 넣는다. 깎였으면 서버가 시작할 때 `UDP receive buffer capped by net.core.rmem_max`를 남긴다.
+- 서버는 net tick마다 수신 버퍼의 크기(`rcvbuf_bytes`)와 버퍼가 차서 커널이 버린 datagram의 누계(`rcvbuf_drops_total`)를 낸다. 버퍼가 찬 정도(`rcvbuf_peak_bytes`)는 datagram마다 시스템 호출이 하나 늘어 받는 속도를 늦추므로, `--features x2/rcvbuf-peak`로 빌드한 진단 빌드만 낸다.
 - 컨트롤러는 구역별 entity 수(`zone_entities`)가 분할 임계를 넘거나 한 변을 맞댄 두 구역의 합이 병합 임계를 밑도는 상태가 유지되면 자동으로 요청한다. 임계와 유지 시간은 `loadtest/config/controller.toml`에서 바꾼다. 수동 테스트만 할 때는 컨트롤러를 시작하지 않는다.
 
 ```sh

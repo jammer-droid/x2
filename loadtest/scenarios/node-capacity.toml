@@ -5,7 +5,7 @@ kind = "capacity"
 terms = ["최대 수량", "전체 entity 수", "예산을 넘긴 tick", "받아들인 Update의 비율", "sim tick 처리 시간", "측정 조건", "판정 기준", "대기 조건"]
 
 [run]
-limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB"
+limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB, hub·gw·node의 UDP 수신 버퍼 4 MiB"
 initial = "구역 하나, 소유 node 하나, 대기 node 둘"
 spawn = "단계마다 NPC 1000을 16곳에 나눠 spawn 요청"
 
@@ -85,20 +85,7 @@ unit = "%"
 aggregation = "평균"
 target = "node → hub"
 
-# Update가 hub와 gw의 수신 버퍼가 넘쳐 빠지는지 가른다(X2-198). 사용률은 초마다의 최댓값을 버퍼 크기로 나눈 것이다.
-# 버퍼는 sim tick의 묶음이 닿는 몇 ms 동안만 차서 1초 scrape의 순간값으로는 보이지 않는다.
-[metrics."hub 수신 버퍼 최대 사용률"]
-expr = 'max_over_time(rcvbuf_peak_bytes{process="hub",link="node"}[$window]) / rcvbuf_bytes{process="hub",link="node"} * 100'
-unit = "%"
-aggregation = "최댓값"
-target = "node → hub"
-
-[metrics."gw 수신 버퍼 최대 사용률"]
-expr = 'max_over_time(rcvbuf_peak_bytes{process="gw",link="hub"}[$window]) / rcvbuf_bytes{process="gw",link="hub"} * 100'
-unit = "%"
-aggregation = "최댓값"
-target = "hub → gw"
-
+# Update가 hub와 gw의 수신 버퍼가 넘쳐 빠지는지 가른다(X2-198). 커널이 버린 datagram의 누계라 scrape 사이에 버린 것도 든다.
 [metrics."hub 수신 버퍼가 넘쳐 버린 datagram"]
 expr = 'increase(rcvbuf_drops_total{process="hub",link="node"}[$window])'
 unit = "개"
@@ -186,7 +173,6 @@ limit = 30
 hold = 5
 measure = "단계 전체"
 capture = ["화면"]
-charts = ["hub 수신 버퍼 최대 사용률", "gw 수신 버퍼 최대 사용률"]
 
 # 요청한 수보다 적게 생기고 단계가 갈수록 준다(첫 실행에서 934, 926, 911, 898). 대기 조건은 spawn이 끝났는지만 가르도록 넉넉히 잡는다.
 # hold는 측정 구간에서 spawn 순간이 차지하는 몫을 줄여 받아들인 Update의 비율이 덜 흔들리게 한다.
@@ -197,7 +183,6 @@ limit = 30
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
-charts = ["hub 수신 버퍼 최대 사용률", "gw 수신 버퍼 최대 사용률"]
 
 [[steps]]
 request = "spawn 1000"
@@ -206,7 +191,6 @@ limit = 30
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
-charts = ["hub 수신 버퍼 최대 사용률", "gw 수신 버퍼 최대 사용률"]
 
 [[steps]]
 request = "spawn 1000"
@@ -215,7 +199,6 @@ limit = 30
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
-charts = ["hub 수신 버퍼 최대 사용률", "gw 수신 버퍼 최대 사용률"]
 
 [[steps]]
 request = "spawn 1000"
@@ -224,7 +207,6 @@ limit = 30
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
-charts = ["hub 수신 버퍼 최대 사용률", "gw 수신 버퍼 최대 사용률"]
 
 [[steps]]
 request = "spawn 1000"
@@ -233,7 +215,6 @@ limit = 30
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
-charts = ["hub 수신 버퍼 최대 사용률", "gw 수신 버퍼 최대 사용률"]
 
 [[steps]]
 request = "spawn 1000"
@@ -242,7 +223,6 @@ limit = 30
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
-charts = ["hub 수신 버퍼 최대 사용률", "gw 수신 버퍼 최대 사용률"]
 
 [[steps]]
 request = "spawn 1000"
@@ -251,7 +231,6 @@ limit = 30
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
-charts = ["hub 수신 버퍼 최대 사용률", "gw 수신 버퍼 최대 사용률"]
 
 [[steps]]
 request = "spawn 1000"
@@ -260,7 +239,6 @@ limit = 30
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
-charts = ["hub 수신 버퍼 최대 사용률", "gw 수신 버퍼 최대 사용률"]
 
 [[steps]]
 request = "spawn 1000"
@@ -269,7 +247,6 @@ limit = 30
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
-charts = ["hub 수신 버퍼 최대 사용률", "gw 수신 버퍼 최대 사용률"]
 
 [[steps]]
 request = "spawn 1000"
@@ -278,4 +255,3 @@ limit = 30
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
-charts = ["hub 수신 버퍼 최대 사용률", "gw 수신 버퍼 최대 사용률"]

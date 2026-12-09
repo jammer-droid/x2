@@ -145,7 +145,7 @@ class Environment:
             mock.patch.object(runner, "Screen", mock.Mock(return_value=self.screen, window=[])),
             mock.patch.object(runner.time, "sleep"),
         ):
-            return runner.run(SimpleNamespace(scenario=path, record=False, client="client", control=0))
+            return runner.run(SimpleNamespace(scenario=path, record=False, client="client", control=0, rmem_max=4194304))
 
 
 class RunTest(unittest.TestCase):
