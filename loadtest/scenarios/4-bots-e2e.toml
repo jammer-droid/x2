@@ -232,7 +232,7 @@ pause = 2
 
 [[steps.captions]]
 at = "충족"
-text = "4단계 · 구역이 두 개가 됐습니다. 봇 동접 50개, tick 공백, 게임이 만든 entity를 봅니다"
+text = "4단계 · 구역이 두 개가 됐습니다. 로그에서 구역을 넘는 entity를 보고, tick 공백을 봅니다"
 pause = 3
 
 # 분할이 대기 node 둘을 쓴다. hub는 대기 node가 없으면 병합을 거절하니, 다시 둘이 될 때까지 기다린다.
@@ -261,7 +261,7 @@ pause = 2
 
 [[steps.captions]]
 at = "충족"
-text = "6단계 · 구역이 다시 한 개가 됐습니다. 봇 동접과 tick 공백을 봅니다"
+text = "6단계 · 구역이 다시 한 개가 됐습니다. 로그에서 이양을 보고, tick 공백을 봅니다"
 pause = 3
 
 [[steps]]
@@ -290,5 +290,5 @@ pause = 2
 
 [[steps.captions]]
 at = "충족"
-text = "8단계 · gw에 관측용 Unity 한 개만 남았습니다. 클라이언트에서 봇이 사라졌습니다"
+text = "8단계 · 봇이 모두 끊겨 전체 entity 수가 봇 50개만큼 줄었습니다. 클라이언트에서 봇이 사라졌습니다"
 pause = 3
