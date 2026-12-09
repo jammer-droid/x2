@@ -13,7 +13,7 @@
   대기 조건이 시간 제한을 넘기면 steps·threshold와 상관없이 "elapsed > limit"에 걸리고 event가 없는 첫 기준이 그 단계에서 실패한다.
 • [[steps]]의 request는 "map on", "spawn N", "bots N", "split 구역", "merge 구역 구역", "load N", "load off" 가운데 하나이거나 없다.
   spawn은 월드를 4×4로 나눈 칸의 중심 16곳에 나눠 한다. 한 지점에 몰면 분할 선이 무리 가운데를 지난다.
-  bots N은 호스트의 봇 발생기에서 목표 동접 수(0~256)를 맞춘다. 대기 조건에는 N개가 spawn과 시계 맞추기를 마쳤는지도 들어간다.
+  bots N은 호스트의 봇 발생기에서 목표 동접 수(0~255)를 맞춘다. 대기 조건에는 N개가 spawn과 시계 맞추기를 마쳤는지도 들어간다.
   load N은 부하 전용 클라이언트(호스트의 examples/gw_client)를 띄워 같은 16곳에 N개를 spawn하고, 이미 떠 있으면 더 spawn한다.
   load off는 그 클라이언트를 끝내 hub가 그 클라이언트가 spawn한 entity를 지우게 한다. Unity 클라이언트는 붙은 채다.
   wait는 "지표명 비교 값"이고 값은 수이거나 "이전 값 + N"(단계를 시작할 때의 값 기준)이다.
@@ -307,7 +307,7 @@ def check(scenario, source):
         request = REQUEST.fullmatch(s.get("request", "map on"))
         lt.require(request, p + ".request", "map on, spawn N, bots N, split 구역, merge 구역 구역, load N, load off 가운데 하나다")
         if request["bots"]:
-            lt.require(int(request["bots"]) <= 256, p + ".request", "봇 수는 0~256이다")
+            lt.require(int(request["bots"]) <= 255, p + ".request", "관측용 Unity 한 자리를 빼면 봇 수는 0~255이다")
         lt.require(s["measure"] == "단계 전체", p + ".measure", "단계 전체뿐이다")
         lt.require(lt.typed(s.get("hold"), lt.NUMBER) and s["hold"] >= 0, p + ".hold", "0 이상의 초가 필요하다")
         lt.require(all(c.get("at") in MOMENTS for c in s.get("captions", [])), p + ".captions", f"자막의 at은 {' 또는 '.join(MOMENTS)}다")

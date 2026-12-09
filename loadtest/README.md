@@ -34,7 +34,7 @@ docker compose -f loadtest/compose.yaml down
 
 - VM은 6 CPU, 2 GiB로 띄운다(`colima start --cpu 6 --memory 2 --network-address`). hub, gw, node는 각각 CPU 1로 제한한다. 6은 hub 1, gw 1, 부하를 받는 node 2에 Prometheus와 Grafana의 여유 2를 더한 수다.
 - 클라이언트는 Unity Editor를 연 채로 `unity command build run --output-path Build/x2.app --confirm`으로 빌드한다. 다른 자리의 빌드는 `--client`로 가리킨다.
-- `spawn N`은 Unity 하나가 NPC N개를 더한다. `bots N`은 호스트의 봇 발생기가 목표 동접 수 N(0~256)에 맞춰 봇을 붙이거나 끊는다. 실행기는 `wait`뿐 아니라 spawn과 시계 맞추기를 마친 봇 수(`bots_ready`)가 N인지 확인한다.
+- `spawn N`은 Unity 하나가 NPC N개를 더한다. `bots N`은 호스트의 봇 발생기가 목표 동접 수 N(0~255)에 맞춰 봇을 붙이거나 끊는다. gw의 256자리 중 하나는 관측용 Unity가 쓴다. 실행기는 `wait`뿐 아니라 spawn과 시계 맞추기를 마친 봇 수(`bots_ready`)가 N인지 확인한다.
 - 부하 테스트의 Prometheus는 호스트의 봇 발생기(`host.docker.internal:9120`)를 매초 읽는다. 시나리오의 지표 식에서 `rate(process_cpu_seconds_total{process="bots"}[$window]) * 100`으로 CPU 사용률을, `bot_entity_states_received_total`로 받은 `EntityState` 누계를 읽는다.
 - 실행기는 환경을 내렸다가 다시 띄우며 시작하고, 끝난 뒤에는 띄워 둔다.
 - 실행기는 클라이언트, Grafana 키오스크, `logs/compose.log`를 따라가는 Terminal을 맥북 내장 화면에 나눠 놓고(실행 화면) 실행이 끝나면 닫는다. 실행하는 동안 내장 화면은 시험이 차지한다. 실행기를 띄우는 터미널 앱에 손쉬운 사용과 화면 기록 권한을 한 번 준다.
