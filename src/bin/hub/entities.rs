@@ -96,6 +96,8 @@ pub struct Entities {
     receivers: Vec<PeerId>, // Update 하나의 새 위치를 받을 node. Update마다 비우고 다시 쓴다.
     updates_received: Counter,
     update_tick_gaps: Counter,
+    node_spawns: Counter, // step이 요청한 spawn. 부하 테스트가 게임이 entity를 만드는지 본다.
+    node_despawns: Counter, // step이 요청해 table에서 지운 despawn
     unknown_id: Dropped,
     not_authority: Dropped,
     late_or_duplicate: Dropped,
@@ -129,6 +131,8 @@ impl Entities {
             receivers: Vec::new(),
             updates_received: counter!("updates_received_total"),
             update_tick_gaps: counter!("update_tick_gaps_total"),
+            node_spawns: counter!("node_spawns_total"),
+            node_despawns: counter!("node_despawns_total"),
             // 이유마다 미리 등록해 0부터 낸다. 처음 나타난 시계열의 첫 증가는 rate에 잡히지 않는다.
             unknown_id: Dropped::new("unknown_id"),
             not_authority: Dropped::new("not_authority"),
@@ -203,6 +207,7 @@ impl Entities {
         zone: u32,
         owner: Option<(PeerId, u32)>,
     ) -> Drain<'_, Out> {
+        self.node_spawns.increment(1);
         self.place_or_hold(
             SpawnRequest {
                 client: None,
@@ -417,6 +422,7 @@ impl Entities {
             self.nicknames.remove(&e.nickname);
         }
         info!(id, "despawn");
+        self.node_despawns.increment(1);
         Some(Out::despawn(payload))
     }
 

@@ -1,0 +1,294 @@
+# 시나리오 4: X2-204의 봇과 게임 로직을 끝에서 끝까지 돌린다. 봇은 사냥터로 걸어가 몬스터를 치고, 몬스터는 선공하며,
+# 원거리 몬스터의 투사체와 처치한 자리의 아이템은 node가 step 중에 만들고 지운다(ADR 0030). hub가 그 요청을 센다.
+# 사냥터는 시작 마을 둘레에 몰려 있어, 분할 선이 그 사이를 지나면 봇과 몬스터와 투사체가 이양을 거친다.
+name = "시나리오 4: 봇 전투 e2e"
+question = "봇 50개가 사냥터에서 싸우는 동안 구역을 분할하고 병합해도 봇이 모두 붙어 있고, 게임이 entity를 만들고 지우며, 2를 넘은 tick 공백이 없고, 분할 전과 병합 뒤에 예산을 넘긴 tick이 없고 받아들인 Update의 비율이 0.99 이상이며, 봇을 끊으면 gw에 관측용 Unity만 남는가?"
+kind = "verify"
+terms = ["봇", "봇 발생기", "사냥터", "몬스터", "spawn", "despawn", "분할", "병합", "대기 node", "tick 공백", "예산을 넘긴 tick", "받아들인 Update의 비율", "전체 entity 수", "측정 조건", "판정 기준", "대기 조건"]
+
+[run]
+limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB, hub·gw·node의 UDP 수신 버퍼 4 MiB. 봇 발생기는 호스트에서 돈다"
+initial = "구역 하나, 소유 node 하나, 대기 node 둘. 컨트롤러 끔. spawn 목록(spawns.bin)의 NPC와 몬스터"
+spawn = "봇 발생기가 봇 50개를 붙인다. 봇마다 사냥터 하나를 무작위로 골라 걸어가 1초마다 공격한다"
+
+[metrics."구역 수"]
+expr = 'count(zone_bound{edge="x_min"})'
+unit = "개"
+aggregation = "마지막"
+target = "월드"
+
+[metrics."대기 node 수"]
+# 구역을 받은 node만 node_entities를 낸다.
+expr = 'count(up{process=~"node-.*"} == 1) - count(node_entities)'
+unit = "개"
+aggregation = "마지막"
+target = "월드"
+
+[metrics."봇 동접"]
+expr = "bots_ready"
+unit = "개"
+aggregation = "마지막"
+target = "봇 발생기"
+
+[metrics."봇 동접 최저"]
+expr = "min_over_time(bots_ready[$window])"
+unit = "개"
+aggregation = "최저"
+target = "봇 발생기"
+
+[metrics."gw 클라이언트 수"]
+expr = "clients"
+unit = "개"
+aggregation = "마지막"
+target = "gw"
+
+[metrics."게임이 만든 entity 누계"]
+expr = "node_spawns_total"
+unit = "개"
+aggregation = "누계"
+target = "hub"
+
+[metrics."게임이 만든 entity"]
+expr = "sum(increase(node_spawns_total[$window]))"
+unit = "개"
+aggregation = "증가"
+target = "hub"
+
+[metrics."게임이 지운 entity"]
+expr = "sum(increase(node_despawns_total[$window]))"
+unit = "개"
+aggregation = "증가"
+target = "hub"
+
+[metrics."전체 entity 수"]
+expr = "entities"
+unit = "개"
+aggregation = "마지막"
+target = "월드"
+
+[metrics."2를 넘은 tick 공백"]
+expr = "sum(increase(update_tick_gaps_total[$window]))"
+unit = "회"
+aggregation = "증가"
+target = "hub"
+
+[metrics."예산을 넘긴 tick"]
+expr = 'max(1 - sum by (zone) (rate(sim_tick_duration_seconds_bucket{le="0.05"}[$window])) / sum by (zone) (rate(sim_tick_duration_seconds_count[$window]))) * 100'
+unit = "%"
+aggregation = "평균"
+target = "구역별 최댓값"
+
+[metrics."받아들인 Update의 비율"]
+# 분모를 같은 구간의 평균으로 잡는다. 순간값이면 spawn 직후 비율이 꺼진다.
+expr = "(sum(rate(updates_received_total[$window])) - sum(rate(updates_dropped_total[$window]))) / (sum(avg_over_time(entities[$window])) * 20)"
+unit = ""
+aggregation = "평균"
+target = "hub"
+
+[metrics."sim tick 처리 시간"]
+expr = "histogram_quantile(0.99, sum by (le) (rate(sim_tick_duration_seconds_bucket[$window]))) * 1000"
+unit = "ms"
+aggregation = "p99"
+target = "모든 구역"
+
+[metrics."봇이 받은 상태"]
+expr = "rate(bot_entity_states_received_total[$window])"
+unit = "개/초"
+aggregation = "평균"
+target = "봇 발생기"
+
+[metrics."봇 발생기 CPU"]
+expr = 'rate(process_cpu_seconds_total{process="bots"}[$window]) * 100'
+unit = "%"
+aggregation = "평균"
+target = "봇 발생기"
+
+[metrics."대기 조건 초과"]
+expr = "elapsed > limit"
+unit = "회"
+aggregation = "합계"
+target = "단계"
+
+[criteria."시간 제한"]
+metric = "대기 조건 초과"
+op = "="
+threshold = 0
+
+[criteria."봇 동접 유지"]
+metric = "봇 동접 최저"
+op = "="
+threshold = 50
+steps = [3, 4, 5, 6, 7]
+
+# 5단계는 대기 node를 기다리기만 해 측정 구간이 몇 초일 수 있어 뺀다.
+[criteria."게임이 만든 entity"]
+metric = "게임이 만든 entity"
+op = ">"
+threshold = 0
+steps = [3, 4, 6, 7]
+
+[criteria."게임이 지운 entity"]
+metric = "게임이 지운 entity"
+op = ">"
+threshold = 0
+steps = [3, 4, 6, 7]
+
+[criteria."전투 중 tick 공백"]
+metric = "2를 넘은 tick 공백"
+op = "="
+threshold = 0
+steps = [3, 7]
+
+[criteria."분할 중 tick 공백"]
+metric = "2를 넘은 tick 공백"
+op = "="
+threshold = 0
+steps = [4, 5]
+event = "분할"
+
+[criteria."병합 중 tick 공백"]
+metric = "2를 넘은 tick 공백"
+op = "="
+threshold = 0
+steps = [6]
+event = "병합"
+
+# 분할·병합 단계에는 이양 직후 솟는 값이 들어, 구역 배치가 그대로인 분할 전과 병합 뒤에서만 판정한다.
+[criteria."예산 초과"]
+metric = "예산을 넘긴 tick"
+op = "="
+threshold = 0
+steps = [3, 7]
+
+[criteria."Update 비율 하한"]
+metric = "받아들인 Update의 비율"
+op = ">="
+threshold = 0.99
+steps = [3, 7]
+
+[criteria."봇 연결 정리"]
+metric = "gw 클라이언트 수"
+op = "="
+threshold = 1
+steps = [8]
+
+[[steps]]
+request = "map on"
+wait = "구역 수 = 1"
+limit = 30
+hold = 5
+measure = "단계 전체"
+
+[[steps.captions]]
+at = "충족"
+text = "1단계 · 시작: 구역 한 개를 소유 node 한 개가 맡고, 대기 node 두 개가 기다립니다. 봇은 아직 없습니다"
+pause = 2
+
+[[steps]]
+request = "bots 50"
+wait = "봇 동접 = 50"
+limit = 60
+hold = 5
+measure = "단계 전체"
+
+[[steps.captions]]
+at = "요청"
+text = "2단계 · 봇 발생기가 봇 50개를 붙입니다. 봇마다 사냥터 하나를 골라 걸어갑니다"
+pause = 2
+
+[[steps.captions]]
+at = "충족"
+text = "2단계 · 봇 50개가 spawn과 시계 맞추기를 마쳤습니다. 클라이언트에 봇이 보입니다"
+pause = 2
+
+# 먼 사냥터까지는 걸어서 1분쯤 걸린다. 게임이 entity 20개를 만들 때까지(싸움이 붙을 때까지) 기다린 뒤 30초를 더 잰다.
+[[steps]]
+wait = "게임이 만든 entity 누계 >= 이전 값 + 20"
+limit = 120
+hold = 30
+measure = "단계 전체"
+
+[[steps.captions]]
+at = "요청"
+text = "3단계 · 요청 없이 봇이 사냥터에 닿아 싸움이 붙기를 기다립니다"
+pause = 2
+
+[[steps.captions]]
+at = "충족"
+text = "3단계 · 싸움이 붙어 게임이 투사체와 아이템을 스무 개 만들었습니다. 30초 동안 tick 공백과 예산을 넘긴 tick을 봅니다"
+pause = 3
+
+[[steps]]
+request = "split 0"
+wait = "구역 수 = 2"
+limit = 30
+hold = 30
+measure = "단계 전체"
+
+[[steps.captions]]
+at = "요청"
+text = "4단계 · 싸우는 중에 구역 0을 분할합니다"
+pause = 2
+
+[[steps.captions]]
+at = "충족"
+text = "4단계 · 구역이 두 개가 됐습니다. 봇 동접 50개, tick 공백, 게임이 만든 entity를 봅니다"
+pause = 3
+
+# 분할이 대기 node 둘을 쓴다. hub는 대기 node가 없으면 병합을 거절하니, 다시 둘이 될 때까지 기다린다.
+[[steps]]
+wait = "대기 node 수 = 2"
+limit = 60
+hold = 0
+measure = "단계 전체"
+
+[[steps.captions]]
+at = "충족"
+text = "5단계 · hub가 분할에 쓴 대기 node 두 개를 다시 채웠습니다"
+pause = 2
+
+[[steps]]
+request = "merge 1 2"
+wait = "구역 수 = 1"
+limit = 30
+hold = 10
+measure = "단계 전체"
+
+[[steps.captions]]
+at = "요청"
+text = "6단계 · 싸우는 중에 구역 1과 2를 병합합니다"
+pause = 2
+
+[[steps.captions]]
+at = "충족"
+text = "6단계 · 구역이 다시 한 개가 됐습니다. 봇 동접과 tick 공백을 봅니다"
+pause = 3
+
+[[steps]]
+wait = "구역 수 = 1"
+limit = 10
+hold = 30
+measure = "단계 전체"
+
+[[steps.captions]]
+at = "충족"
+text = "7단계 · 병합 뒤 30초 동안 tick 공백, 예산을 넘긴 tick, 받아들인 Update의 비율을 봅니다"
+pause = 2
+
+# 봇은 끊을 때 disconnect를 보내지만 확인받지 않는다. 잃으면 gw가 시간 초과로 지우니 gw의 클라이언트 수를 직접 기다린다.
+[[steps]]
+request = "bots 0"
+wait = "gw 클라이언트 수 = 1"
+limit = 30
+hold = 5
+measure = "단계 전체"
+
+[[steps.captions]]
+at = "요청"
+text = "8단계 · 봇 발생기가 봇을 모두 끊습니다"
+pause = 2
+
+[[steps.captions]]
+at = "충족"
+text = "8단계 · gw에 관측용 Unity 한 개만 남았습니다. 클라이언트에서 봇이 사라졌습니다"
+pause = 3
