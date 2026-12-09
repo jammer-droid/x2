@@ -15,7 +15,7 @@ import lt  # noqa: E402
 import runner  # noqa: E402
 
 
-SCENARIO = """
+ONE_STEP = """
 name = "시험"
 question = "구역이 하나인가?"
 kind = "verify"
@@ -50,6 +50,9 @@ limit = 30
 hold = 0
 measure = "단계 전체"
 
+"""
+
+SCENARIO = ONE_STEP + """
 [[steps]]
 wait = "구역 수 >= 이전 값 + 0"
 limit = 30
@@ -178,7 +181,7 @@ class RunTest(unittest.TestCase):
         return json.loads((directory / "run.json").read_text()), passed
 
     def test_measurements_use_the_prometheus_window_as_the_clocks_drift(self):
-        scenario = SCENARIO.rsplit("[[steps]]", 1)[0] + 'charts = ["구역 수"]\n'
+        scenario = ONE_STEP + 'charts = ["구역 수"]\n'
         self.env.prom_time = lambda: self.env.now + (2 if self.env.now == 100 else 5)
         query = self.env.prometheus
 
@@ -198,11 +201,17 @@ class RunTest(unittest.TestCase):
 
     def test_only_met_caption_moves_to_the_dashboard_time(self):
         self.env.prom_time = lambda: self.env.now + (3 if self.env.now < 105 else 0)
-        scenario = SCENARIO.rsplit("[[steps]]", 1)[0].replace("\nhold = 0", "\nhold = 5")
+        scenario = ONE_STEP.replace("\nhold = 0", "\nhold = 5")
         scenario += 'captions = [{at = "요청", text = "요청"}, {at = "충족", text = "충족"}]\n'
         directory, _ = self.env.run(scenario, record=True)
         cues = tomllib.loads((directory / "captions.toml").read_text())["captions"]
         self.assertEqual([(c["text"], c["at"]) for c in cues], [("요청", 4.5), ("충족", 8)])
+
+    def test_recording_extends_past_the_last_caption_without_hold(self):
+        self.env.prom_time = lambda: self.env.now + 3
+        directory, _ = self.env.run(ONE_STEP + 'captions = [{at = "충족", text = "끝"}]\n', record=True)
+        cue, = tomllib.loads((directory / "captions.toml").read_text())["captions"]
+        self.assertLess(cue["at"], 10)  # ffprobe가 돌려준 녹화 길이
 
     def test_bots_step_waits_for_ready_sessions_as_well_as_declared_condition(self):
         scenario = SCENARIO.replace('request = "map on"', 'request = "bots 20"').replace("limit = 30", "limit = 0.05")

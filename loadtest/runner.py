@@ -274,6 +274,9 @@ class Recording:
 
     def stop(self):
         if self.ffmpeg:
+            if self.cues:
+                # 자막 시각을 0.1초 단위로 반올림해도 마지막 자막 뒤에 프레임이 남아야 한다.
+                time.sleep(max(0, max(at for at, _ in self.cues) + 0.1 - time.time()))
             ended = time.time()
             self.ffmpeg.communicate(b"q")  # q로 끝내야 mp4의 색인이 쓰여 재생된다.
             # 녹화의 0초는 ffmpeg가 첫 프레임을 받은 때라 띄운 때보다 0.3~0.5초 늦다. 끝에서 길이만큼 거슬러 잡는다.
