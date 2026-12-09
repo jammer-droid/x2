@@ -18,6 +18,8 @@ git config core.hooksPath .githooks   # 커밋 전에 .githooks/pre-commit이 ca
 
 클라이언트는 gw의 `127.0.0.1:9003`에 연결된다. Unity 없이 서버 쪽 경로만 확인할 때는 `cargo run --example gw_client`를 쓴다. 명령은 `examples/gw_client.rs`의 doc 주석에 있다.
 
+서버를 띄운 뒤 `cargo run -p x2-game --bin bots -- 127.0.0.1:9003 8 4`를 실행하면 봇 8개가 맵의 4번 사냥터로 걸어가 그 안에서 1초마다 공격한다. 마지막 인자를 빼면 봇마다 목적지를 무작위로 고른다. 몬스터를 잡으면 봇의 닉네임과 경험치가 출력된다. Ctrl-C로 봇 연결을 닫는다.
+
 ## 실행 명령어
 
 ```bash
