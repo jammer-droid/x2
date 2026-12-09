@@ -145,6 +145,11 @@ at = "요청"
 text = "2단계 · 부하 전용 클라이언트가 entity 2400개를 16곳에 나눠 spawn합니다"
 pause = 2
 
+[[steps.captions]]
+at = "충족"
+text = "2단계 · 분할 전: 소유 node 한 개가 구역 한 개의 entity를 모두 맡습니다"
+pause = 3
+
 # 분할은 1-2가 단계마다 본다. 여기서는 구역 일곱 개(max_nodes에서 멈춘 자리)까지 한 단계로 기다린다.
 [[steps]]
 wait = "구역 수 = 7"
