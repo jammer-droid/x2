@@ -368,6 +368,14 @@ async fn run(
                                 send(outs, &nodes, &gws);
                             }
                         }
+                        Ok(Packet { body: Some(Body::Spawn(request)) }) => {
+                            let zone = zones.zone_of(request.x, request.y);
+                            let owner = zones.owner(zone).map(|p| (p, nodes[&p].id));
+                            send(entities.node_spawn(request, zone, owner), &nodes, &gws);
+                        }
+                        Ok(Packet { body: Some(Body::Despawn(d)) }) => {
+                            send(entities.node_despawn(d.id, payload), &nodes, &gws);
+                        }
                         Ok(Packet {
                             body: Some(Body::EntityMessage(EntityMessage { id, .. })),
                         }) => {
