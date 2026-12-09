@@ -174,6 +174,13 @@ fn challenge_epoch(started: Instant, now: Instant) -> u64 {
     now.duration_since(started).as_secs() / EPOCH_LEN.as_secs()
 }
 
+/// 서버 프로세스(hub, gw, node)가 UDP 소켓을 여는 곳. Linux에서는 수신 버퍼를 키운다(rcvbuf::enlarge).
+pub async fn bind(addr: impl tokio::net::ToSocketAddrs) -> std::io::Result<UdpSocket> {
+    let socket = UdpSocket::bind(addr).await?;
+    rcvbuf::enlarge(&socket)?;
+    Ok(socket)
+}
+
 /// shutdown이 끝날 때까지 연결을 받고 연결된 peer와 패킷을 주고받는다.
 /// request에는 challenge로만 답하고, server_salt가 맞는 response를 받으면 accept로 답하고 Connected를 보낸다.
 /// 연결되지 않은 주소의 데이터와 형식이 틀린 datagram은 버린다.

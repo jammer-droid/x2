@@ -6,7 +6,6 @@ use bytes::{Bytes, BytesMut};
 use metrics::gauge;
 use prost::Message;
 use serde::Deserialize;
-use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use tracing::{info, warn};
@@ -172,7 +171,7 @@ async fn main() -> Result<()> {
         }
         None => None,
     };
-    let client_socket = UdpSocket::bind(&config.client_addr).await?;
+    let client_socket = udp::bind(&config.client_addr).await?;
     let (hub_tx, hub_rx) = mpsc::unbounded_channel();
     // run이 돌아오면 done을 drop해 남은 connect와 serve를 닫는다. serve는 붙은 클라이언트에 disconnect를 보낸다.
     let (done, done_rx) = watch::channel(());
@@ -191,7 +190,7 @@ async fn main() -> Result<()> {
     let mut hub_conns = JoinSet::new();
     for hub in &config.hubs {
         hub_conns.spawn(udp::connect(
-            UdpSocket::bind("0.0.0.0:0").await?,
+            udp::bind("0.0.0.0:0").await?,
             "hub",
             x2::config::resolve(hub).await?,
             hub_tx.clone(),

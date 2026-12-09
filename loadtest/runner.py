@@ -287,6 +287,9 @@ def run(args):
     directory = REPO / "loadtest/runs" / f"{datetime.now():%Y%m%d-%H%M%S}-{args.scenario.stem}"
     (directory / "logs").mkdir(parents=True)
 
+    # 서버는 수신 버퍼를 4 MiB로 잡으려 2 MiB를 요청하고, 커널은 요청을 rmem_max로 깎는다(src/net/udp/rcvbuf.rs).
+    # 배포 호스트(x2, x2-gw)의 값과 맞춘다. colima를 다시 시작하면 기본값(212,992)으로 돌아가 실행마다 넣는다.
+    subprocess.run(["colima", "ssh", "--", "sudo", "sysctl", "-w", "net.core.rmem_max=4194304"], check=True, capture_output=True)
     subprocess.run([*COMPOSE, "down"], check=True, capture_output=True)
     subprocess.run([*COMPOSE, "create"], check=True, capture_output=True)
     subprocess.run([*COMPOSE, "start", "hub", "gw", "prometheus", "grafana"], check=True, capture_output=True)

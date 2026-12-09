@@ -12,7 +12,7 @@ use launcher::Launcher;
 use metrics::gauge;
 use prost::Message;
 use serde::Deserialize;
-use tokio::net::{TcpListener, UdpSocket};
+use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 use x2::SIM_TICK;
@@ -519,8 +519,8 @@ async fn main() -> Result<()> {
         }
         None => Vec::new(),
     };
-    let node_socket = UdpSocket::bind(&config.node_addr).await?;
-    let gw_socket = UdpSocket::bind(&config.gw_addr).await?;
+    let node_socket = udp::bind(&config.node_addr).await?;
+    let gw_socket = udp::bind(&config.gw_addr).await?;
     let operator_listener = TcpListener::bind(&config.operator_addr).await?;
     let (node_tx, node_rx) = mpsc::unbounded_channel();
     let (gw_tx, gw_rx) = mpsc::unbounded_channel();
