@@ -37,7 +37,7 @@ pub(crate) fn decide(
         stride = NPC_SPEED * dt;
         movement = Movement::Npc(id);
         let open = |direction| try_step(from, direction, stride, movement, view).is_some();
-        let nearest = nearest_living(view, x, y, Player::is_monster);
+        let nearest = nearest_living(view, x, y, CHASE_RANGE, Player::is_monster);
         if let Some((distance2, target, dx, dy)) = nearest {
             let direction = heading(dx, dy);
             let (hx, hy) = (npc.home_x - x, npc.home_y - y);
@@ -71,9 +71,8 @@ pub(crate) fn decide(
                 .near(x, y, CHASE_RANGE)
                 .find(|&(id, _, _, other)| id == target && other.hp > 0)
                 .map(|(id, tx, ty, _)| (id, tx - x, ty - y)),
-            None => {
-                nearest_living(view, x, y, |p| p.kind.is_none()).map(|(_, id, dx, dy)| (id, dx, dy))
-            }
+            None => nearest_living(view, x, y, CHASE_RANGE, |p| p.kind.is_none())
+                .map(|(_, id, dx, dy)| (id, dx, dy)),
         };
         if let Some((target, dx, dy)) = chased {
             monster.target = Some(target);
@@ -118,13 +117,14 @@ pub(crate) fn decide(
     Action::Step(to)
 }
 
-fn nearest_living(
+pub(crate) fn nearest_living(
     view: &View<Player>,
     x: f32,
     y: f32,
+    radius: f32,
     eligible: impl Fn(&Player) -> bool,
 ) -> Option<(f32, u32, f32, f32)> {
-    view.near(x, y, CHASE_RANGE)
+    view.near(x, y, radius)
         .filter(|(_, _, _, p)| p.hp > 0 && eligible(p))
         .map(|(id, tx, ty, _)| {
             let (dx, dy) = (tx - x, ty - y);

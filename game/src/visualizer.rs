@@ -62,7 +62,10 @@ impl Game for Visualizer {
         view: &View<Player>,
         out: &mut StepOutput,
     ) {
-        let out = &mut out.messages;
+        if let Some(crate::proto::player::Kind::Item(item)) = &mut player.kind {
+            crate::pickup::step(item, *x, *y, view, out);
+            return;
+        }
         if combat::step(id, x, y, player, view, out) {
             return;
         }
@@ -75,7 +78,7 @@ impl Game for Visualizer {
                     id,
                     target,
                     direction,
-                    out,
+                    out: &mut out.messages,
                 },
             ),
             Action::PrepareStrike => combat::start(player, view.tick(), Attack::Monster),
@@ -608,6 +611,96 @@ mod tests {
         }
         assert_eq!(player.2.hp, MAX_HP);
         assert_eq!(player.2.exp, KILL_EXP);
+    }
+
+    fn dropped_item() -> Player {
+        let world = HashMap::new();
+        let mut target = monster(&mut Visualizer);
+        target.hp = 1;
+        Visualizer.message(&mut target, damage(7, Direction::Right), false, 100);
+        let mut out = StepOutput::default();
+        let (mut x, mut y) = (32., 40.);
+        for tick in 100..=101 {
+            Visualizer.step(
+                2,
+                &mut x,
+                &mut y,
+                &mut target,
+                &View::new(&world, tick),
+                &mut out,
+            );
+        }
+        let [(x, y, content)] = &out.spawns[..] else {
+            panic!("expected one drop")
+        };
+        assert_eq!((*x, *y), (32., 40.));
+        Visualizer.spawn(*x, *y, content.clone(), false, String::new())
+    }
+
+    #[test]
+    fn an_unclaimed_drop_disappears_on_its_600th_tick() {
+        let mut item = dropped_item();
+        let world = HashMap::from([(
+            3,
+            Entity::new(
+                32.51,
+                40.,
+                Player {
+                    hp: 30,
+                    ..Player::default()
+                },
+            ),
+        )]);
+        let mut out = StepOutput::default();
+        for elapsed in 1..=600 {
+            Visualizer.step(
+                7,
+                &mut 32.,
+                &mut 40.,
+                &mut item,
+                &View::new(&world, 100 + elapsed),
+                &mut out,
+            );
+            assert_eq!(out.despawn, elapsed == 600);
+            assert!(out.messages.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_drop_heals_only_the_nearest_living_player_breaking_ties_by_id() {
+        let player = Player {
+            hp: 14,
+            ..Player::default()
+        };
+        for (x, expected, hp_after) in [(32.25, 9, 24), (32.5, 3, 30)] {
+            let other = Player {
+                hp: 25,
+                ..Player::default()
+            };
+            let world = HashMap::from([
+                (9, Entity::new(x, 40., player.clone())),
+                (3, Entity::new(31.5, 40., other.clone())),
+                (1, Entity::new(32., 40., Player::default())),
+                (4, Entity::new(32., 40., monster(&mut Visualizer))),
+            ]);
+            let mut out = StepOutput::default();
+            Visualizer.step(
+                7,
+                &mut 32.,
+                &mut 40.,
+                &mut dropped_item(),
+                &View::new(&world, 102),
+                &mut out,
+            );
+            assert!(out.despawn);
+            let [(id, message)] = &out.messages[..] else {
+                panic!("expected one pickup")
+            };
+            assert_eq!(*id, expected);
+            let mut recipient = if *id == 9 { player.clone() } else { other };
+            Visualizer.message(&mut recipient, message.clone(), false, 103);
+            assert_eq!(recipient.hp, hp_after);
+        }
     }
 
     #[test]
