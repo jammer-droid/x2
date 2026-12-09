@@ -1,0 +1,166 @@
+use x2::SIM_TICK;
+use x2::world::View;
+
+use crate::combat::{MONSTER_REACH, REACH};
+use crate::movement::{Movement, SPEED, WORLD, toward, try_step};
+use crate::proto::{Direction, Player};
+use crate::visualizer::{GROUNDS, NPC_ROAM, xorshift};
+
+/// NPC가 걷는 속도
+pub(crate) const NPC_SPEED: f32 = 2.0;
+/// 몬스터가 걷는 속도
+const MONSTER_SPEED: f32 = 1.5;
+/// NPC가 몬스터를 보고 몬스터가 때린 entity를 쫓는 거리. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다.
+const CHASE_RANGE: f32 = 6.0;
+/// 쫓는 몬스터는 플레이어와 가로세로 모두 이 칸 수 안이면 멈춘다.
+const HOLD: f32 = 1.0;
+
+pub(crate) enum Action {
+    Step((f32, f32)),
+    Strike { target: u32, direction: Direction },
+    PrepareStrike,
+}
+
+pub(crate) fn decide(
+    id: u32,
+    from: (f32, f32),
+    player: &mut Player,
+    view: &View<Player>,
+) -> Action {
+    let (x, y) = from;
+    let dt = SIM_TICK.as_secs_f32();
+    let mut stride = SPEED * dt;
+    let mut movement = Movement::Player(id);
+    let walking = player.direction();
+    if let Some(npc) = &mut player.npc {
+        stride = NPC_SPEED * dt;
+        movement = Movement::Npc(id);
+        let open = |direction| try_step(from, direction, stride, movement, view).is_some();
+        let nearest = view
+            .near(x, y, CHASE_RANGE)
+            .filter(|(_, _, _, p)| p.is_monster() && p.hp > 0)
+            .map(|(target, tx, ty, _)| {
+                let (dx, dy) = (tx - x, ty - y);
+                (dx * dx + dy * dy, target, dx, dy)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        if let Some((distance2, target, dx, dy)) = nearest {
+            let direction = heading(dx, dy);
+            let (hx, hy) = (npc.home_x - x, npc.home_y - y);
+            npc.ticks = 0;
+            if distance2 <= REACH * REACH && hx.abs().max(hy.abs()) <= NPC_ROAM {
+                return Action::Strike { target, direction };
+            }
+            let (mx, my) = toward(direction);
+            player.direction = if (hx - mx * stride).abs().max((hy - my * stride).abs()) > NPC_ROAM
+            {
+                homeward(hx, hy, walking, open)
+            } else {
+                direction
+            } as i32;
+        } else {
+            let (hx, hy) = (npc.home_x - x, npc.home_y - y);
+            if hx.abs().max(hy.abs()) > NPC_ROAM {
+                npc.ticks = 0;
+                player.direction = homeward(hx, hy, walking, open) as i32;
+            } else {
+                wander(&mut player.direction, &mut npc.ticks, &mut npc.seed, id);
+            }
+        }
+    }
+    let mut attack_if_stopped = None;
+    if let Some(monster) = &mut player.monster {
+        movement = Movement::Monster(WORLD);
+        stride = MONSTER_SPEED * dt;
+        let chased = monster.target.and_then(|target| {
+            view.near(x, y, CHASE_RANGE)
+                .find(|&(id, _, _, other)| id == target && other.hp > 0)
+        });
+        if let Some((_, tx, ty, _)) = chased {
+            let (dx, dy) = (tx - x, ty - y);
+            player.direction = heading(dx, dy) as i32;
+            stride = (dx.abs().max(dy.abs()) - HOLD).clamp(0.0, stride);
+            attack_if_stopped = Some((dx, dy));
+        } else {
+            monster.target = None;
+            let ground = GROUNDS[monster.ground as usize];
+            let (gx, gy) = (x.clamp(ground.0, ground.2), y.clamp(ground.1, ground.3));
+            if (gx, gy) != (x, y) {
+                player.direction = heading(gx - x, gy - y) as i32;
+            } else {
+                movement = Movement::Monster(ground);
+                wander(
+                    &mut player.direction,
+                    &mut monster.ticks,
+                    &mut monster.seed,
+                    0,
+                );
+            }
+        }
+    }
+    if player.direction != Direction::None as i32 {
+        player.facing = player.direction;
+    }
+    let to = try_step(from, player.direction(), stride, movement, view).unwrap_or(from);
+    if to == from
+        && let Some((dx, dy)) = attack_if_stopped
+    {
+        player.direction = Direction::None as i32;
+        if dx.hypot(dy) <= MONSTER_REACH {
+            return Action::PrepareStrike;
+        }
+    }
+    Action::Step(to)
+}
+
+fn wander(direction: &mut i32, ticks: &mut u32, seed: &mut u32, salt: u32) {
+    if *ticks == 0 {
+        // 같은 자리에 spawn한 NPC도 id가 다르면 다른 걸음을 고른다.
+        *seed = seed.wrapping_add(salt);
+        xorshift(seed);
+        (*direction, *ticks) = if *direction != Direction::None as i32 {
+            (Direction::None as i32, 20 + *seed % 61)
+        } else {
+            (1 + (*seed >> 8) as i32 % 4, 20 + *seed % 41)
+        };
+    }
+    *ticks -= 1;
+}
+
+/// (dx, dy) 쪽에 가장 가까운 방향. 가로와 세로 가운데 더 먼 쪽이다.
+fn heading(dx: f32, dy: f32) -> Direction {
+    if dx.abs() > dy.abs() {
+        if dx > 0.0 {
+            Direction::Right
+        } else {
+            Direction::Left
+        }
+    } else if dy > 0.0 {
+        Direction::Up
+    } else {
+        Direction::Down
+    }
+}
+
+/// 집까지 (hx, hy) 남은 NPC가 걸을 방향. 가로와 세로 가운데 더 먼 쪽이고, 그쪽 걸음이 open이 아니면 다른 축으로 비켜 걷는다.
+/// 지난 tick에 걸은 walking이 비키던 쪽이고 open이면 그쪽을 이어 간다. 다른 축으로 남은 거리가 작아도 위아래로 떨며 막힌 칸 앞에 서지 않게 하려는 것이다.
+/// 처음 비킬 때는 다른 축의 집 쪽을, 그쪽도 open이 아니면 반대쪽을 고른다.
+fn homeward(hx: f32, hy: f32, walking: Direction, open: impl Fn(Direction) -> bool) -> Direction {
+    let direction = heading(hx, hy);
+    if open(direction) {
+        return direction;
+    }
+    let (toward_home, away) = match (toward(direction).0 != 0.0, hy < 0.0, hx < 0.0) {
+        (true, true, _) => (Direction::Down, Direction::Up),
+        (true, false, _) => (Direction::Up, Direction::Down),
+        (false, _, true) => (Direction::Left, Direction::Right),
+        (false, _, false) => (Direction::Right, Direction::Left),
+    };
+    if (walking == toward_home || walking == away) && open(walking) {
+        walking
+    } else if open(toward_home) {
+        toward_home
+    } else {
+        away
+    }
+}
