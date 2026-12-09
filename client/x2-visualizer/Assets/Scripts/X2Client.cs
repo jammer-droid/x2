@@ -145,6 +145,7 @@ public partial class X2Client : MonoBehaviour
     // net의 MAX_LARGE_LEN. 어느 채널로 온 메시지든 담긴다.
     readonly byte[] buf = new byte[1024 * 1024];
     readonly Dictionary<uint, EntityPictures.Picture> entities = new();
+    readonly HashSet<uint> despawned = new(); // 같은 세션에서는 hub가 id를 다시 쓰지 않는다.
     readonly List<Direction> held = new(); // 눌려 있는 방향 키. 누른 순서대로다.
     readonly HashSet<Vector2Int> filled = new(); // 타일을 채운 조각의 번호
     IntPtr client;
@@ -545,6 +546,7 @@ public partial class X2Client : MonoBehaviour
                     }
                     break;
                 case Packet.BodyOneofCase.Despawn:
+                    despawned.Add(packet.Despawn.Id);
                     if (entities.Remove(packet.Despawn.Id, out var gone))
                     {
                         view.Npcs.Remove(gone.Received);
@@ -758,6 +760,7 @@ public partial class X2Client : MonoBehaviour
     void Receive(EntityState state)
     {
         var u = state.Update;
+        if (despawned.Contains(u.Id)) return;
         var player = Player.Parser.ParseFrom(u.State);
         if (!entities.TryGetValue(u.Id, out var e))
         {

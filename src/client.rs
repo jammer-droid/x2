@@ -207,7 +207,7 @@ impl Session {
         )
     }
 
-    /// 현재 누른 입력을 새 로직 tick마다 보낸다. 첫 상태·부활 뒤에는 restart, 예측 기록(64 tick)보다 오래 멈췄으면 건너뛴다.
+    /// 현재 누른 입력을 새 로직 tick마다 보낸다. 첫 상태·되살아나기 뒤에는 restart, 예측 기록(64 tick)보다 오래 멈췄으면 건너뛴다.
     pub fn input(&mut self, content: &[u8], restart: bool) -> Result<Option<InputFrame>> {
         let (Some(clock), Some(id)) = (self.clock(), self.player) else {
             return Ok(None);
@@ -298,6 +298,27 @@ mod tests {
             let packet = packet.freeze();
             assert_eq!(player_update(packet.clone(), 44), None);
             assert_eq!(player_update(packet, 300), Some(update.clone()));
+        }
+    }
+
+    #[test]
+    fn fast_path_reads_prost_encoded_entity_states() {
+        for id in [0, 300] {
+            let update = Update {
+                id,
+                tick: 42,
+                ..Default::default()
+            };
+            let packet = Packet {
+                body: Some(Body::EntityState(crate::proto::EntityState {
+                    zone: 700,
+                    update: Some(update.clone()),
+                })),
+            };
+            let bytes = Bytes::from(packet.encode_to_vec());
+            assert!(is_entity_state(&bytes));
+            assert_eq!(player_update(bytes.clone(), id + 1), None);
+            assert_eq!(player_update(bytes, id), Some(update));
         }
     }
 
