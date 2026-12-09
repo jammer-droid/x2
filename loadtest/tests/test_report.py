@@ -116,7 +116,7 @@ class ReportTest(unittest.TestCase):
                 del criterion["results"]["8"]
 
         text = self.render("s2", timeout)
-        self.assertIn("참고 관측지표7단계 185–210초—", text)
+        self.assertIn("참고 관측 · 판정에 쓰지 않는다지표7단계 185–210초—", text)
 
     def test_automatic_splits_use_event_rows_instead_of_four_maps(self):
         text = self.render("auto-split")
