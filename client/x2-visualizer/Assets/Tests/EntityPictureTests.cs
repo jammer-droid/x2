@@ -14,9 +14,10 @@ public class EntityPictureTests
         var map = new GameObject("Map", typeof(RectTransform));
         var before = map.scene.GetRootGameObjects();
         var slash = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 1, 1), Vector2.zero);
+        var frame = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 1, 1), Vector2.one * 0.5f);
         var view = TestMap.Create();
         var monster = new Player { Monster = new Monster(), Hp = 100, Facing = look, AttackHitAt = 10 };
-        var sheets = new EntityPictures(null, null, new[] { new Sprite[16] }, null, new[] { slash }, null, null);
+        var sheets = new EntityPictures(null, null, new[] { Enumerable.Repeat(frame, 16).ToArray() }, null, new[] { slash }, null, null);
         var picture = sheets.Create(42, monster, view, map.transform);
         try
         {
@@ -43,6 +44,7 @@ public class EntityPictureTests
             picture.Despawn();
             Object.DestroyImmediate(map);
             Object.DestroyImmediate(slash);
+            Object.DestroyImmediate(frame);
         }
     }
 
