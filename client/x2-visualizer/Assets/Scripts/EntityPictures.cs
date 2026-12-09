@@ -5,7 +5,7 @@ using X2.Visualizer;
 /// 모든 entity가 공유하는 그림. 종류에 따라 걷는 시트와 전투 그림을 고른다.
 public sealed class EntityPictures
 {
-    internal enum Kind { Player, Npc, Monster, Item }
+    internal enum Kind { Player, Npc, Monster, Item, Patrol }
     readonly Sprite[][] ninjas, characters, monsters;
     readonly Sprite[] slashes, item;
     readonly Font nameFont;
@@ -29,6 +29,7 @@ public sealed class EntityPictures
     {
         Player.KindOneofCase.Item => new Picture(id, player, Kind.Item, view, map, item, null, bar, nameFont),
         Player.KindOneofCase.Monster => new Picture(id, player, Kind.Monster, view, map, monsters[player.Sprite], null, bar, nameFont),
+        Player.KindOneofCase.Npc when player.Npc.Patrol != null => new Picture(id, player, Kind.Patrol, view, map, characters[id % characters.Length], null, bar, nameFont),
         Player.KindOneofCase.Npc => new Picture(id, player, Kind.Npc, view, map, characters[id % characters.Length], slashes, bar, nameFont),
         _ => new Picture(id, player, Kind.Player, view, map, NinjaSheet(player.Sprite), slashes, bar, nameFont),
     };
@@ -80,7 +81,7 @@ public sealed class EntityPictures
                 }
                 ring.enabled = false;
             }
-            if (kind == Kind.Player || kind == Kind.Npc)
+            if (kind == Kind.Player || kind == Kind.Npc || kind == Kind.Patrol)
             {
                 var label = new GameObject("name").AddComponent<TextMesh>();
                 label.transform.SetParent(body.transform, false);

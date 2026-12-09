@@ -11,7 +11,8 @@ use crate::combat::ATTACK_TICKS;
 use crate::movement::{NPC_SPACING, SPEED};
 use crate::proto::TileKind::{self, *};
 use crate::proto::{
-    HuntingGround, MapContent, Monster, MonsterSpecies, Npc, Player, TileSpec, player::Kind,
+    HuntingGround, MapContent, Monster, MonsterSpecies, Npc, Patrol, PatrolRoute, Player, TileSpec,
+    Waypoint, player::Kind,
 };
 use crate::visualizer::{EXP_SEGMENT, MAX_HP};
 
@@ -40,6 +41,75 @@ const VILLAGES: [(i32, i32); 9] = {
 const VILLAGE: i32 = 26;
 /// 마을 한가운데에서 광장 끝까지의 칸 수
 const PLAZA: i32 = 6;
+pub(crate) static ROUTES: LazyLock<Vec<PatrolRoute>> = LazyLock::new(|| {
+    let mut routes = Vec::new();
+    let point = |x: i32, y: i32| Waypoint {
+        x: x as f32 + 0.5,
+        y: y as f32 + 0.5,
+    };
+    for gap in -2..2 {
+        let (x, y) = START;
+        let left = x + gap * VILLAGE_GAP;
+        routes.push(PatrolRoute {
+            points: vec![point(left, y), point(left + VILLAGE_GAP, y)],
+        });
+        let bottom = y + gap * VILLAGE_GAP;
+        // 광장 북쪽 조각상의 오른쪽을 지나 세로 길과 문의 가운데로 들어간다.
+        let side = point(x + 1, bottom + PLAZA);
+        let road = point(x, bottom + PLAZA);
+        routes.push(PatrolRoute {
+            points: vec![
+                point(x + 1, bottom),
+                side,
+                road,
+                point(x, bottom + VILLAGE_GAP),
+                road,
+                side,
+            ],
+        });
+    }
+    routes
+});
+
+impl PatrolRoute {
+    // next로 향하는 가로 또는 세로 구간에서 (x, y)와 가장 가까운 자리.
+    pub(crate) fn foot(&self, next: usize, x: f32, y: f32) -> (f32, f32) {
+        let b = self.points[next];
+        let a = self.points[if next == 0 {
+            self.points.len() - 1
+        } else {
+            next - 1
+        }];
+        (
+            x.clamp(a.x.min(b.x), a.x.max(b.x)),
+            y.clamp(a.y.min(b.y), a.y.max(b.y)),
+        )
+    }
+}
+
+pub(crate) fn nearest_patrol(x: f32, y: f32) -> Patrol {
+    ROUTES
+        .iter()
+        .enumerate()
+        .flat_map(|(route, path)| {
+            (1..=path.points.len()).map(move |i| {
+                let next = i % path.points.len();
+                let (px, py) = path.foot(next, x, y);
+                (
+                    (x - px).powi(2) + (y - py).powi(2),
+                    Patrol {
+                        route: route as u32,
+                        next: next as u32,
+                        joining: (x, y) != (px, py),
+                    },
+                )
+            })
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .unwrap()
+        .1
+}
+
 // 처음 둘은 구역 경계 x=500, y=500에 걸친다. id는 목록 순서와 독립이다.
 const GROUNDS: [HuntingGround; 8] = [
     ground(0, (470., 370., 530., 420.), MonsterSpecies::Melee, 0, 6),
@@ -103,6 +173,7 @@ fn generate_with(grounds: &[HuntingGround]) -> MapContent {
     map.nature();
     MapContent {
         grounds: grounds.to_vec(),
+        routes: ROUTES.clone(),
         kinds: (0..)
             .map_while(|i| TileKind::try_from(i).ok())
             .map(spec)
@@ -140,6 +211,7 @@ fn spawns_for(grounds: &[HuntingGround]) -> Spawns {
                 home_y: y as f32,
                 ticks: 0,
                 seed: hash(x, y) | 1,
+                patrol: None,
             };
             spawn(
                 x,
@@ -467,7 +539,8 @@ mod tests {
                         home_x: 492.,
                         home_y: 495.,
                         ticks: 0,
-                        seed: 308410781
+                        seed: 308410781,
+                        patrol: None,
                     })),
                     ..Default::default()
                 },

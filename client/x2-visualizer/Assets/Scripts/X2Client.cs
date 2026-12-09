@@ -26,7 +26,7 @@ using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.Player
 /// 서버 좌표 (x, y)를 Unity (x, y)에 그대로 놓는다. 서버 좌표 1이 타일 한 칸이다.
 /// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다. 전체 맵 옆에는 컨트롤 패널이 함께 켜진다.
 /// 패널의 [균등]은 맵 전체에 고르게, 전체 맵을 눌러 찍은 뒤의 [집중]은 찍은 지점 둘레 반경 안에, 정한 수만큼 NPC를 spawn한다.
-/// [이동]은 이 클라이언트가 spawn한 NPC 모두의 집을 찍은 지점 둘레 반경 안으로 옮겨, NPC가 그쪽으로 걷게 한다.
+/// [이동]은 이 클라이언트가 spawn한 집 둘레 NPC의 집을 찍은 지점 둘레 반경 안으로 옮긴다.
 /// 전체 맵 위에는 받은 구역 배치의 구역마다 범위의 테두리와 소유 node를, 패널에는 구역마다 소유 node와 entity 수를 적는다. 평소 화면에는 구역을 그리지 않는다.
 public partial class X2Client : MonoBehaviour
 {
@@ -322,10 +322,17 @@ public partial class X2Client : MonoBehaviour
         panel.anchoredPosition = new Vector2(Margin, -Margin);
         var spread = theme.Row(panel);
         theme.Label(spread, "NPC");
+        bool patrol = false;
+        Text kindLabel = null;
+        var kind = theme.Button(spread, "집 둘레", () => {
+            patrol = !patrol;
+            kindLabel.text = patrol ? "순회" : "집 둘레";
+        });
+        kindLabel = kind.GetComponentInChildren<Text>();
         count = NumberField(spread, "10");
         mapButton = theme.Button(spread, "균등", () => {
             if (int.TryParse(count.text, out var n))
-                SpawnNpcs(view.Spread(n));
+                SpawnNpcs(view.Spread(n), patrol);
         });
         mapButton.interactable = false;
         var point = theme.Row(panel);
@@ -334,7 +341,7 @@ public partial class X2Client : MonoBehaviour
         pickedLabel = theme.Label(point, "(-, -)", 80);
         pointButton = theme.Button(point, "집중", () => {
             if (int.TryParse(count.text, out var n) && int.TryParse(radius.text, out var r) && r > 0)
-                SpawnNpcs(view.Scatter(pickedAt.x, pickedAt.y, n, r));
+                SpawnNpcs(view.Scatter(pickedAt.x, pickedAt.y, n, r), patrol);
         });
         pointButton.interactable = false;
         moveButton = theme.Button(point, "이동", () => {
@@ -376,25 +383,29 @@ public partial class X2Client : MonoBehaviour
     }
 
     /// 자리마다 NPC 하나를 spawn 요청한다. 내용에는 종류만 적고 게임 상태는 게임이 만든다(docs/adr/0021).
-    void SpawnNpcs((float x, float y)[] at)
+    void SpawnNpcs((float x, float y)[] at, bool patrol)
     {
-        var npc = new Player { Npc = new Npc() }.ToByteArray();
+        var npc = new Player { Npc = new Npc { Patrol = patrol ? new Patrol() : null } }.ToByteArray();
         foreach (var (x, y) in at)
             x2_spawn(client, $"주민{UnityEngine.Random.Range(10000, 100000)}", x, y, npc, (UIntPtr)npc.Length);
     }
 
-    /// 이 클라이언트가 spawn한 NPC마다 찍은 지점 둘레 radius 안에 흩은 자리를 새 집으로 보낸다. 자리가 모자라면 앞의 자리부터 다시 나눠 준다.
-    void MoveNpcs(float radius)
+    /// Spawned는 요청 순서로 오지 않는다. 받은 게임 상태가 집 둘레 NPC인 내 id만 옮긴다.
+    int MoveNpcs(float radius)
     {
-        var homes = view.Scatter(pickedAt.x, pickedAt.y, myNpcs.Count, radius);
+        var residents = myNpcs.Where(id => entities.TryGetValue(id, out var e) && e.Kind == EntityPictures.Kind.Npc);
+        var homes = view.Scatter(pickedAt.x, pickedAt.y, residents.Count(), radius);
         if (homes.Length == 0)
-            return;
-        for (int k = 0; k < myNpcs.Count; k++)
+            return 0;
+        int moved = 0;
+        foreach (uint id in residents)
         {
-            var (x, y) = homes[k % homes.Length];
+            var (x, y) = homes[moved % homes.Length];
             var content = new MessageContent { Move = new Move { X = x, Y = y } }.ToByteArray();
-            x2_message(client, myNpcs[k], content, (UIntPtr)content.Length);
+            if (x2_message(client, id, content, (UIntPtr)content.Length) == X2_OK)
+                moved++;
         }
+        return moved;
     }
 
     /// 캐릭터 시트의 걷는 그림 16장. 열 × 4 + 프레임 순서다.

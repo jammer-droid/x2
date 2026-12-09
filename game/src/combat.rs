@@ -221,6 +221,9 @@ pub(crate) fn step(
                 xorshift(&mut monster.seed);
                 *y = y0 + (monster.seed % 1001) as f32 / 1000.0 * (y1 - y0);
             } else if let Some(EntityKind::Npc(npc)) = &mut player.kind {
+                if npc.patrol.is_some() {
+                    return true; // 집 대신 쓰러진 경로에서 순회를 이어 간다.
+                }
                 const SIDE: u32 = 2 * NPC_ROAM as u32 + 1;
                 xorshift(&mut npc.seed);
                 let start = npc.seed % (SIDE * SIDE);
