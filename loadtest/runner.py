@@ -19,7 +19,8 @@
   wait는 "지표명 비교 값"이고 값은 수이거나 "이전 값 + N"(단계를 시작할 때의 값 기준)이다.
   hold는 대기 조건이 참이 된 뒤 더 재는 초다. 분할 직후 솟는 값이 측정 구간에 들게 한다.
   measure는 "단계 전체"뿐이다. 측정 구간은 요청을 보낸 때부터 hold가 끝난 때까지다.
-  단계 양끝은 Prometheus의 time()과 맥북의 시계 차이로 보정하고, 사건과 "충족" 자막에는 대기 조건이 참이 된 Prometheus 평가 시각을 쓴다.
+  단계 양끝은 Prometheus의 time()과 맥북의 시계 차이로 보정하고, 사건에는 대기 조건이 참이 된 Prometheus 평가 시각을 쓴다.
+  "충족" 자막은 그 시각에 대시보드가 다시 그리는 간격(REFRESH)을 더한 때에 건다. 대시보드는 그만큼 늦게 바뀔 수 있다.
   [[steps.captions]]는 녹화에 입힐 자막이다. at은 "요청"(요청을 보낸 때)이나 "충족"(대기 조건이 참이 된 때),
   text는 자막, 선택 pause는 그 순간의 프레임을 멈춰 두는 초, 선택 show는 멈춤 뒤 자막을 더 보이는 초다.
   선택 capture는 측정 구간이 끝난 때 찍을 캡처 대상(화면, 클라이언트, 대시보드, 로그)의 목록이다.
@@ -61,6 +62,7 @@ WAIT = re.compile(r"(.+) (=|!=|<=|>=|<|>) (이전 값 \+ )?(-?[0-9]+(?:\.[0-9]+)
 REQUEST = re.compile(r"map on|spawn [1-9][0-9]*|bots (?P<bots>0|[1-9][0-9]{0,2})|split [0-9]+|merge [0-9]+ [0-9]+|load [1-9][0-9]*|load off")
 GW_CLIENT = REPO / "target/release/examples/gw_client"  # load 요청의 부하 전용 클라이언트. 호스트용으로 빌드한다.
 GRAFANA = "http://127.0.0.1:3000/"
+REFRESH = 1  # 대시보드 키오스크가 다시 그리는 초
 SCREEN = "Capture screen 0"  # avfoundation이 내장 화면에 붙인 이름
 # 내장 화면(1711×1106pt, 메뉴 막대 38pt)을 나눈 창 자리 (x, y, 너비, 높이). 대시보드는 FHD의 16:9 자리에 둔다.
 DASHBOARD, LOGS, CLIENT = (0, 38, 1140, 680), (0, 718, 1140, 388), (1140, 38, 571, 1068)
@@ -205,7 +207,7 @@ class Screen:
         subprocess.run(
             [
                 *("open", "-na", "Google Chrome", "--args", f"--user-data-dir={CHROME}", "--no-first-run", "--no-default-browser-check"),
-                f"--app={GRAFANA}d/x2-local?kiosk&refresh=1s",
+                f"--app={GRAFANA}d/x2-local?kiosk&refresh={REFRESH}s",
             ],
             check=True,
         )
@@ -433,7 +435,7 @@ def run(args):
             offsets.extend((start_offset, end_offset))
             end += end_offset
             if recording:
-                recording.cues += [(requested if c["at"] == "요청" else fulfilled, c) for c in declared.get("captions", []) if met or c["at"] == "요청"]
+                recording.cues += [(requested if c["at"] == "요청" else fulfilled + REFRESH, c) for c in declared.get("captions", []) if met or c["at"] == "요청"]
             for target in declared.get("capture", []):
                 captures.append(f"captures/{n}-{target}.png")
                 screen.capture(target, directory / captures[-1])

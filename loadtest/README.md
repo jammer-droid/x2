@@ -33,7 +33,7 @@ docker compose -f loadtest/compose.yaml down
 시나리오 파일(`loadtest/scenarios/*.toml`) 하나를 사람 없이 돌리고 실행 디렉터리(`loadtest/runs/<시각>-<시나리오>/`, 시각은 `261209_1050`처럼 연월일_시분)에 원본, 실행 요약(`run.json`), `report.html`을 남긴다. 판정이 실패면 종료 코드가 1이다. 시나리오 파일의 꼴은 `loadtest/runner.py`, 실행 요약의 꼴은 `loadtest/lt.py`의 머리에 있다.
 
 - VM은 6 CPU, 2 GiB로 띄운다(`colima start --cpu 6 --memory 2 --network-address`). hub, gw, node는 각각 CPU 1로 제한한다. 6은 hub 1, gw 1, 부하를 받는 node 2에 Prometheus와 Grafana의 여유 2를 더한 수다.
-- VM 시계는 실행 도중에도 맥북 시계와 어긋난다. 실행기는 단계의 시작과 끝마다 두 시계의 차이를 재서 Prometheus 시각으로 지표를 읽고, 그 차이의 최소·최대(초)를 `run.json`의 `run.prometheus_offset_s`에 남긴다. 대시보드는 맥북 브라우저의 시계를 쓰므로 녹화의 "충족" 자막에만 이 차이를 더한다.
+- VM 시계는 실행 도중에도 맥북 시계와 어긋난다. 실행기는 단계의 시작과 끝마다 두 시계의 차이를 재서 Prometheus 시각으로 지표를 읽고, 그 차이의 최소·최대(초)를 `run.json`의 `run.prometheus_offset_s`에 남긴다. 대시보드는 맥북 브라우저의 시계를 쓰고 1초마다 다시 그리므로, 녹화의 "충족" 자막에만 이 차이와 1초를 더한다.
 - 클라이언트는 Unity Editor를 연 채로 `unity command build run --output-path Build/x2.app --confirm`으로 빌드한다. 다른 자리의 빌드는 `--client`로 가리킨다.
 - `spawn N`은 Unity 하나가 NPC N개를 더한다. `bots N`은 호스트의 봇 발생기가 목표 동접 수 N(0~255)에 맞춰 봇을 붙이거나 끊는다. gw의 256자리 중 하나는 관측용 Unity가 쓴다. 실행기는 `wait`뿐 아니라 spawn과 시계 맞추기를 마친 봇 수(`bots_ready`)가 N인지 확인한다.
 - 부하 테스트의 Prometheus는 호스트의 봇 발생기(`host.docker.internal:9120`)를 매초 읽는다. 시나리오의 지표 식에서 `rate(process_cpu_seconds_total{process="bots"}[$window]) * 100`으로 CPU 사용률을, `bot_entity_states_received_total`로 받은 `EntityState` 누계를 읽는다.

@@ -205,7 +205,7 @@ class RunTest(unittest.TestCase):
         scenario += 'captions = [{at = "요청", text = "요청"}, {at = "충족", text = "충족"}]\n'
         directory, _ = self.env.run(scenario, record=True)
         cues = tomllib.loads((directory / "captions.toml").read_text())["captions"]
-        self.assertEqual([(c["text"], c["at"]) for c in cues], [("요청", 4.5), ("충족", 8)])
+        self.assertEqual([(c["text"], c["at"]) for c in cues], [("요청", 4.5), ("충족", 9)])
 
     def test_recording_extends_past_the_last_caption_without_hold(self):
         self.env.prom_time = lambda: self.env.now + 3
