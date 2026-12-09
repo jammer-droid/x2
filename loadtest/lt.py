@@ -15,6 +15,7 @@
   빈 측정과 0을 구별한다. 실행·단계·기준의 verdict는 통과/실패/판정 불가/실행 안 됨이다.
 • metrics와 steps[].values: 지표는 식·단위·집계·대상 문자열을 가지며, 무차원이면 단위만 빈 문자열이다.
   values={지표명: 반올림 전 수치}다. 측정 구간 없는 값은 원본과 대조할 수 없어 거부한다.
+  선택 steps[].series={지표명: [[초, 값], ...]}는 측정 구간 동안 초마다 읽은 값이다. 시나리오가 charts로 고른 지표만 싣는다.
 • evidence[]: kind, criterion, step, at은 근거가 받치는 주장과 시점을 가리킨다.
   layout.zones[]는 {id,bounds:[x최소,x최대,y최소,y최대],entities}. 직사각형만 그린다.
   event는 사건 이름 event와 확인한 경우에만 requester를 싣는다. 일어나지 않은 event에
@@ -24,7 +25,7 @@
   않고 정의는 처음 나온 자리에서만 연결해, 리포트마다 다른 풀이가 생기지 않게 한다.
   캡처는 captures/<단계 번호>-<대상>.png다.
 • report.html은 한 컬럼이다. 펼쳐 보이는 것은 질문, 답, 측정 조건, 판정과 그 근거(구역 배치의 변화, 사건,
-  어긴 지표의 시간 흐름, 멈춘 단계)다. 참고 관측, 모든 단계의 값, 캡처, 용어는 판정에 쓰지 않거나 run.json에 다 있어 접어 둔다.
+  어긴 지표의 시간 흐름, 멈춘 단계)다. 참고 관측, 모든 단계의 값, 캡처와 단계 그래프, 용어는 판정에 쓰지 않거나 run.json에 다 있어 접어 둔다.
   kind가 양식을 고른다: verify는 기준마다 판정한 단계의 값을, capacity는 마지막 통과와 첫 위반을 나란히 싣는다.
 """
 
@@ -123,6 +124,18 @@ def validate(d, definitions):
             )
         for m, v in s["values"].items():
             require(m in metrics and typed(v, NUMBER), f"{p}.values.{m}", "선언한 지표의 수치가 필요하다")
+        if s.get("series"):
+            require(w is not None, p + ".series", "실행한 단계에만 시간 흐름이 있다")
+        for m, points in s.get("series", {}).items():
+            prev = None
+            require(m in metrics and isinstance(points, list), f"{p}.series.{m}", "선언한 지표의 점 목록이 필요하다")
+            for pt in points:
+                require(
+                    isinstance(pt, list) and len(pt) == 2 and all(typed(x, NUMBER) for x in pt) and w[0] <= pt[0] <= w[1] and (prev is None or prev < pt[0]),
+                    f"{p}.series.{m}",
+                    "측정 구간에서 시각순인 [초, 값]이 필요하다",
+                )
+                prev = pt[0]
         if "repeat_max" in s:
             require(typed(s["repeat_max"], int) and s["repeat_max"] > 0, p + ".repeat_max", "최대 반복 횟수는 양의 정수다")
 
@@ -413,6 +426,22 @@ def timeline(e, criterion, title, window):
         f'<text x="45" y="118">{num(a)}초</text><text x="555" y="118" text-anchor="end">{num(b)}초</text></svg></figure>'
     )
 
+def step_chart(n, title, unit, points, window):
+    """한 단계의 측정 구간 동안의 값. 가로축의 양끝이 측정 구간의 시작과 끝이고, 단위가 %면 세로축이 100까지 간다."""
+    a, b = window
+    caption = f"{n}단계 · {title}"
+    if not points:
+        return f"<figure><figcaption>{caption}</figcaption><small>측정 구간에 값이 없다</small></figure>"
+    values = [v for _, v in points]
+    low, high = min(0, *values), max(100 if unit == "%" else 0, *values)
+    coords = " ".join(f"{45 + 510 * (t - a) / (b - a or 1):.2f},{95 - 72 * (v - low) / (high - low or 1):.2f}" for t, v in points)
+    return (
+        f'<figure><figcaption>{caption}</figcaption><svg role="img" aria-label="{caption}" viewBox="0 0 650 125">'
+        f'<text x="0" y="24">{num(high)}</text><text x="0" y="96">{num(low)}</text>'
+        f'<path class="ref" d="M45,23 V95 M555,23 V95"/><polyline points="{coords}"/>'
+        f'<text x="45" y="118">측정 시작 {num(a)}초</text><text x="555" y="118" text-anchor="end">측정 끝 {num(b)}초</text></svg></figure>'
+    )
+
 
 def render(d, directory, definitions, events):
     run, steps, criteria, metrics = (d[k] for k in ("run", "steps", "criteria", "metrics"))
@@ -525,13 +554,15 @@ def render(d, directory, definitions, events):
         ),
     )
     body += fold("단계 · 모든 측정값", steps_table)
-    captures = "".join(
-        f'<figure><img src="./{quote(p)}" alt="{m[1]}단계 {h(m[2])}"><figcaption>{m[1]}단계 · {h(m[2])}</figcaption></figure>'
-        for p in d["files"]
-        if (m := re.fullmatch(r"captures/([0-9]+)-(.+)\.png", p)) and (directory / p).exists()
-    )
-    if captures:
-        body += fold("단계 · 캡처", captures)
+    pictures = defaultdict(str)  # 단계 번호 → 그 단계의 캡처와 그래프
+    for p in d["files"]:
+        if (m := re.fullmatch(r"captures/([0-9]+)-(.+)\.png", p)) and (directory / p).exists():
+            pictures[int(m[1])] += f'<figure><img src="./{quote(p)}" alt="{m[1]}단계 {h(m[2])}"><figcaption>{m[1]}단계 · {h(m[2])}</figcaption></figure>'
+    for n, s in enumerate(steps, 1):
+        for m, points in s.get("series", {}).items():
+            pictures[n] += step_chart(n, label(m), metrics[m]["unit"], points, s["window"])
+    if pictures:
+        body += fold("단계 · 캡처와 그래프", "".join(pictures[n] for n in sorted(pictures)))
     links = [f'<a href="./{quote(p)}">{h(p)}</a>' for p in d["files"] if (directory / p).exists()]
     if links:
         body += "<h2>원본</h2>" + " · ".join(links)

@@ -34,7 +34,7 @@ docker compose -f loadtest/compose.yaml down
 - 클라이언트는 Unity Editor를 연 채로 `unity command build run --output-path Build/x2.app --confirm`으로 빌드한다. 다른 자리의 빌드는 `--client`로 가리킨다.
 - 실행기는 환경을 내렸다가 다시 띄우며 시작하고, 끝난 뒤에는 띄워 둔다.
 - 실행기는 클라이언트, Grafana 키오스크, `logs/compose.log`를 따라가는 Terminal을 맥북 내장 화면에 나눠 놓고(실행 화면) 실행이 끝나면 닫는다. 실행하는 동안 내장 화면은 시험이 차지한다. 실행기를 띄우는 터미널 앱에 손쉬운 사용과 화면 기록 권한을 한 번 준다.
-- 시나리오 단계에 `capture = ["화면", "클라이언트", "대시보드", "로그"]` 가운데 대상을 적으면, 그 단계의 측정 구간이 끝난 때 대상을 찍어 `captures/<단계 번호>-<대상>.png`로 남기고 리포트의 "단계 · 캡처"에 싣는다.
+- 시나리오 단계에 `capture = ["화면", "클라이언트", "대시보드", "로그"]` 가운데 대상을 적으면, 그 단계의 측정 구간이 끝난 때 대상을 찍어 `captures/<단계 번호>-<대상>.png`로 남기고 리포트의 "단계 · 캡처와 그래프"에 싣는다. `charts = ["지표명"]`을 적으면 그 지표를 측정 구간 동안 초마다 읽어 같은 자리에 측정 구간의 시작부터 끝까지 그래프로 싣는다.
 - `--record`를 주면 실행 화면을 `recording.mp4`로 찍는다. 시나리오 단계의 자막(`[[steps.captions]]`)을 녹화의 초로 바꿔 `captions.toml`에 쓰고, 자막과 멈춤을 입힌 `annotated.mp4`를 만든다. `captions.toml`을 고친 뒤 `annotate`로 다시 만든다.
 
 ```sh

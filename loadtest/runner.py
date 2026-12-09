@@ -19,6 +19,7 @@
   text는 자막, 선택 pause는 그 순간의 프레임을 멈춰 두는 초, 선택 show는 멈춤 뒤 자막을 더 보이는 초다.
   선택 capture는 측정 구간이 끝난 때 찍을 캡처 대상(화면, 클라이언트, 대시보드, 로그)의 목록이다.
   캡처는 captures/<단계 번호>-<대상>.png로 남는다.
+  선택 charts는 측정 구간 동안 초마다 읽어 리포트에 그래프로 그릴 지표명의 목록이다. 이때 $window는 CHART_WINDOW다.
 • 실행 동안 클라이언트, Grafana 키오스크, 로그를 따라가는 터미널을 내장 화면에 나눠 놓는다(실행 화면).
   터미널 앱에 손쉬운 사용 권한이, 캡처와 녹화에는 화면 기록 권한도 있어야 한다.
 • --record를 주면 실행 동안 실행 화면을 recording.mp4로 찍고, 자막을 녹화의 초로 바꿔 captions.toml에 쓴다(꼴은 annotate.py의 머리).
@@ -245,6 +246,18 @@ def measure(expr, start, end):
     return instant(expr.replace("$window", window), end)
 
 
+# 그래프의 점마다 읽는 구간. scrape 간격(1초) 둘이라 점마다 표본이 들고, rate도 값을 낸다.
+CHART_WINDOW = "2s"
+
+
+def chart(expr, start, end):
+    """측정 구간 동안 초마다 읽은 [시각, 값]들. 시각은 epoch 초다."""
+    result = prometheus("query_range", query=expr.replace("$window", CHART_WINDOW), start=start, end=end, step=1)
+    if len(result) > 1:
+        raise ValueError(f"시계열이 {len(result)}개인 식: {expr} · 식이 값 하나로 모아야 한다")
+    return [(float(t), float(v)) for t, v in result[0]["values"]] if result else []
+
+
 def check(scenario, source):
     """부하 시험 환경을 건드리기 전에 틀린 시나리오 파일을 거절하고, 시간 초과를 받치는 기준명을 돌려준다.
     실행 요약과 같은 선언은 lt.declaration이, 실행기만 읽는 키는 여기서 본다."""
@@ -263,6 +276,7 @@ def check(scenario, source):
         lt.require(lt.typed(s.get("hold"), lt.NUMBER) and s["hold"] >= 0, p + ".hold", "0 이상의 초가 필요하다")
         lt.require(all(c.get("at") in MOMENTS for c in s.get("captions", [])), p + ".captions", f"자막의 at은 {' 또는 '.join(MOMENTS)}다")
         lt.require(isinstance(s.get("capture", []), list) and all(t in CAPTURES for t in s.get("capture", [])), p + ".capture", f"캡처 대상({', '.join(CAPTURES)})의 목록이다")
+        lt.require(isinstance(s.get("charts", []), list) and all(m in metrics and metrics[m]["expr"] != TIMEOUT for m in s.get("charts", [])), p + ".charts", "Prometheus로 재는 지표명의 목록이다")
     return timeout
 
 
@@ -337,6 +351,8 @@ def run(args):
                 if v is not None and not math.isnan(v):
                     values[m] = v
             step.update(elapsed=round(elapsed, 1), window=[at(begin), at(end)], values=values)
+            if declared.get("charts"):
+                step["series"] = {m: [[at(t), v] for t, v in chart(metrics[m]["expr"], begin, end) if math.isfinite(v)] for m in declared["charts"]}
             if scenario["kind"] == "capacity":
                 step["quantity"] = int(instant("entities", end))
             event = EVENTS.get(words[0]) if words and met else None

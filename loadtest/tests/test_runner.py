@@ -92,6 +92,8 @@ class CheckTest(unittest.TestCase):
             ("steps[1].captions", step(captions=[{"at": "끝", "text": "자막"}])),
             ("steps[1].capture", step(capture=["게임"])),
             ("steps[1].capture", step(capture="화면")),
+            ("steps[1].charts", step(charts=["없는 지표"])),
+            ("steps[1].charts", step(charts=["대기 조건 초과"])),
             ("criteria.시간 제한.metric", lambda d: d["criteria"]["시간 제한"].update(metric="없는 지표")),
             ("criteria.시간 제한.steps", lambda d: d["criteria"]["시간 제한"].update(steps=[3])),
             ("criteria", lambda d: d["criteria"]["시간 제한"].update(event="분할")),
@@ -120,9 +122,9 @@ class Environment:
         out = json.dumps({"name": "default", "address": "127.0.0.1", "cpus": 4, "memory": 2**31}) if cmd[0] == "colima" else "abc1234"
         return SimpleNamespace(stdout=out if cmd[0] in ("colima", "git") else "")
 
-    def prometheus(self, path, query, **_):
-        if path == "query_range":
-            return []
+    def prometheus(self, path, query, **params):
+        if path == "query_range":  # 식마다 측정 구간의 시작에 한 점
+            return [{"metric": {}, "values": [[params["start"], str(v)]]} for v in self.series.get(query, [])]
         if query == "zone_bound":
             return [{"metric": {"zone": "0", "edge": e}, "value": [0, v]} for e, v in (("x_min", "0"), ("x_max", "1000"), ("y_min", "0"), ("y_max", "1000"))]
         if query == "zone_entities":
@@ -199,16 +201,19 @@ class RunTest(unittest.TestCase):
         d, _ = self.summary(SCENARIO.replace("[run]\n", '[run]\ncommit = "적은 커밋"\nvm = "적은 VM"\n'))
         self.assertEqual((d["run"]["commit"], d["run"]["vm"]), ("abc1234", "4 CPU, 2 GiB"))
 
-    def test_declared_captures_are_kept_and_shown_folded_in_the_report(self):
-        captured = SCENARIO.replace('measure = "단계 전체"\n', 'measure = "단계 전체"\ncapture = ["대시보드", "화면"]\n', 1)
-        for case, scenario, files in [("1단계가 캡처를 적음", captured, ["captures/1-대시보드.png", "captures/1-화면.png"]), ("캡처 없음", SCENARIO, [])]:
+    def test_declared_captures_and_charts_are_kept_and_shown_folded_by_step(self):
+        captured = SCENARIO.replace('measure = "단계 전체"\n', 'measure = "단계 전체"\ncapture = ["대시보드", "화면"]\ncharts = ["구역 수"]\n', 1)
+        for case, scenario, files in [("1단계가 캡처와 그래프를 적음", captured, ["captures/1-대시보드.png", "captures/1-화면.png"]), ("없음", SCENARIO, [])]:
             with self.subTest(case):
                 directory, _ = self.env.run(scenario)
                 lt.report(directory)
                 d = json.loads((directory / "run.json").read_text())
                 self.assertEqual([p for p in d["files"] if p.startswith("captures/")], files)
+                first = d["steps"][0]
+                self.assertEqual(first.get("series"), {"구역 수": [[first["window"][0], 1.0]]} if files else None)
                 report = (directory / "report.html").read_text(encoding="utf-8")
-                self.assertEqual("<summary>단계 · 캡처</summary>" in report, bool(files))
+                self.assertEqual("<summary>단계 · 캡처와 그래프</summary>" in report, bool(files))
+                self.assertEqual("<figcaption>1단계 · 구역 수" in report, bool(files))
                 for p in files:
                     self.assertIn(f'<img src="./{quote(p)}"', report)
 
