@@ -117,23 +117,34 @@ class Environment:
 
     def __init__(self, folder, series):
         self.folder, self.series, self.commands = folder, series, []
+        self.now = 100
+        self.clock = SimpleNamespace(time=lambda: self.now, sleep=self.sleep)
+        self.prom_time = lambda: self.now
         self.screen = mock.Mock(**{"capture.side_effect": lambda target, path: (path.parent.mkdir(exist_ok=True), path.write_bytes(b"png"))})
+
+    def sleep(self, seconds):
+        self.now += seconds
 
     def command(self, cmd, **_):
         self.commands.append(cmd)
+        if cmd[0] == "ffprobe":
+            return SimpleNamespace(stdout="10")
         out = json.dumps({"name": "default", "address": "127.0.0.1", "cpus": 4, "memory": 2**31}) if cmd[0] == "colima" else "abc1234"
         return SimpleNamespace(stdout=out if cmd[0] in ("colima", "git") else "")
 
     def prometheus(self, path, query, **params):
+        if query == "time()":
+            now = self.prom_time()
+            return [now, str(now)]
         if path == "query_range":  # 식마다 측정 구간의 시작에 한 점
             return [{"metric": {}, "values": [[params["start"], str(v)]]} for v in self.series.get(query, [])]
         if query == "zone_bound":
             return [{"metric": {"zone": "0", "edge": e}, "value": [0, v]} for e, v in (("x_min", "0"), ("x_max", "1000"), ("y_min", "0"), ("y_max", "1000"))]
         if query == "zone_entities":
             return [{"metric": {"zone": "0"}, "value": [0, "0"]}]
-        return [{"metric": {}, "value": [0, str(v)]} for v in self.series.get(query, [])]
+        return [{"metric": {}, "value": [params.get("time", self.prom_time()), str(v)]} for v in self.series.get(query, [])]
 
-    def run(self, scenario):
+    def run(self, scenario, record=False):
         folder = Path(tempfile.mkdtemp(dir=self.folder))  # 실행 디렉터리 이름은 초 단위라 실행마다 저장소를 따로 둔다.
         path = folder / "시험.toml"
         path.write_text(scenario, encoding="utf-8")
@@ -145,9 +156,9 @@ class Environment:
             mock.patch.object(runner, "prometheus", self.prometheus),
             mock.patch.object(runner, "Client", client),
             mock.patch.object(runner, "Screen", mock.Mock(return_value=self.screen, window=[])),
-            mock.patch.object(runner.time, "sleep"),
+            mock.patch.object(runner, "time", self.clock),
         ):
-            return runner.run(SimpleNamespace(scenario=path, record=False, client="client", control=0, rmem_max=4194304))
+            return runner.run(SimpleNamespace(scenario=path, record=record, client="client", control=0, rmem_max=4194304))
 
 
 class RunTest(unittest.TestCase):
@@ -165,6 +176,33 @@ class RunTest(unittest.TestCase):
         directory, passed = self.env.run(scenario)
         lt.report(directory)
         return json.loads((directory / "run.json").read_text()), passed
+
+    def test_measurements_use_the_prometheus_window_as_the_clocks_drift(self):
+        scenario = SCENARIO.rsplit("[[steps]]", 1)[0] + 'charts = ["구역 수"]\n'
+        self.env.prom_time = lambda: self.env.now + (2 if self.env.now == 100 else 5)
+        query = self.env.prometheus
+
+        def prometheus(path, **params):
+            if params["query"] == "zones" and "time" in params:
+                return [{"value": [params["time"], "2" if params["time"] >= 105.5 else "1"]}]
+            return query(path, **params)
+
+        with mock.patch.object(self.env, "prometheus", prometheus):
+            directory, _ = self.env.run(scenario)
+        d = json.loads((directory / "run.json").read_text())
+        self.assertEqual(d["steps"][0]["values"]["구역 수"], 2)
+        self.assertEqual(d["steps"][0]["window"], [0, 3.5])
+        self.assertEqual(d["steps"][0]["series"]["구역 수"], [[0, 1]])
+        self.assertEqual(d["run"]["prometheus_offset_s"], {"min": 2, "max": 5})
+        self.assertEqual(json.loads((directory / "metrics.json").read_text())["구역 수"][0]["values"][0][0], 102)
+
+    def test_only_met_caption_moves_to_the_dashboard_time(self):
+        self.env.prom_time = lambda: self.env.now + (3 if self.env.now < 105 else 0)
+        scenario = SCENARIO.rsplit("[[steps]]", 1)[0].replace("\nhold = 0", "\nhold = 5")
+        scenario += 'captions = [{at = "요청", text = "요청"}, {at = "충족", text = "충족"}]\n'
+        directory, _ = self.env.run(scenario, record=True)
+        cues = tomllib.loads((directory / "captions.toml").read_text())["captions"]
+        self.assertEqual([(c["text"], c["at"]) for c in cues], [("요청", 4.5), ("충족", 8)])
 
     def test_bots_step_waits_for_ready_sessions_as_well_as_declared_condition(self):
         scenario = SCENARIO.replace('request = "map on"', 'request = "bots 20"').replace("limit = 30", "limit = 0.05")

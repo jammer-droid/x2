@@ -19,6 +19,7 @@
   wait는 "지표명 비교 값"이고 값은 수이거나 "이전 값 + N"(단계를 시작할 때의 값 기준)이다.
   hold는 대기 조건이 참이 된 뒤 더 재는 초다. 분할 직후 솟는 값이 측정 구간에 들게 한다.
   measure는 "단계 전체"뿐이다. 측정 구간은 요청을 보낸 때부터 hold가 끝난 때까지다.
+  단계 양끝은 Prometheus의 time()과 맥북의 시계 차이로 보정하고, 사건과 "충족" 자막에는 대기 조건이 참이 된 Prometheus 평가 시각을 쓴다.
   [[steps.captions]]는 녹화에 입힐 자막이다. at은 "요청"(요청을 보낸 때)이나 "충족"(대기 조건이 참이 된 때),
   text는 자막, 선택 pause는 그 순간의 프레임을 멈춰 두는 초, 선택 show는 멈춤 뒤 자막을 더 보이는 초다.
   선택 capture는 측정 구간이 끝난 때 찍을 캡처 대상(화면, 클라이언트, 대시보드, 로그)의 목록이다.
@@ -73,12 +74,25 @@ def prometheus(path, **params):
         return json.load(r)["data"]["result"]
 
 
-def instant(expr, at=None):
-    """값이 하나인 식의 그때 값. 시계열이 없으면 None이다. 둘 이상이면 어느 값으로 판정할지 몰라 거절한다."""
+def clock_offset():
+    sent = time.time()
+    _, value = prometheus("query", query="time()")
+    return float(value) - (sent + time.time()) / 2
+
+
+def sample(expr, at=None):
+    """값이 하나인 식의 Prometheus 평가 시각과 값. 시계열이 없으면 둘 다 None이다."""
     result = prometheus("query", query=expr, **({"time": at} if at else {}))
     if len(result) > 1:
         raise ValueError(f"시계열이 {len(result)}개인 식: {expr} · 식이 값 하나로 모아야 한다")
-    return float(result[0]["value"][1]) if result else None
+    if not result:
+        return None, None
+    timestamp, value = result[0]["value"]
+    return timestamp, float(value)
+
+
+def instant(expr, at=None):
+    return sample(expr, at)[1]
 
 
 def layout(at):
@@ -355,8 +369,7 @@ def run(args):
             if time.time() > deadline:
                 raise ValueError("소유 node의 zone_bound가 조회되지 않는다")
             time.sleep(0.5)
-        started = datetime.now().astimezone()
-        t0 = started.timestamp()
+        offsets = []
 
         def at(t):
             return round(t - t0, 1)  # 시각은 0.1초까지만 적는다. scrape 간격이 1초다.
@@ -375,7 +388,11 @@ def run(args):
                 continue
             name, op, previous, value = WAIT.fullmatch(declared["wait"]).groups()
             target = float(value) + (instant(metrics[name]["expr"]) if previous else 0)
-            begin = time.time()
+            start_offset = clock_offset()
+            requested = time.time()
+            begin = requested + start_offset
+            if n == 1:
+                t0 = begin
             words = (declared.get("request") or "").split()
             bot_target = None
             if words[:1] == ["load"]:
@@ -396,19 +413,24 @@ def run(args):
             elif words:
                 client.request(words)
             met = False
-            while not met and time.time() - begin < declared["limit"]:
+            while not met and time.time() - requested < declared["limit"]:
                 time.sleep(0.5)
-                seen = instant(metrics[name]["expr"])
+                fulfilled, seen = sample(metrics[name]["expr"])
                 met = seen is not None and OPS[op](seen, target)
                 if met and bot_target is not None:
-                    ready = seen if metrics[name]["expr"] == "bots_ready" else instant("bots_ready")
+                    ready = seen
+                    if metrics[name]["expr"] != "bots_ready":
+                        fulfilled, ready = sample("bots_ready")
                     met = ready == bot_target and bots.poll() is None
-            elapsed = time.time() - begin
-            if recording:
-                recording.cues += [(begin if c["at"] == "요청" else begin + elapsed, c) for c in declared.get("captions", []) if met or c["at"] == "요청"]
+            elapsed = time.time() - requested
             if met:
                 time.sleep(declared["hold"])
             end = time.time()
+            end_offset = clock_offset()
+            offsets.extend((start_offset, end_offset))
+            end += end_offset
+            if recording:
+                recording.cues += [(requested if c["at"] == "요청" else fulfilled, c) for c in declared.get("captions", []) if met or c["at"] == "요청"]
             for target in declared.get("capture", []):
                 captures.append(f"captures/{n}-{target}.png")
                 screen.capture(target, directory / captures[-1])
@@ -460,7 +482,7 @@ def run(args):
                     }
                 )
             else:
-                cited = {"criterion": cites, "step": n, "at": at(begin + elapsed)}
+                cited = {"criterion": cites, "step": n, "at": at(fulfilled)}
                 state = {"kind": "layout", **cited, "zones": zones}
                 ids = {z["id"] for z in zones}
                 if drawn not in (None, ids):
@@ -478,7 +500,7 @@ def run(args):
             print(f"{n}단계 {step['verdict']} · {declared['wait']} · {elapsed:.1f}초", flush=True)
         if before:
             evidence.append(before)
-        finished = time.time()
+        finished = time.time() + offsets[-1]
     finally:
         if bots:
             bots.stdin.close()
@@ -511,7 +533,8 @@ def run(args):
         "run": {
             **scenario["run"],
             "name": scenario["name"],
-            "start": started.isoformat(timespec="seconds"),
+            "start": datetime.fromtimestamp(t0).astimezone().isoformat(timespec="milliseconds"),
+            "prometheus_offset_s": {"min": min(offsets), "max": max(offsets)},
             "duration": math.ceil((finished - t0) * 10) / 10,
             "commit": commit,
             "vm": f"{vm['cpus']} CPU, {vm['memory'] / 2**30:g} GiB",

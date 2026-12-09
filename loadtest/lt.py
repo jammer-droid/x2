@@ -4,6 +4,7 @@
 시나리오 TOML의 꼴은 runner.py 머리에 있다. 실행기는 그 선언에 아래 실행 사실을 더해 JSON을 쓴다. tests/fixtures/*/run.json은 완전한 예다.
 • run: name, start(ISO 8601), duration(초), commit, vm, limits(프로세스 제한), initial(처음
   구역 배치), spawn(방식과 수). 수치만 보고 다른 측정 조건의 실행과 비교하지 않게 한다.
+  start는 Prometheus 시각이고, prometheus_offset_s의 min과 max는 단계 양끝에서 잰 Prometheus−맥북 시계 차이(초)다.
 • question, kind, criteria, answer: 비교 op는 = != < <= > >=. 지표명으로 단위·집계·대상을
   공유해 표와 그림의 뜻을 맞춘다. criteria마다 verdict와 results={"단계 번호": 판정}를
   둔다. results가 가리키는 단계의 해당 지표만 판정값이고 나머지는 참고 관측이다.
