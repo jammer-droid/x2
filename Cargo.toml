@@ -27,6 +27,7 @@ libc = "0.2.191" # 수신 버퍼를 SO_RCVBUF로 키우고 SO_MEMINFO로 읽는�
 rcvbuf-peak = []
 
 [dev-dependencies]
+x2-game = { path = "game" }
 rand = "0.10.4"
 tempfile = "3"
 tokio = { version = "1.54.1", features = ["full", "test-util"] }

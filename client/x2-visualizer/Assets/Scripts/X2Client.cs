@@ -49,24 +49,18 @@ public partial class X2Client : MonoBehaviour
 
     [DllImport("x2")] static extern IntPtr x2_connect(string addr);
     [DllImport("x2")] static extern int x2_poll(IntPtr c, byte[] buf, UIntPtr cap);
-    [DllImport("x2")] static extern int x2_send(IntPtr c, uint channel, byte[] buf, UIntPtr len);
+    [DllImport("x2")] static extern int x2_spawn(IntPtr c, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, float x, float y, byte[] buf, UIntPtr len);
+    [DllImport("x2")] static extern int x2_message(IntPtr c, uint id, byte[] buf, UIntPtr len);
+    [DllImport("x2")] static extern int x2_input(IntPtr c, byte[] buf, UIntPtr len, int restart, out ulong first, out ulong last, out float progress);
     [DllImport("x2")] static extern void x2_close(IntPtr c);
-    [DllImport("x2")] static extern int x2_clock(IntPtr c, out ulong tick, out float progress, out float rtt);
+    [DllImport("x2")] static extern int x2_clock(IntPtr c, out ulong tick);
 
     // src/ffi.rs의 반환 상태. 이름과 값을 그대로 옮긴다.
     const int X2_OK = 0;
     const int X2_EMPTY = 0;
     const int X2_DISCONNECTED = -1;
-    const int X2_BUF_TOO_SMALL = -2;
-    const int X2_NOT_CONNECTED = -3;
-    const int X2_TOO_LARGE = -4;
-    const int X2_BAD_CHANNEL = -5;
-    const int X2_NOT_SYNCED = -6;
-
-    // net의 Channel 선언 순서
-    const uint Ordered = 0;
-    const uint Unordered = 1;
-    const uint Unreliable = 2;
+    static readonly byte[][] InputContents = ((Direction[])Enum.GetValues(typeof(Direction)))
+        .Select(d => new PlayerInput { Direction = d }.ToByteArray()).ToArray();
     // 움직이는 타일의 프레임이 1초에 넘어가는 장 수
     const float TileRate = 4;
     // [집중]의 기본 반경(칸). 전체 맵에서 NPC 50의 표시가 덩어리로 뭉치지 않고 찍은 지점 둘레로 보이는 넓이다.
@@ -383,12 +377,9 @@ public partial class X2Client : MonoBehaviour
     /// 자리마다 NPC 하나를 spawn 요청한다. 내용에는 종류만 적고 게임 상태는 게임이 만든다(docs/adr/0021).
     void SpawnNpcs((float x, float y)[] at)
     {
-        var npc = new Player { Npc = new Npc() }.ToByteString();
+        var npc = new Player { Npc = new Npc() }.ToByteArray();
         foreach (var (x, y) in at)
-        {
-            var packet = new Packet { Spawn = new Spawn { X = x, Y = y, Content = npc, Nickname = $"주민{UnityEngine.Random.Range(10000, 100000)}" } }.ToByteArray();
-            x2_send(client, Ordered, packet, (UIntPtr)packet.Length);
-        }
+            x2_spawn(client, $"주민{UnityEngine.Random.Range(10000, 100000)}", x, y, npc, (UIntPtr)npc.Length);
     }
 
     /// 이 클라이언트가 spawn한 NPC마다 찍은 지점 둘레 radius 안에 흩은 자리를 새 집으로 보낸다. 자리가 모자라면 앞의 자리부터 다시 나눠 준다.
@@ -400,9 +391,8 @@ public partial class X2Client : MonoBehaviour
         for (int k = 0; k < myNpcs.Count; k++)
         {
             var (x, y) = homes[k % homes.Length];
-            var content = new MessageContent { Move = new Move { X = x, Y = y } }.ToByteString();
-            var packet = new Packet { EntityMessage = new EntityMessage { Id = myNpcs[k], Content = content } }.ToByteArray();
-            x2_send(client, Unordered, packet, (UIntPtr)packet.Length);
+            var content = new MessageContent { Move = new Move { X = x, Y = y } }.ToByteArray();
+            x2_message(client, myNpcs[k], content, (UIntPtr)content.Length);
         }
     }
 
@@ -520,7 +510,7 @@ public partial class X2Client : MonoBehaviour
                         mine = packet.Spawned.Id;
                         awaitingSpawn = false;
                         login.gameObject.SetActive(false);
-                        prediction = new Prediction(view, packet.Spawned.Id, Debug.Log);
+                        prediction = new Prediction(view, Debug.Log);
                         // Unreliable인 첫 상태가 Spawned보다 먼저 왔어도 곧바로 내 HUD를 보인다.
                         if (entities.TryGetValue(packet.Spawned.Id, out var existing))
                             hpHud.Show(existing.Received, view);
@@ -575,10 +565,9 @@ public partial class X2Client : MonoBehaviour
         {
             if (sendLogin)
             {
-                var spawn = new Packet { Spawn = new Spawn { X = view.Start.x, Y = view.Start.y,
-                    Nickname = requestedNickname, Content = new Player { Sprite = requestedSprite }.ToByteString() } }.ToByteArray();
+                var content = new Player { Sprite = requestedSprite }.ToByteArray();
                 sendLogin = false;
-                int result = x2_send(client, Ordered, spawn, (UIntPtr)spawn.Length);
+                int result = x2_spawn(client, requestedNickname, view.Start.x, view.Start.y, content, (UIntPtr)content.Length);
                 awaitingSpawn = result == X2_OK;
                 if (!awaitingSpawn)
                 {
@@ -611,7 +600,7 @@ public partial class X2Client : MonoBehaviour
     /// 시계를 맞추기 전에는 tick을 몰라 그리던 대로 둔다.
     void DrawZones()
     {
-        if (x2_clock(client, out var now, out _, out _) != X2_OK)
+        if (x2_clock(client, out var now) != X2_OK)
             return;
         zones.At(now, shownZones);
         if (!shownZones.SequenceEqual(drawnZones))
@@ -781,9 +770,8 @@ public partial class X2Client : MonoBehaviour
         if (mine is not uint id || !prediction.Attack())
             return false;
         combatAudio.PlayOneShot(slashSound);
-        var content = new MessageContent { Attack = new Attack() }.ToByteString();
-        var packet = new Packet { EntityMessage = new EntityMessage { Id = id, Content = content } }.ToByteArray();
-        x2_send(client, Unordered, packet, (UIntPtr)packet.Length);
+        var content = new MessageContent { Attack = new Attack() }.ToByteArray();
+        x2_message(client, id, content, (UIntPtr)content.Length);
         return true;
     }
 
@@ -800,16 +788,15 @@ public partial class X2Client : MonoBehaviour
         }
     }
 
-    /// 시계를 맞춘 뒤 frame마다 지금 누른 방향(Pressed)으로 내 플레이어의 로직 tick을 돌리고(Prediction.Run), 낸 입력을 Unreliable로 보낸다.
+    /// 세션이 보낸 입력의 tick만 같은 방향으로 예측한다.
     void RunLogicTicks()
     {
-        if (prediction == null || x2_clock(client, out var now, out var progress, out var rtt) != X2_OK)
+        if (prediction == null || !prediction.Ready)
             return;
-        foreach (var input in prediction.Run(now, progress, rtt, Pressed()))
-        {
-            var packet = new Packet { Input = input }.ToByteArray();
-            x2_send(client, Unreliable, packet, (UIntPtr)packet.Length);
-        }
+        var direction = Pressed();
+        var content = InputContents[(int)direction];
+        if (x2_input(client, content, (UIntPtr)content.Length, prediction.Running ? 0 : 1, out var first, out var last, out var progress) == X2_OK)
+            prediction.Run(first, last, progress, direction);
     }
 
     (float x, float y) DrawnPosition(uint id, EntityView received) =>

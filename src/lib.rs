@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+pub mod client;
 pub mod clock;
 pub mod config;
 pub mod error;
