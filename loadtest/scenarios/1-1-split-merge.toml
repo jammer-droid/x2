@@ -1,13 +1,14 @@
-# 시나리오 1-1: 구역 하나를 손으로 분할했다가 병합하는 동안 entity가 멈추거나 사라지지 않는지 본다. 1-2는 컨트롤러가 분할한다.
+# 시나리오 1-1: 봇이 싸우는 동안 구역 하나를 손으로 분할했다가 병합하며, 이양이 봇을 끊거나 entity를 멈추게 하는지와 서버 부하를 본다. 1-2는 컨트롤러가 분할한다.
+# entity가 수백이라 봇 50개(4와 같은 수)를 붙인다. gw는 상태를 모든 클라이언트에 그대로 보내, 보내는 양이 entity 수 × 클라이언트 수로 는다.
 name = "시나리오 1-1: 분할과 병합"
-question = "분할과 병합 동안 전체 entity 수가 그대로이고 2를 넘은 tick 공백이 없는가?"
+question = "봇 50개가 싸우는 동안 손으로 분할하고 병합해도 봇이 모두 붙어 있고, 2를 넘은 tick 공백이 없으며, 분할 전과 병합 뒤에 예산을 넘긴 tick이 없는가?"
 kind = "verify"
-terms = ["분할", "병합", "tick 공백", "전체 entity 수", "대기 node", "측정 조건", "판정 기준", "대기 조건"]
+terms = ["분할", "병합", "봇", "봇 발생기", "spawn", "tick 공백", "예산을 넘긴 tick", "sim tick 시작 지연", "ghost", "대기 node", "전체 entity 수", "받아들인 Update의 비율", "측정 조건", "판정 기준", "대기 조건"]
 
 [run]
-limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB"
-initial = "구역 하나, 소유 node 하나, 대기 node 둘"
-spawn = "NPC 200을 16곳에 나눠 spawn 요청"
+limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB, hub·gw·node의 UDP 수신 버퍼 4 MiB. 봇 발생기는 호스트에서 돈다"
+initial = "구역 하나, 소유 node 하나, 대기 node 둘. 컨트롤러 끔. spawn 목록(spawns.bin)의 NPC와 몬스터"
+spawn = "봇 발생기가 봇 50개를 붙이고 싸움이 붙은 뒤, NPC 200을 16곳에 나눠 spawn 요청"
 
 [metrics."구역 수"]
 expr = 'count(zone_bound{edge="x_min"})'
@@ -22,12 +23,38 @@ unit = "개"
 aggregation = "마지막"
 target = "월드"
 
+[metrics."봇 동접"]
+expr = "bots_ready"
+unit = "개"
+aggregation = "마지막"
+target = "봇 발생기"
+
+[metrics."봇 동접 최저"]
+expr = "min_over_time(bots_ready[$window])"
+unit = "개"
+aggregation = "최저"
+target = "봇 발생기"
+
+[metrics."게임이 만든 entity 누계"]
+expr = "node_spawns_total"
+unit = "개"
+aggregation = "누계"
+target = "hub"
+
+# 투사체와 포션. 그 단계에 전투가 돌았는지 본다.
+[metrics."게임이 만든 entity"]
+expr = "sum(increase(node_spawns_total[$window]))"
+unit = "개"
+aggregation = "증가"
+target = "hub"
+
 [metrics."전체 entity 수"]
 expr = "entities"
 unit = "개"
 aggregation = "마지막"
 target = "월드"
 
+# 포션이 생기고 사라져 0이 아닐 수 있어 판정하지 않는다.
 [metrics."전체 entity 수의 변화"]
 expr = "max_over_time(entities[$window]) - min_over_time(entities[$window])"
 unit = "개"
@@ -52,6 +79,18 @@ unit = "%"
 aggregation = "평균"
 target = "구역별 최댓값"
 
+[metrics."sim tick 처리 시간"]
+expr = "histogram_quantile(0.99, sum by (le) (rate(sim_tick_duration_seconds_bucket[$window]))) * 1000"
+unit = "ms"
+aggregation = "p99"
+target = "모든 구역"
+
+[metrics."sim tick 시작 지연"]
+expr = "histogram_quantile(0.99, sum by (le) (rate(sim_tick_start_delay_seconds_bucket[$window]))) * 1000"
+unit = "ms"
+aggregation = "p99"
+target = "모든 구역"
+
 [metrics."받아들인 Update의 비율"]
 # 분모를 같은 구간의 평균으로 잡는다. 순간값이면 spawn 직후 비율이 꺼진다.
 expr = "(sum(rate(updates_received_total[$window])) - sum(rate(updates_dropped_total[$window]))) / (sum(avg_over_time(entities[$window])) * 20)"
@@ -59,30 +98,125 @@ unit = ""
 aggregation = "평균"
 target = "hub"
 
-[metrics."sim tick 처리 시간"]
-expr = "histogram_quantile(0.99, sum by (le) (rate(sim_tick_duration_seconds_bucket[$window]))) * 1000"
-unit = "ms"
-aggregation = "p99"
-target = "모든 구역"
+# node가 halo의 ghost로 더 드는 몫. 구역이 하나면 0이고, 경계가 늘수록 커진다.
+[metrics."ghost 비율"]
+expr = "sum(node_entities) / sum(zone_entities) - 1"
+unit = ""
+aggregation = "마지막"
+target = "소유 node 전체"
+
+# 1이면 구역마다 entity가 고르다.
+[metrics."구역 불균형"]
+expr = "max(zone_entities) / avg(zone_entities)"
+unit = ""
+aggregation = "마지막"
+target = "구역"
+
+[metrics."node 메모리"]
+expr = 'max(max_over_time(process_resident_memory_bytes{process=~"node-.*"}[$window])) / 2^20'
+unit = "MiB"
+aggregation = "최대"
+target = "node별 최댓값"
+
+[metrics."node CPU"]
+# 대기 node도 값을 낸다. 가장 큰 값이 구역을 맡은 소유 node의 것이다.
+expr = 'max(rate(process_cpu_seconds_total{process=~"node-.*"}[$window])) * 100'
+unit = "%"
+aggregation = "평균"
+target = "node별 최댓값"
+
+[metrics."hub CPU"]
+expr = 'rate(process_cpu_seconds_total{process="hub"}[$window]) * 100'
+unit = "%"
+aggregation = "평균"
+target = "hub"
+
+[metrics."gw CPU"]
+expr = 'rate(process_cpu_seconds_total{process="gw"}[$window]) * 100'
+unit = "%"
+aggregation = "평균"
+target = "gw"
+
+[metrics."봇 발생기 CPU"]
+expr = 'rate(process_cpu_seconds_total{process="bots"}[$window]) * 100'
+unit = "%"
+aggregation = "평균"
+target = "봇 발생기"
+
+[metrics."hub가 node로 보낸 datagram"]
+expr = 'sum(rate(datagrams_sent_total{process="hub",link="node"}[$window]))'
+unit = "개/초"
+aggregation = "평균"
+target = "hub → node"
+
+[metrics."hub가 gw로 보낸 datagram"]
+expr = 'sum(rate(datagrams_sent_total{process="hub",link="gw"}[$window]))'
+unit = "개/초"
+aggregation = "평균"
+target = "hub → gw"
+
+[metrics."gw가 클라이언트로 보낸 datagram"]
+expr = 'sum(rate(datagrams_sent_total{process="gw",link="client"}[$window]))'
+unit = "개/초"
+aggregation = "평균"
+target = "gw → 클라이언트"
+
+# gw가 다 보내면 전체 entity 수 × 20이다.
+[metrics."봇 하나가 받은 상태"]
+expr = "rate(bot_entity_states_received_total[$window]) / (avg_over_time(bots_ready[$window]) > 0)"
+unit = "개/초"
+aggregation = "평균"
+target = "봇 발생기"
+
+[metrics."hub 수신 버퍼가 넘쳐 버린 datagram"]
+expr = 'increase(rcvbuf_drops_total{process="hub",link="node"}[$window])'
+unit = "개"
+aggregation = "합계"
+target = "node → hub"
+
+[metrics."gw 수신 버퍼가 넘쳐 버린 datagram"]
+expr = 'increase(rcvbuf_drops_total{process="gw",link="hub"}[$window])'
+unit = "개"
+aggregation = "합계"
+target = "hub → gw"
+
+# 신뢰 채널(spawn, despawn, entity 메시지, 이양의 Welcome)의 재전송. 상태(Update)는 재전송하지 않는다.
+[metrics."재전송"]
+expr = "sum(rate(retransmits_total[$window]))"
+unit = "회/초"
+aggregation = "평균"
+target = "모든 링크"
+
+[metrics."부하로 끊긴 링크"]
+expr = 'sum(increase(disconnects_total{reason=~"Timeout|RetriesExceeded"}[$window]))'
+unit = "회"
+aggregation = "증가"
+target = "모든 링크"
 
 [criteria."시간 제한"]
 metric = "대기 조건 초과"
 op = "="
 threshold = 0
 
+[criteria."봇 동접 유지"]
+metric = "봇 동접 최저"
+op = "="
+threshold = 50
+steps = [3, 4, 5, 6, 7, 8]
+
 [criteria."이양 중 tick 공백"]
 metric = "2를 넘은 tick 공백"
 op = "="
 threshold = 0
-steps = [3, 5]
+steps = [5, 7]
 event = "분할"
 
-[criteria."entity 수 보존"]
-metric = "전체 entity 수의 변화"
+# 분할·병합 단계에는 이양 직후 솟는 값이 들어, 구역 배치가 그대로인 분할 전과 병합 뒤에서만 판정한다.
+[criteria."예산 초과"]
+metric = "예산을 넘긴 tick"
 op = "="
 threshold = 0
-steps = [3, 4, 5]
-event = "분할"
+steps = [4, 8]
 
 [[steps]]
 request = "map on"
@@ -96,6 +230,30 @@ at = "충족"
 text = "1단계 · 시작: 구역 한 개를 소유 node 한 개가 맡고, 대기 node 두 개가 기다립니다"
 pause = 2
 
+[[steps]]
+request = "bots 50"
+wait = "봇 동접 = 50"
+limit = 60
+hold = 5
+measure = "단계 전체"
+
+[[steps.captions]]
+at = "요청"
+text = "2단계 · 봇 발생기가 봇 50개를 붙입니다. 봇마다 사냥터 하나를 골라 걸어갑니다"
+pause = 2
+
+# 먼 사냥터까지는 걸어서 1분쯤 걸린다. 게임이 entity 20개를 만들 때까지(싸움이 붙을 때까지) 기다린다.
+[[steps]]
+wait = "게임이 만든 entity 누계 >= 이전 값 + 20"
+limit = 120
+hold = 10
+measure = "단계 전체"
+
+[[steps.captions]]
+at = "충족"
+text = "3단계 · 싸움이 붙어 게임이 투사체와 포션을 만들기 시작했습니다"
+pause = 2
+
 # 클라이언트는 걸어서 닿지 못하는 자리에는 spawn을 요청하지 않아, 요청한 수보다 적게 생긴다.
 [[steps]]
 request = "spawn 200"
@@ -106,12 +264,12 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "요청"
-text = "2단계 · NPC 200을 월드의 16곳에 나눠 spawn합니다"
+text = "4단계 · NPC 200을 월드의 16곳에 나눠 spawn합니다"
 pause = 2
 
 [[steps.captions]]
 at = "충족"
-text = "2단계 · 분할 전: 소유 node 한 개가 구역 한 개의 NPC를 모두 맡습니다"
+text = "4단계 · 분할 전: 소유 node 한 개가 봇과 NPC를 모두 맡습니다"
 pause = 3
 
 [[steps]]
@@ -123,12 +281,12 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "요청"
-text = "3단계 · 구역 0을 분할합니다"
+text = "5단계 · 싸우는 중에 구역 0을 분할합니다"
 pause = 2
 
 [[steps.captions]]
 at = "충족"
-text = "3단계 · 분할돼 구역 두 개를 소유 node 두 개가 맡습니다. 전체 entity 수와 tick 공백을 봅니다"
+text = "5단계 · 분할돼 구역 두 개를 소유 node 두 개가 맡습니다. 봇 동접과 tick 공백을 봅니다"
 pause = 3
 
 # 병합은 대기 node 하나를 쓴다. hub가 분할에 쓴 둘을 다시 채울 때까지 기다린다.
@@ -140,7 +298,7 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "충족"
-text = "4단계 · 분할 뒤: hub가 분할에 쓴 대기 node 두 개를 다시 채웠습니다"
+text = "6단계 · 분할 뒤: hub가 분할에 쓴 대기 node 두 개를 다시 채웠습니다"
 pause = 2
 
 [[steps]]
@@ -152,10 +310,21 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "요청"
-text = "5단계 · 구역 1과 2를 병합합니다"
+text = "7단계 · 싸우는 중에 구역 1과 2를 병합합니다"
 pause = 2
 
 [[steps.captions]]
 at = "충족"
-text = "5단계 · 병합돼 다시 구역 한 개를 소유 node 한 개가 맡습니다. 전체 entity 수와 tick 공백을 봅니다"
+text = "7단계 · 병합돼 다시 구역 한 개를 소유 node 한 개가 맡습니다. 봇 동접과 tick 공백을 봅니다"
 pause = 3
+
+[[steps]]
+wait = "구역 수 = 1"
+limit = 10
+hold = 30
+measure = "단계 전체"
+
+[[steps.captions]]
+at = "충족"
+text = "8단계 · 병합 뒤 30초 동안 예산을 넘긴 tick을 봅니다"
+pause = 2

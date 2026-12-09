@@ -1,14 +1,15 @@
-# 시나리오 3: 시나리오 2와 같은 계단을 오르다 세 번째 spawn 뒤에 구역 0을 한 번 분할해, 소유 node 둘의 최대 수량을 잰다(X2-199).
+# 시나리오 3: 시나리오 2와 같은 계단을 오르다 세 번째 spawn 뒤에 구역 0을 한 번 분할해, 봇 10개가 싸우는 동안 소유 node 둘의 최대 수량을 잰다(X2-199).
 # 분할은 부하가 찬 뒤에 한다. hub는 요청받은 때의 entity 위치의 중앙값으로 자르니, 일찍 자르면 뒤에 spawn한 무리가 한쪽에 쏠릴 수 있다.
+# 판정 기준은 2와 같다. 같은 수량에서 2와 견줄 참고 지표는 가장 바쁜 node의 CPU, hub CPU, ghost 비율, 구역 불균형이다.
 name = "시나리오 3: node를 분할했을 때의 지표 변화"
-question = "한 번 분할한 node 둘의 최대 수량은 얼마인가?"
+question = "봇 10개가 싸우는 동안 한 번 분할한 node 둘의 최대 수량은 얼마이고, 어느 자리가 먼저 한계에 닿는가?"
 kind = "capacity"
-terms = ["분할", "최대 수량", "전체 entity 수", "예산을 넘긴 tick", "받아들인 Update의 비율", "sim tick 처리 시간", "측정 조건", "판정 기준", "대기 조건"]
+terms = ["분할", "최대 수량", "봇", "봇 발생기", "spawn", "전체 entity 수", "예산을 넘긴 tick", "받아들인 Update의 비율", "sim tick 처리 시간", "sim tick 시작 지연", "tick 공백", "ghost", "측정 조건", "판정 기준", "대기 조건"]
 
 [run]
-limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB, hub·gw·node의 UDP 수신 버퍼 4 MiB"
-initial = "구역 하나, 소유 node 하나, 대기 node 둘"
-spawn = "단계마다 NPC 1000을 16곳에 나눠 spawn 요청"
+limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB, hub·gw·node의 UDP 수신 버퍼 4 MiB. 봇 발생기는 호스트에서 돈다"
+initial = "구역 하나, 소유 node 하나, 대기 node 둘. 컨트롤러 끔. spawn 목록(spawns.bin)의 NPC와 몬스터"
+spawn = "봇 발생기가 봇 10개를 붙이고 싸움이 붙은 뒤, 단계마다 NPC 1000을 16곳에 나눠 spawn 요청"
 
 [metrics."구역 수"]
 expr = 'count(zone_bound{edge="x_min"})'
@@ -21,6 +22,31 @@ expr = "entities"
 unit = "개"
 aggregation = "마지막"
 target = "월드"
+
+[metrics."봇 동접"]
+expr = "bots_ready"
+unit = "개"
+aggregation = "마지막"
+target = "봇 발생기"
+
+[metrics."봇 동접 최저"]
+expr = "min_over_time(bots_ready[$window])"
+unit = "개"
+aggregation = "최저"
+target = "봇 발생기"
+
+[metrics."게임이 만든 entity 누계"]
+expr = "node_spawns_total"
+unit = "개"
+aggregation = "누계"
+target = "hub"
+
+# 투사체와 포션. 그 단계에 전투가 돌았는지 본다.
+[metrics."게임이 만든 entity"]
+expr = "sum(increase(node_spawns_total[$window]))"
+unit = "개"
+aggregation = "증가"
+target = "hub"
 
 [metrics."대기 조건 초과"]
 expr = "elapsed > limit"
@@ -86,7 +112,7 @@ unit = "%"
 aggregation = "평균"
 target = "node → hub"
 
-# Update가 hub와 gw의 수신 버퍼가 넘쳐 빠지는지 가른다(X2-198). 커널이 버린 datagram의 누계라 scrape 사이에 버린 것도 든다.
+# hub와 gw가 받는 속도를 따라가지 못해 커널이 버린 datagram의 누계라 scrape 사이에 버린 것도 든다(X2-198).
 [metrics."hub 수신 버퍼가 넘쳐 버린 datagram"]
 expr = 'increase(rcvbuf_drops_total{process="hub",link="node"}[$window])'
 unit = "개"
@@ -131,6 +157,26 @@ unit = "ms"
 aggregation = "p99"
 target = "모든 구역"
 
+# node가 halo의 ghost로 더 드는 몫. 구역이 하나면 0이고, 경계가 늘수록 커진다.
+[metrics."ghost 비율"]
+expr = "sum(node_entities) / sum(zone_entities) - 1"
+unit = ""
+aggregation = "마지막"
+target = "소유 node 전체"
+
+# 1이면 구역마다 entity가 고르다.
+[metrics."구역 불균형"]
+expr = "max(zone_entities) / avg(zone_entities)"
+unit = ""
+aggregation = "마지막"
+target = "구역"
+
+[metrics."node 메모리"]
+expr = 'max(max_over_time(process_resident_memory_bytes{process=~"node-.*"}[$window])) / 2^20'
+unit = "MiB"
+aggregation = "최대"
+target = "node별 최댓값"
+
 [metrics."node CPU"]
 # 대기 node도 값을 낸다. 가장 큰 값이 구역을 맡은 소유 node의 것이다.
 expr = 'max(rate(process_cpu_seconds_total{process=~"node-.*"}[$window])) * 100'
@@ -150,6 +196,50 @@ unit = "%"
 aggregation = "평균"
 target = "gw"
 
+[metrics."봇 발생기 CPU"]
+expr = 'rate(process_cpu_seconds_total{process="bots"}[$window]) * 100'
+unit = "%"
+aggregation = "평균"
+target = "봇 발생기"
+
+[metrics."hub가 node로 보낸 datagram"]
+expr = 'sum(rate(datagrams_sent_total{process="hub",link="node"}[$window]))'
+unit = "개/초"
+aggregation = "평균"
+target = "hub → node"
+
+[metrics."hub가 gw로 보낸 datagram"]
+expr = 'sum(rate(datagrams_sent_total{process="hub",link="gw"}[$window]))'
+unit = "개/초"
+aggregation = "평균"
+target = "hub → gw"
+
+[metrics."gw가 클라이언트로 보낸 datagram"]
+expr = 'sum(rate(datagrams_sent_total{process="gw",link="client"}[$window]))'
+unit = "개/초"
+aggregation = "평균"
+target = "gw → 클라이언트"
+
+# gw가 다 보내면 전체 entity 수 × 20이다.
+[metrics."봇 하나가 받은 상태"]
+expr = "rate(bot_entity_states_received_total[$window]) / (avg_over_time(bots_ready[$window]) > 0)"
+unit = "개/초"
+aggregation = "평균"
+target = "봇 발생기"
+
+# 신뢰 채널(spawn, despawn, entity 메시지, 이양의 Welcome)의 재전송. 상태(Update)는 재전송하지 않는다.
+[metrics."재전송"]
+expr = "sum(rate(retransmits_total[$window]))"
+unit = "회/초"
+aggregation = "평균"
+target = "모든 링크"
+
+[metrics."부하로 끊긴 링크"]
+expr = 'sum(increase(disconnects_total{reason=~"Timeout|RetriesExceeded"}[$window]))'
+unit = "회"
+aggregation = "증가"
+target = "모든 링크"
+
 [criteria."시간 제한"]
 metric = "대기 조건 초과"
 op = "="
@@ -160,13 +250,22 @@ metric = "예산을 넘긴 tick"
 op = "="
 threshold = 0
 
-# map on 단계의 측정 구간에서는 소유 node가 막 뜬 참이라 비율이 0.75~0.92로 나온다. spawn하는 단계에서만 판정한다.
-# 분할 단계(5)도 뺀다. 이양 동안 hub가 not_authority로 버리는 Update가 비율을 끌어내릴 수 있다.
-[criteria."Update 비율 하한"]
-metric = "받아들인 Update의 비율"
-op = ">="
-threshold = 0.99
-steps = [2, 3, 4, 6, 7, 8, 9, 10, 11, 12]
+[criteria."hub 수신 버퍼 넘침"]
+metric = "hub 수신 버퍼가 넘쳐 버린 datagram"
+op = "="
+threshold = 0
+
+[criteria."gw 수신 버퍼 넘침"]
+metric = "gw 수신 버퍼가 넘쳐 버린 datagram"
+op = "="
+threshold = 0
+
+# 2단계는 봇이 붙는 중이라 뺀다.
+[criteria."봇 동접 유지"]
+metric = "봇 동접 최저"
+op = "="
+threshold = 10
+steps = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
 
 [[steps]]
 request = "map on"
@@ -181,42 +280,33 @@ at = "충족"
 text = "1단계 · 시작: 구역 한 개를 소유 node 한 개가 맡고, 대기 node 두 개가 기다립니다"
 pause = 2
 
+[[steps]]
+request = "bots 10"
+wait = "봇 동접 = 10"
+limit = 60
+hold = 5
+measure = "단계 전체"
+
+[[steps.captions]]
+at = "요청"
+text = "2단계 · 봇 발생기가 봇 10개를 붙입니다. 봇마다 사냥터 하나를 골라 걸어갑니다"
+pause = 2
+
+# 먼 사냥터까지는 걸어서 1분쯤 걸린다. 게임이 entity 5개를 만들 때까지(싸움이 붙을 때까지) 기다린다.
+[[steps]]
+wait = "게임이 만든 entity 누계 >= 이전 값 + 5"
+limit = 120
+hold = 0
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "충족"
+text = "3단계 · 싸움이 붙어 게임이 투사체와 포션을 만들기 시작했습니다"
+pause = 2
+
 # 요청한 수보다 적게 생기고 단계가 갈수록 준다(첫 실행에서 934, 926, 911, 898). 대기 조건은 spawn이 끝났는지만 가르도록 넉넉히 잡는다.
-# hold는 측정 구간에서 spawn 순간이 차지하는 몫을 줄여 받아들인 Update의 비율이 덜 흔들리게 한다.
-[[steps]]
-request = "spawn 1000"
-wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
-hold = 30
-measure = "단계 전체"
-capture = ["화면"]
-
-[[steps.captions]]
-at = "요청"
-text = "2단계 · NPC 1000을 16곳에 더 spawn합니다"
-
-[[steps.captions]]
-at = "충족"
-text = "2단계 · Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
-pause = 2
-
-[[steps]]
-request = "spawn 1000"
-wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
-hold = 30
-measure = "단계 전체"
-capture = ["화면"]
-
-[[steps.captions]]
-at = "요청"
-text = "3단계 · NPC 1000을 16곳에 더 spawn합니다"
-
-[[steps.captions]]
-at = "충족"
-text = "3단계 · Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
-pause = 2
-
+# hold는 측정 구간에서 spawn 순간이 차지하는 몫을 줄여 값이 덜 흔들리게 한다.
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
@@ -231,27 +321,25 @@ text = "4단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "4단계 · Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
+text = "4단계 · 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
 pause = 2
 
-# 분할 단계도 hold를 spawn 단계와 같게 둬, 측정 구간이 이양 직후 솟는 값을 담는다.
 [[steps]]
-request = "split 0"
-wait = "구역 수 = 2"
-limit = 60
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "5단계 · 구역 0을 분할합니다. 이양 중 hub가 not_authority로 버려 Update 비율은 판정하지 않습니다"
-pause = 2
+text = "5단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "5단계 · 분할돼 구역 두 개를 소유 node 두 개가 맡습니다. 구역 배치와 CPU 막대에서 node 두 개를 봅니다"
-pause = 3
+text = "5단계 · 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
 
 [[steps]]
 request = "spawn 1000"
@@ -267,25 +355,27 @@ text = "6단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "6단계 · 소유 node 두 개가 맡습니다. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
+text = "6단계 · 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
 pause = 2
 
+# 분할 단계도 hold를 spawn 단계와 같게 둬, 측정 구간이 이양 직후 솟는 값을 담는다.
 [[steps]]
-request = "spawn 1000"
-wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+request = "split 0"
+wait = "구역 수 = 2"
+limit = 60
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "7단계 · NPC 1000을 16곳에 더 spawn합니다"
+text = "7단계 · 싸우는 중에 구역 0을 분할합니다"
+pause = 2
 
 [[steps.captions]]
 at = "충족"
-text = "7단계 · 소유 node 두 개가 맡습니다. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
-pause = 2
+text = "7단계 · 분할돼 구역 두 개를 소유 node 두 개가 맡습니다. 구역 배치와 CPU 막대에서 node 두 개를 봅니다"
+pause = 3
 
 [[steps]]
 request = "spawn 1000"
@@ -301,7 +391,7 @@ text = "8단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "8단계 · 소유 node 두 개가 맡습니다. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
+text = "8단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
 pause = 2
 
 [[steps]]
@@ -318,7 +408,7 @@ text = "9단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "9단계 · 소유 node 두 개가 맡습니다. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
+text = "9단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
 pause = 2
 
 [[steps]]
@@ -335,7 +425,7 @@ text = "10단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "10단계 · 소유 node 두 개가 맡습니다. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
+text = "10단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
 pause = 2
 
 [[steps]]
@@ -352,7 +442,7 @@ text = "11단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "11단계 · 소유 node 두 개가 맡습니다. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
+text = "11단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
 pause = 2
 
 [[steps]]
@@ -369,5 +459,39 @@ text = "12단계 · NPC 1000을 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
-text = "12단계 · 소유 node 두 개가 맡습니다. Grafana의 예산을 넘긴 tick 비율과 받아들인 Update의 비율을 봅니다"
+text = "12단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "13단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "13단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "14단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "14단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
 pause = 2

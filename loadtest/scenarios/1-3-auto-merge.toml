@@ -1,16 +1,17 @@
-# 시나리오 1-3: 1-2처럼 컨트롤러가 구역 일곱 개까지 분할한 뒤 부하를 거두면, 컨트롤러가 사람 요청 없이 병합을 거듭해 구역 한 개로 돌아오는지 본다(X2-224).
-# 부하는 부하 전용 클라이언트(load N, load off)로 만들고 거둔다. 거두면 spawns.bin의 entity만 남아 어느 두 구역의 합도 병합 임계(115)보다 작다.
+# 시나리오 1-3: 1-2처럼 컨트롤러가 구역 일곱 개까지 분할한 뒤 부하를 거두면, 봇이 싸우는 동안 컨트롤러가 사람 요청 없이 병합을 거듭해 구역 한 개로 돌아오는지 본다(X2-224).
+# 부하는 부하 전용 클라이언트(load N, load off)로 만들고 거둔다. 거두면 spawn 목록 70, Unity 1, 봇 10의 81개만 남아 어느 두 구역의 합도 병합 임계(115)보다 작다.
+# 봇이 50개면 121개가 남아 마지막 병합이 일어나지 않는다.
 # 컨트롤러는 한 변을 통째로 맞댄 두 구역만 병합한다. 합칠 짝이 없는 조각이 남으면 병합 단계가 시간 제한을 넘긴다.
 name = "시나리오 1-3: 컨트롤러의 자동 병합"
-question = "부하를 거두면 컨트롤러가 사람 요청 없이 병합을 거듭해 구역 한 개로 돌아오고, 그동안 전체 entity 수가 그대로이고 2를 넘은 tick 공백이 없는가?"
+question = "봇 10개가 싸우는 동안 부하를 거두면 컨트롤러가 사람 요청 없이 병합을 거듭해 구역 한 개로 돌아오고, 그동안 봇이 모두 붙어 있고 2를 넘은 tick 공백이 없으며, 돌아온 뒤 예산을 넘긴 tick이 없는가?"
 kind = "verify"
-terms = ["분할", "병합", "컨트롤러", "소유 node", "대기 node", "tick 공백", "전체 entity 수", "예산을 넘긴 tick", "받아들인 Update의 비율", "측정 조건", "판정 기준", "대기 조건"]
+terms = ["분할", "병합", "컨트롤러", "소유 node", "대기 node", "봇", "봇 발생기", "spawn", "tick 공백", "예산을 넘긴 tick", "sim tick 시작 지연", "ghost", "전체 entity 수", "받아들인 Update의 비율", "측정 조건", "판정 기준", "대기 조건"]
 controller = true
 
 [run]
-limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB, hub·gw·node의 UDP 수신 버퍼 4 MiB"
-initial = "구역 하나, 소유 node 하나, 대기 node 둘. 컨트롤러 켬(분할 256, 병합 115, 5초 유지), max_nodes 8"
-spawn = "부하 전용 클라이언트가 entity 2400개를 16곳에 나눠 spawn 요청한 뒤 끝냄"
+limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB, hub·gw·node의 UDP 수신 버퍼 4 MiB. 봇 발생기는 호스트에서 돈다"
+initial = "구역 하나, 소유 node 하나, 대기 node 둘. 컨트롤러 켬(분할 256, 병합 115, 5초 유지), max_nodes 8. spawn 목록(spawns.bin)의 NPC와 몬스터"
+spawn = "봇 발생기가 봇 10개를 붙이고 싸움이 붙은 뒤, 부하 전용 클라이언트가 entity 2400개를 16곳에 나눠 spawn 요청한 뒤 끝냄"
 
 [metrics."구역 수"]
 expr = 'count(zone_bound{edge="x_min"})'
@@ -31,12 +32,38 @@ unit = "개"
 aggregation = "마지막"
 target = "월드"
 
+[metrics."봇 동접"]
+expr = "bots_ready"
+unit = "개"
+aggregation = "마지막"
+target = "봇 발생기"
+
+[metrics."봇 동접 최저"]
+expr = "min_over_time(bots_ready[$window])"
+unit = "개"
+aggregation = "최저"
+target = "봇 발생기"
+
+[metrics."게임이 만든 entity 누계"]
+expr = "node_spawns_total"
+unit = "개"
+aggregation = "누계"
+target = "hub"
+
+# 투사체와 포션. 그 단계에 전투가 돌았는지 본다.
+[metrics."게임이 만든 entity"]
+expr = "sum(increase(node_spawns_total[$window]))"
+unit = "개"
+aggregation = "증가"
+target = "hub"
+
 [metrics."전체 entity 수"]
 expr = "entities"
 unit = "개"
 aggregation = "마지막"
 target = "월드"
 
+# 포션이 생기고 사라져 0이 아닐 수 있어 판정하지 않는다.
 [metrics."전체 entity 수의 변화"]
 expr = "max_over_time(entities[$window]) - min_over_time(entities[$window])"
 unit = "개"
@@ -61,6 +88,18 @@ unit = "%"
 aggregation = "평균"
 target = "구역별 최댓값"
 
+[metrics."sim tick 처리 시간"]
+expr = "histogram_quantile(0.99, sum by (le) (rate(sim_tick_duration_seconds_bucket[$window]))) * 1000"
+unit = "ms"
+aggregation = "p99"
+target = "모든 구역"
+
+[metrics."sim tick 시작 지연"]
+expr = "histogram_quantile(0.99, sum by (le) (rate(sim_tick_start_delay_seconds_bucket[$window]))) * 1000"
+unit = "ms"
+aggregation = "p99"
+target = "모든 구역"
+
 [metrics."받아들인 Update의 비율"]
 # 분모를 같은 구간의 평균으로 잡는다. 순간값이면 spawn 직후 비율이 꺼진다.
 expr = "(sum(rate(updates_received_total[$window])) - sum(rate(updates_dropped_total[$window]))) / (sum(avg_over_time(entities[$window])) * 20)"
@@ -68,56 +107,137 @@ unit = ""
 aggregation = "평균"
 target = "hub"
 
-[metrics."sim tick 처리 시간"]
-expr = "histogram_quantile(0.99, sum by (le) (rate(sim_tick_duration_seconds_bucket[$window]))) * 1000"
-unit = "ms"
-aggregation = "p99"
-target = "모든 구역"
+# node가 halo의 ghost로 더 드는 몫. 구역이 하나면 0이고, 경계가 늘수록 커진다.
+[metrics."ghost 비율"]
+expr = "sum(node_entities) / sum(zone_entities) - 1"
+unit = ""
+aggregation = "마지막"
+target = "소유 node 전체"
+
+# 1이면 구역마다 entity가 고르다.
+[metrics."구역 불균형"]
+expr = "max(zone_entities) / avg(zone_entities)"
+unit = ""
+aggregation = "마지막"
+target = "구역"
+
+[metrics."node 메모리"]
+expr = 'max(max_over_time(process_resident_memory_bytes{process=~"node-.*"}[$window])) / 2^20'
+unit = "MiB"
+aggregation = "최대"
+target = "node별 최댓값"
+
+[metrics."node CPU"]
+# 대기 node도 값을 낸다. 가장 큰 값이 구역을 맡은 소유 node의 것이다.
+expr = 'max(rate(process_cpu_seconds_total{process=~"node-.*"}[$window])) * 100'
+unit = "%"
+aggregation = "평균"
+target = "node별 최댓값"
+
+[metrics."hub CPU"]
+expr = 'rate(process_cpu_seconds_total{process="hub"}[$window]) * 100'
+unit = "%"
+aggregation = "평균"
+target = "hub"
+
+[metrics."gw CPU"]
+expr = 'rate(process_cpu_seconds_total{process="gw"}[$window]) * 100'
+unit = "%"
+aggregation = "평균"
+target = "gw"
+
+[metrics."봇 발생기 CPU"]
+expr = 'rate(process_cpu_seconds_total{process="bots"}[$window]) * 100'
+unit = "%"
+aggregation = "평균"
+target = "봇 발생기"
+
+[metrics."hub가 node로 보낸 datagram"]
+expr = 'sum(rate(datagrams_sent_total{process="hub",link="node"}[$window]))'
+unit = "개/초"
+aggregation = "평균"
+target = "hub → node"
+
+[metrics."hub가 gw로 보낸 datagram"]
+expr = 'sum(rate(datagrams_sent_total{process="hub",link="gw"}[$window]))'
+unit = "개/초"
+aggregation = "평균"
+target = "hub → gw"
+
+[metrics."gw가 클라이언트로 보낸 datagram"]
+expr = 'sum(rate(datagrams_sent_total{process="gw",link="client"}[$window]))'
+unit = "개/초"
+aggregation = "평균"
+target = "gw → 클라이언트"
+
+# gw가 다 보내면 전체 entity 수 × 20이다.
+[metrics."봇 하나가 받은 상태"]
+expr = "rate(bot_entity_states_received_total[$window]) / (avg_over_time(bots_ready[$window]) > 0)"
+unit = "개/초"
+aggregation = "평균"
+target = "봇 발생기"
+
+[metrics."hub 수신 버퍼가 넘쳐 버린 datagram"]
+expr = 'increase(rcvbuf_drops_total{process="hub",link="node"}[$window])'
+unit = "개"
+aggregation = "합계"
+target = "node → hub"
+
+[metrics."gw 수신 버퍼가 넘쳐 버린 datagram"]
+expr = 'increase(rcvbuf_drops_total{process="gw",link="hub"}[$window])'
+unit = "개"
+aggregation = "합계"
+target = "hub → gw"
+
+# 신뢰 채널(spawn, despawn, entity 메시지, 이양의 Welcome)의 재전송. 상태(Update)는 재전송하지 않는다.
+[metrics."재전송"]
+expr = "sum(rate(retransmits_total[$window]))"
+unit = "회/초"
+aggregation = "평균"
+target = "모든 링크"
+
+[metrics."부하로 끊긴 링크"]
+expr = 'sum(increase(disconnects_total{reason=~"Timeout|RetriesExceeded"}[$window]))'
+unit = "회"
+aggregation = "증가"
+target = "모든 링크"
 
 [criteria."시간 제한"]
 metric = "대기 조건 초과"
 op = "="
 threshold = 0
 
+[criteria."봇 동접 유지"]
+metric = "봇 동접 최저"
+op = "="
+threshold = 10
+steps = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+
 [criteria."병합 중 tick 공백"]
 metric = "2를 넘은 tick 공백"
 op = "="
 threshold = 0
-steps = [5, 6, 7, 8, 9, 10]
-event = "병합"
-
-# 4단계(load off)는 entity가 사라지는 단계라 뺀다.
-[criteria."entity 수 보존"]
-metric = "전체 entity 수의 변화"
-op = "="
-threshold = 0
-steps = [5, 6, 7, 8, 9, 10, 11]
+steps = [7, 8, 9, 10, 11, 12]
 event = "병합"
 
 [criteria."구역 수 유지"]
 metric = "구역 수"
 op = "="
 threshold = 1
-steps = [11]
+steps = [13]
 
 [criteria."node 수"]
 metric = "떠 있는 node 수"
 op = "="
 threshold = 3
-steps = [11]
+steps = [13]
 
 # 병합 단계에는 이양 직후 솟는 값이 들어 병합이 멈춘 뒤의 단계에서만 판정한다.
 [criteria."예산 초과"]
 metric = "예산을 넘긴 tick"
 op = "="
 threshold = 0
-steps = [11]
-
-[criteria."Update 비율 하한"]
-metric = "받아들인 Update의 비율"
-op = ">="
-threshold = 0.99
-steps = [11]
+steps = [13]
 
 [[steps]]
 request = "map on"
@@ -131,8 +251,32 @@ at = "충족"
 text = "1단계 · 시작: 소유 node 한 개와 대기 node 두 개가 있고, 컨트롤러가 켜져 있습니다"
 pause = 2
 
+[[steps]]
+request = "bots 10"
+wait = "봇 동접 = 10"
+limit = 60
+hold = 5
+measure = "단계 전체"
+
+[[steps.captions]]
+at = "요청"
+text = "2단계 · 봇 발생기가 봇 10개를 붙입니다. 봇마다 사냥터 하나를 골라 걸어갑니다"
+pause = 2
+
+# 먼 사냥터까지는 걸어서 1분쯤 걸린다. 게임이 entity 5개를 만들 때까지(싸움이 붙을 때까지) 기다린다.
+[[steps]]
+wait = "게임이 만든 entity 누계 >= 이전 값 + 5"
+limit = 120
+hold = 0
+measure = "단계 전체"
+
+[[steps.captions]]
+at = "충족"
+text = "3단계 · 싸움이 붙어 게임이 투사체와 포션을 만들기 시작했습니다"
+pause = 2
+
 # gw_client는 걸을 수 없는 칸을 가리지 않고 spawn한다. 요청한 수보다 적게 생길 수 있어 여유를 둔다.
-# hold를 짧게 둔다. 컨트롤러는 256을 넘은 상태가 5초 이어져야 분할하니, 첫 분할은 3단계에 든다.
+# hold를 짧게 둔다. 컨트롤러는 256을 넘은 상태가 5초 이어져야 분할하니, 첫 분할은 5단계에 든다.
 [[steps]]
 request = "load 2400"
 wait = "전체 entity 수 >= 이전 값 + 1800"
@@ -142,12 +286,12 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "요청"
-text = "2단계 · 부하 전용 클라이언트가 entity 2400개를 16곳에 나눠 spawn합니다"
+text = "4단계 · 부하 전용 클라이언트가 entity 2400개를 16곳에 나눠 spawn합니다"
 pause = 2
 
 [[steps.captions]]
 at = "충족"
-text = "2단계 · 분할 전: 소유 node 한 개가 구역 한 개의 entity를 모두 맡습니다"
+text = "4단계 · 분할 전: 소유 node 한 개가 구역 한 개의 entity를 모두 맡습니다"
 pause = 3
 
 # 분할은 1-2가 단계마다 본다. 여기서는 구역 일곱 개(max_nodes에서 멈춘 자리)까지 한 단계로 기다린다.
@@ -159,15 +303,15 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "요청"
-text = "3단계 · 요청 없이 기다립니다. 컨트롤러가 구역 일곱 개까지 나눕니다"
+text = "5단계 · 요청 없이 기다립니다. 컨트롤러가 구역 일곱 개까지 나눕니다"
 pause = 2
 
 [[steps.captions]]
 at = "충족"
-text = "3단계 · 구역이 일곱 개가 돼 분할이 멈췄습니다"
+text = "5단계 · 구역이 일곱 개가 돼 분할이 멈췄습니다"
 pause = 3
 
-# 병합은 합이 115보다 작은 상태가 5초 이어져야 하니, 첫 병합은 5단계에 든다.
+# 병합은 합이 115보다 작은 상태가 5초 이어져야 하니, 첫 병합은 7단계에 든다.
 [[steps]]
 request = "load off"
 wait = "전체 entity 수 < 100"
@@ -177,15 +321,15 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "요청"
-text = "4단계 · 부하 전용 클라이언트를 끝냅니다. 그 클라이언트의 entity가 사라집니다"
+text = "6단계 · 부하 전용 클라이언트를 끝냅니다. 그 클라이언트의 entity가 사라집니다"
 pause = 2
 
 [[steps.captions]]
 at = "충족"
-text = "4단계 · spawns.bin의 entity만 남았습니다"
+text = "6단계 · spawns.bin의 entity와 봇만 남았습니다"
 pause = 2
 
-# 5~10단계는 요청 없이 컨트롤러의 병합을 하나씩 기다린다. 병합이 잇달아 일어날 수 있어 "="가 아니라 "<="로 기다린다.
+# 7~12단계는 요청 없이 컨트롤러의 병합을 하나씩 기다린다. 병합이 잇달아 일어날 수 있어 "="가 아니라 "<="로 기다린다.
 [[steps]]
 wait = "구역 수 <= 6"
 limit = 60
@@ -194,7 +338,7 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "충족"
-text = "5단계 · 컨트롤러가 병합해 구역이 여섯 개가 됐습니다"
+text = "7단계 · 컨트롤러가 병합해 구역이 여섯 개가 됐습니다"
 pause = 2
 
 [[steps]]
@@ -205,7 +349,7 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "충족"
-text = "6단계 · 컨트롤러가 병합해 구역이 다섯 개가 됐습니다"
+text = "8단계 · 컨트롤러가 병합해 구역이 다섯 개가 됐습니다"
 pause = 2
 
 [[steps]]
@@ -216,7 +360,7 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "충족"
-text = "7단계 · 컨트롤러가 병합해 구역이 네 개가 됐습니다"
+text = "9단계 · 컨트롤러가 병합해 구역이 네 개가 됐습니다"
 pause = 2
 
 [[steps]]
@@ -227,7 +371,7 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "충족"
-text = "8단계 · 컨트롤러가 병합해 구역이 세 개가 됐습니다"
+text = "10단계 · 컨트롤러가 병합해 구역이 세 개가 됐습니다"
 pause = 2
 
 [[steps]]
@@ -238,7 +382,7 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "충족"
-text = "9단계 · 컨트롤러가 병합해 구역이 두 개가 됐습니다"
+text = "11단계 · 컨트롤러가 병합해 구역이 두 개가 됐습니다"
 pause = 2
 
 [[steps]]
@@ -249,7 +393,7 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "충족"
-text = "10단계 · 컨트롤러가 병합해 구역이 한 개가 됐습니다. 마지막 병합입니다"
+text = "12단계 · 컨트롤러가 병합해 구역이 한 개가 됐습니다. 마지막 병합입니다"
 pause = 2
 
 [[steps]]
@@ -260,5 +404,5 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "충족"
-text = "11단계 · 구역 한 개, node 세 개, 대기 node 두 개로 돌아왔습니다. 30초 동안 그대로인지 봅니다"
+text = "13단계 · 구역 한 개, node 세 개, 대기 node 두 개로 돌아왔습니다. 30초 동안 그대로인지 봅니다"
 pause = 3
