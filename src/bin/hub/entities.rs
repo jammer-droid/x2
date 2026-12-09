@@ -21,6 +21,7 @@ const HEAD_BUF: usize = 64 * 1024;
 struct Entity {
     update: Update,
     client: Option<(PeerId, u32)>,
+    nickname: String,
 }
 
 /// 쥐고 있는 spawn 요청: 요청한 클라이언트(gw, gw가 매긴 클라이언트 번호)와 위치와 게임이 정한 내용. spawn 목록의 요청은 클라이언트가 없다.
@@ -47,6 +48,17 @@ pub struct Out {
     pub channel: Channel,
     pub head: Bytes,
     pub body: Bytes,
+}
+
+impl Out {
+    fn despawn(body: Bytes) -> Self {
+        Self {
+            to: To::All,
+            channel: Channel::Ordered,
+            head: Bytes::new(),
+            body,
+        }
+    }
 }
 
 /// 이유 하나로 버린 Update의 counter와 그 `reason` 라벨 값. 라벨 값은 로그에도 쓴다.
@@ -182,13 +194,38 @@ impl Entities {
             y,
             content,
         };
+        self.place_or_hold(request, zone, owner)
+    }
+
+    pub fn node_spawn(
+        &mut self,
+        s: Spawn,
+        zone: u32,
+        owner: Option<(PeerId, u32)>,
+    ) -> Drain<'_, Out> {
+        self.place_or_hold(
+            SpawnRequest {
+                client: None,
+                x: s.x,
+                y: s.y,
+                content: s.content,
+                nickname: String::new(),
+            },
+            zone,
+            owner,
+        )
+    }
+
+    fn place_or_hold(
+        &mut self,
+        request: SpawnRequest,
+        zone: u32,
+        owner: Option<(PeerId, u32)>,
+    ) -> Drain<'_, Out> {
         match owner {
             Some(owner) => self.place(request, zone, owner),
             None => {
-                info!(
-                    ?peer,
-                    client, x, y, zone, "spawn held: no node owns the zone"
-                );
+                info!(client = ?request.client, x = request.x, y = request.y, zone, "spawn held: no node owns the zone");
                 self.held.push(request);
             }
         }
@@ -374,6 +411,15 @@ impl Entities {
         self.entities.values().map(|e| (e.update.x, e.update.y))
     }
 
+    pub fn node_despawn(&mut self, id: u32, payload: Bytes) -> Option<Out> {
+        let e = self.entities.remove(&id)?;
+        if !e.nickname.is_empty() {
+            self.nicknames.remove(&e.nickname);
+        }
+        info!(id, "despawn");
+        Some(Out::despawn(payload))
+    }
+
     /// gone이 고른 클라이언트가 spawn한 entity를 table에서 지우고, Despawn을 모든 node와 gw에 보낼 것에 더한다.
     fn despawn(&mut self, gone: impl Fn((PeerId, u32)) -> bool) {
         self.nicknames
@@ -384,16 +430,10 @@ impl Entities {
                 return true;
             }
             info!(id, "despawn");
-            out.push(Out {
-                to: To::All,
-                channel: Channel::Ordered,
-                head: Bytes::new(),
-                body: Packet {
-                    body: Some(Body::Despawn(Despawn { id })),
-                }
-                .encode_to_vec()
-                .into(),
-            });
+            let packet = Packet {
+                body: Some(Body::Despawn(Despawn { id })),
+            };
+            out.push(Out::despawn(packet.encode_to_vec().into()));
             false
         });
     }
@@ -430,6 +470,7 @@ impl Entities {
                     state: Bytes::new(),
                 },
                 client,
+                nickname: nickname.clone(),
             },
         );
         if let Some(client) = client {
@@ -811,6 +852,45 @@ mod tests {
             .encode_to_vec()
             .into(),
         })
+    }
+
+    #[test]
+    fn a_node_spawn_gets_a_hub_id_and_lasts_until_self_despawn() {
+        let (zones, _) = owned_grid();
+        let mut entities = Entities::new(vec![]);
+        let gw = peer(100);
+        spawn(&mut entities, &zones, (gw, 1), 100.0, 100.0);
+        let child = Spawn {
+            x: 600.0,
+            y: 100.0,
+            content: Bytes::from_static(b"child"),
+            ..Default::default()
+        };
+        assert_eq!(entities.node_spawn(child.clone(), 1, None).count(), 0);
+        drop(entities.gw_disconnected(gw));
+        let placed: Vec<_> = entities
+            .owner_changed(&zones, 1, (peer(2), 1))
+            .map(sent)
+            .collect();
+        assert_eq!(
+            placed,
+            [(To::Node(peer(2)), Body::Spawn(Spawn { id: 1, ..child }))]
+        );
+        assert_eq!(entities.positions().collect::<Vec<_>>(), [(600.0, 100.0)]);
+        assert_eq!(
+            entities
+                .node_despawn(
+                    1,
+                    Packet {
+                        body: Some(Body::Despawn(Despawn { id: 1 }))
+                    }
+                    .encode_to_vec()
+                    .into()
+                )
+                .map(sent),
+            Some((To::All, Body::Despawn(Despawn { id: 1 })))
+        );
+        assert_eq!(entities.len(), 0);
     }
 
     /// 소유 node가 없는 구역으로 온 spawn 요청은 쥐고 있다가, 그 구역의 소유 node가 정해지면 그때 id를 매겨 넘긴다. 다른 구역의 요청은 계속 쥔다.
