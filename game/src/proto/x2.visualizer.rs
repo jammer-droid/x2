@@ -59,7 +59,7 @@ pub struct Npc {
 }
 /// 몬스터가 돌아다니고 쫓는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
 /// 몬스터는 사냥터 안에서 돌아다니지만 대상을 쫓으면 밖으로 나가고, 놓치면 사냥터로 돌아온다.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct Monster {
     /// 사냥터 id
     #[prost(uint32, tag = "1")]
@@ -81,6 +81,16 @@ pub struct Monster {
     /// 피해를 받은 tick의 step에서 한 번 밀릴 쪽
     #[prost(enumeration = "Direction", tag = "6")]
     pub knockback: i32,
+    /// 사거리 안에서 맞은 자리. 빗나가거나 다음 공격을 준비하면 비어 있다.
+    #[prost(message, optional, tag = "8")]
+    pub impact: ::core::option::Option<Impact>,
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct Impact {
+    #[prost(float, tag = "1")]
+    pub x: f32,
+    #[prost(float, tag = "2")]
+    pub y: f32,
 }
 /// 플레이어 입력의 내용 하나. Input.contents에 싣는다. 클라이언트가 그 tick에 누르고 있던 방향이다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -124,6 +134,8 @@ pub struct Damage {
     /// 때린 entity가 보던 쪽
     #[prost(enumeration = "Direction", tag = "2")]
     pub facing: i32,
+    #[prost(uint32, tag = "3")]
+    pub amount: u32,
 }
 /// 몬스터를 잡은 결과. 받는 플레이어가 자기 경험치에 더한다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -156,6 +168,21 @@ pub struct TileSpec {
     pub ground: i32,
     #[prost(uint32, tag = "6")]
     pub blocked_cells: u32,
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct MonsterSpec {
+    #[prost(enumeration = "MonsterAttack", tag = "1")]
+    pub attack: i32,
+    #[prost(float, tag = "2")]
+    pub radius: f32,
+    #[prost(uint64, tag = "3")]
+    pub prepare_ticks: u64,
+    #[prost(uint32, tag = "4")]
+    pub damage: u32,
+    #[prost(uint32, tag = "5")]
+    pub max_hp: u32,
+    #[prost(uint64, tag = "6")]
+    pub respawn_ticks: u64,
 }
 /// 양 끝을 포함하는 사냥터와 그 안에 사는 몬스터.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -219,9 +246,9 @@ pub struct MapContent {
     /// NPC와 겹칠 걸음을 막는 거리(칸)
     #[prost(float, tag = "12")]
     pub npc_spacing: f32,
-    /// 몬스터가 공격을 준비하는 tick 수
-    #[prost(uint32, tag = "13")]
-    pub monster_prepare_ticks: u32,
+    /// MonsterSpecies 번호 순서
+    #[prost(message, repeated, tag = "15")]
+    pub monsters: ::prost::alloc::vec::Vec<MonsterSpec>,
 }
 /// 플레이어가 걷는 방향. 상하좌우 네 방향뿐이고 NONE이면 서 있다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -336,6 +363,8 @@ impl TileKind {
 #[repr(i32)]
 pub enum MonsterSpecies {
     Melee = 0,
+    Ranged = 1,
+    Area = 2,
 }
 impl MonsterSpecies {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -345,12 +374,45 @@ impl MonsterSpecies {
     pub fn as_str_name(&self) -> &'static str {
         match self {
             Self::Melee => "MONSTER_SPECIES_MELEE",
+            Self::Ranged => "MONSTER_SPECIES_RANGED",
+            Self::Area => "MONSTER_SPECIES_AREA",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
     pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
         match value {
             "MONSTER_SPECIES_MELEE" => Some(Self::Melee),
+            "MONSTER_SPECIES_RANGED" => Some(Self::Ranged),
+            "MONSTER_SPECIES_AREA" => Some(Self::Area),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum MonsterAttack {
+    Melee = 0,
+    Ranged = 1,
+    Area = 2,
+}
+impl MonsterAttack {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Melee => "MONSTER_ATTACK_MELEE",
+            Self::Ranged => "MONSTER_ATTACK_RANGED",
+            Self::Area => "MONSTER_ATTACK_AREA",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "MONSTER_ATTACK_MELEE" => Some(Self::Melee),
+            "MONSTER_ATTACK_RANGED" => Some(Self::Ranged),
+            "MONSTER_ATTACK_AREA" => Some(Self::Area),
             _ => None,
         }
     }

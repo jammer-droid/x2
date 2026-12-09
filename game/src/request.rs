@@ -8,7 +8,6 @@ use crate::map::hash;
 use crate::proto::message_content::Kind;
 use crate::proto::player::Kind as EntityKind;
 use crate::proto::{Direction, MessageContent, Move, Npc, Player, PlayerInput};
-use crate::visualizer::MAX_HP;
 
 impl Player {
     pub(crate) fn is_npc(&self) -> bool {
@@ -52,7 +51,7 @@ pub(crate) fn spawn(x: f32, y: f32, content: Bytes, from_client: bool, nickname:
         }
     };
     player.nickname = nickname;
-    player.hp = MAX_HP;
+    player.hp = player.max_hp();
     player
 }
 
@@ -67,7 +66,7 @@ pub(crate) fn input(player: &mut Player, content: Bytes) {
 }
 
 /// 클라이언트는 공격 메시지와, NPC에게 이동 메시지만 보낼 수 있다. 공격 메시지를 받으면 tick부터 ATTACK_TICKS 동안 공격한다. 공격이 끝나기 전이나 죽은 동안 닿은 것은 버린다.
-/// 이동 메시지를 받은 NPC는 집을 그 자리로 바꾼다. 피해 메시지를 받으면 HP를 DAMAGE만큼 잃고, 0이 되면 죽어 RESPAWN_TICKS 뒤에 되살아난다. 죽었거나 무적인 동안 닿은 피해는 버린다.
+/// 이동 메시지를 받은 NPC는 집을 그 자리로 바꾼다. 피해 메시지가 오면 그만큼 HP를 잃고 0이 되면 되살아날 tick을 정한다. 죽었거나 무적인 동안 닿은 피해는 버린다.
 /// 몬스터는 피해 메시지의 때린 entity를 쫓는 대상으로 적는다. 결과 메시지를 받으면 그 경험치를 더한다. 풀지 못한 내용은 버린다.
 pub(crate) fn message(player: &mut Player, content: Bytes, from_client: bool, tick: u64) {
     let Ok(MessageContent { kind: Some(kind) }) = MessageContent::decode(content) else {

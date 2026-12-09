@@ -59,7 +59,7 @@ public class MapView
         speed = content.Speed;
         SimTick = content.SimTick;
         AttackTicks = content.AttackTicks;
-        MonsterPrepareTicks = content.MonsterPrepareTicks;
+        Monsters = content.Monsters;
         MaxHp = content.MaxHp;
         ExpSegment = content.ExpSegment;
         blocked = new bool[Width * Height];
@@ -83,7 +83,7 @@ public class MapView
     public float SimTick { get; }
     /// 공격이 닿은 뒤 이어지는 tick 수.
     public uint AttackTicks { get; }
-    public uint MonsterPrepareTicks { get; }
+    public IReadOnlyList<MonsterSpec> Monsters { get; }
     /// 맵에 실려 온 서버의 가득 찬 HP. HP 막대가 이것에 대한 비율이다.
     public uint MaxHp { get; }
     public uint ExpSegment { get; }

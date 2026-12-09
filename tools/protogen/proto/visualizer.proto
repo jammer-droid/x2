@@ -46,6 +46,12 @@ message Monster {
   optional uint32 attack_target = 5; // 준비를 시작할 때의 대상. 쫓는 대상이 바뀌어도 같은 대상을 친다
   MonsterSpecies species = 7;
   Direction knockback = 6; // 피해를 받은 tick의 step에서 한 번 밀릴 쪽
+  Impact impact = 8; // 사거리 안에서 맞은 자리. 빗나가거나 다음 공격을 준비하면 비어 있다.
+}
+
+message Impact {
+  float x = 1;
+  float y = 2;
 }
 
 // 플레이어 입력의 내용 하나. Input.contents에 싣는다. 클라이언트가 그 tick에 누르고 있던 방향이다.
@@ -70,6 +76,7 @@ message Attack {}
 message Damage {
   uint32 from = 1; // 때린 entity의 id
   Direction facing = 2; // 때린 entity가 보던 쪽
+  uint32 amount = 3;
 }
 
 // 몬스터를 잡은 결과. 받는 플레이어가 자기 경험치에 더한다.
@@ -119,6 +126,23 @@ message TileSpec {
 // 공격 방식과 능력치를 정한다. 그림 번호와는 독립이다.
 enum MonsterSpecies {
   MONSTER_SPECIES_MELEE = 0;
+  MONSTER_SPECIES_RANGED = 1;
+  MONSTER_SPECIES_AREA = 2;
+}
+
+enum MonsterAttack {
+  MONSTER_ATTACK_MELEE = 0;
+  MONSTER_ATTACK_RANGED = 1;
+  MONSTER_ATTACK_AREA = 2;
+}
+
+message MonsterSpec {
+  MonsterAttack attack = 1;
+  float radius = 2;
+  uint64 prepare_ticks = 3;
+  uint32 damage = 4;
+  uint32 max_hp = 5;
+  uint64 respawn_ticks = 6;
 }
 
 // 양 끝을 포함하는 사냥터와 그 안에 사는 몬스터.
@@ -152,5 +176,6 @@ message MapContent {
   uint32 max_hp = 10; // 가득 찬 HP. HP 막대가 이것에 대한 비율이다
   uint32 exp_segment = 11; // 경험치 막대가 다시 비기까지의 구간
   float npc_spacing = 12; // NPC와 겹칠 걸음을 막는 거리(칸)
-  uint32 monster_prepare_ticks = 13; // 몬스터가 공격을 준비하는 tick 수
+  reserved 13;
+  repeated MonsterSpec monsters = 15; // MonsterSpecies 번호 순서
 }

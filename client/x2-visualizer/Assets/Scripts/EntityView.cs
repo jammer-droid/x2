@@ -13,6 +13,7 @@ public class EntityView
     ulong tick; // 받아들인 EntityState의 tick
     ulong? attackHitAt;
     ulong invulnerableUntil; // 그 게임 상태에서 무적이 끝나는 tick
+    MonsterSpecies species;
 
     public EntityView(MapView view) => this.view = view;
 
@@ -22,6 +23,7 @@ public class EntityView
     /// HP. 0이면 죽어 있다.
     public uint Hp { get; private set; }
     public uint Exp { get; private set; }
+    public Impact Impact { get; private set; }
     public (float x, float y) LatestPosition => to;
 
     /// now(초)에 받은 EntityState. player는 그 게임 상태를 푼 것이다. 받아들인 것보다 tick이 작으면 버린다.
@@ -42,6 +44,11 @@ public class EntityView
         if (player.Facing != Direction.None)
             Facing = Facing.Toward(player.Facing);
         attackHitAt = player.HasAttackHitAt ? player.AttackHitAt : null;
+        if (player.Monster is Monster monster)
+        {
+            species = monster.Species;
+            Impact = monster.Impact;
+        }
         invulnerableUntil = player.InvulnerableUntil;
         Hp = player.Hp;
         Exp = player.Exp;
@@ -60,8 +67,9 @@ public class EntityView
 
     public float LungeDistance(float attacked)
     {
-        if (attacked < 0 && attacked >= -(float)view.MonsterPrepareTicks)
-            return -0.125f - 0.25f * (1 + attacked / view.MonsterPrepareTicks);
+        var prepare = view.Monsters[(int)species].PrepareTicks;
+        if (attacked < 0 && attacked >= -(float)prepare)
+            return -0.125f - 0.25f * (1 + attacked / prepare);
         if (attacked <= 0 || attacked >= view.AttackTicks)
             return 0;
         var phase = attacked / view.AttackTicks;

@@ -12,7 +12,7 @@ use crate::request;
 #[cfg(test)]
 use crate::{
     behavior::NPC_SPEED,
-    combat::{KILL_EXP, MONSTER_PREPARE_TICKS, REACH, damage, kill},
+    combat::{KILL_EXP, REACH, kill},
     map::{START, blocked},
     movement::SPEED,
     proto::{Direction, MessageContent, Monster, Move, Npc, PlayerInput, message_content::Kind},
@@ -22,7 +22,7 @@ use prost::Message;
 #[cfg(test)]
 use x2::SIM_TICK;
 
-/// 가득 찬 HP. 플레이어, NPC, 몬스터가 모두 이만큼으로 생기고 되살아난다. 맵 파일에 실어 클라이언트가 HP 막대를 그린다.
+/// 플레이어와 NPC의 가득 찬 HP. 몬스터의 HP는 종류 데이터가 정한다.
 pub(crate) const MAX_HP: u32 = 30;
 /// 경험치 막대 한 줄을 채우는 경험치
 pub(crate) const EXP_SEGMENT: u32 = 100;
@@ -95,10 +95,14 @@ mod tests {
     use super::*;
     use crate::combat::{ATTACK_TICKS, DAMAGE, RESPAWN_TICKS};
     use crate::map::{self, ground_bounds};
-    use crate::proto::Attack;
     use crate::proto::player::Kind as EntityKind;
+    use crate::proto::{Attack, MonsterSpecies};
     use std::collections::HashMap;
     use x2::world::Entity;
+
+    fn damage(id: u32, facing: Direction) -> Bytes {
+        combat::damage(id, facing, DAMAGE)
+    }
 
     /// 월드 뷰에 아무도 없을 때 tick의 step
     fn step_alone(game: &mut Visualizer, x: &mut f32, y: &mut f32, player: &mut Player, tick: u64) {
@@ -846,6 +850,78 @@ mod tests {
     }
 
     #[test]
+    fn area_attack_hits_each_living_player_in_the_circle_at_contact() {
+        let mut game = Visualizer;
+        let mut caster = (500., 400., monster(&mut game));
+        let Some(EntityKind::Monster(m)) = &mut caster.2.kind else {
+            unreachable!()
+        };
+        m.species = MonsterSpecies::Area as i32;
+        let alive = Player {
+            hp: MAX_HP,
+            ..Default::default()
+        };
+        let others = [
+            (1, 502.5, 400., alive.clone()),
+            (2, 498., 401., alive.clone()),
+            (3, 502., 402., alive.clone()),
+            (4, 500., 400., Player::default()),
+            (
+                5,
+                500.,
+                401.,
+                Player {
+                    kind: Some(EntityKind::Npc(Npc::default())),
+                    ..alive
+                },
+            ),
+        ];
+        assert!(step_among(&mut game, 8, &mut caster, &others, 100).is_empty());
+        assert_eq!(caster.2.attack_hit_at, Some(120));
+        let mut ids: Vec<_> = step_among(&mut game, 8, &mut caster, &others, 120)
+            .into_iter()
+            .map(|(id, bytes)| {
+                assert!(matches!(
+                    MessageContent::decode(bytes).unwrap().kind,
+                    Some(Kind::Damage(_))
+                ));
+                id
+            })
+            .collect();
+        ids.sort_unstable();
+        assert_eq!(ids, [1, 2]);
+    }
+
+    #[test]
+    fn ranged_attack_hits_only_its_locked_target_still_in_range() {
+        let mut game = Visualizer;
+        let alive = Player {
+            hp: MAX_HP,
+            ..Default::default()
+        };
+        for (distance, hits) in [(5., true), (5.1, false)] {
+            let mut caster = (500., 400., monster(&mut game));
+            let Some(EntityKind::Monster(m)) = &mut caster.2.kind else {
+                unreachable!()
+            };
+            m.species = MonsterSpecies::Ranged as i32;
+            let mut others = [
+                (1, 505., 400., alive.clone()),
+                (2, 500., 405., alive.clone()),
+            ];
+            assert!(step_among(&mut game, 8, &mut caster, &others, 100).is_empty());
+            assert_eq!(caster.2.attack_hit_at, Some(110));
+            others[0].1 = 500. - distance;
+            let messages = step_among(&mut game, 8, &mut caster, &others, 110);
+            if hits {
+                assert_eq!(messages, [(1, damage(8, Direction::Right))]);
+            } else {
+                assert!(messages.is_empty());
+            }
+        }
+    }
+
+    #[test]
     fn player_stops_at_a_dead_npc_but_can_walk_around_it_and_out_of_overlap() {
         let npc = Player {
             kind: Some(EntityKind::Npc(Npc::default())),
@@ -1207,7 +1283,7 @@ mod tests {
         assert!(hits.len() >= 2, "{hits:?}");
         assert!(
             hits.windows(2)
-                .all(|w| w[1] - w[0] == MONSTER_PREPARE_TICKS + ATTACK_TICKS),
+                .all(|w| w[1] - w[0] == MonsterSpecies::Melee.spec().prepare_ticks + ATTACK_TICKS),
             "{hits:?}"
         );
         assert_eq!(monster.2.facing(), Direction::Right);
