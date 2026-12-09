@@ -7,7 +7,7 @@ A recording shows the run; captions and pauses point the viewer at the moments t
 
 ## 1. Put the captions in the scenario
 
-Add `[[steps.captions]]` under the steps whose moment the viewer must see. The keys are defined in the head of `loadtest/runner.py`. Write each caption as what to look at on screen: which window, what changes. Write it in 합니다체, every sentence ending in -니다 ("구역이 둘이 됐습니다. 전체 entity 수와 tick 공백을 봅니다"). Put a `pause` on the moment itself: the request that starts it, and the condition met that shows its result.
+Add `[[steps.captions]]` under the steps whose moment the viewer must see. The keys are defined in the head of `loadtest/runner.py`. Write each caption as what to look at on screen: which window, what changes. Write it in 합니다체, every sentence ending in -니다, and count with 개 ("두 개", "여섯 개"): "구역이 두 개가 됐습니다. 전체 entity 수와 tick 공백을 봅니다". Put a `pause` on the moment itself: the request that starts it, and the condition met that shows its result.
 
 Done when every moment the scenario's criteria judge (its `event` and `steps`) has a caption, and every caption sentence ends in -니다.
 
