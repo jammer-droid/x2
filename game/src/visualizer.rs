@@ -1,4 +1,4 @@
-//! visualizer 게임: 플레이어가 입력이 가리킨 방향으로 걷고, NPC가 집 둘레를, 몬스터가 사냥터 안을 돌아다닌다. 맵의 막힌 칸으로는 걷지 못한다.
+//! visualizer 게임: 플레이어는 입력이 가리킨 방향으로 걷고, NPC는 집 둘레를 돌아다닌다. 몬스터는 쫓는 대상이 없을 때만 사냥터 안을 돌아다닌다. 맵의 막힌 칸으로는 걷지 못한다.
 //! 플레이어가 몬스터를 치면 몬스터가 HP를 잃고, 죽으면 잠깐 뒤 사냥터 안에서 되살아난다. 잡은 플레이어는 경험치를 얻는다.
 
 use prost::bytes::Bytes;
@@ -1147,6 +1147,39 @@ mod tests {
     }
 
     #[test]
+    fn an_idle_monster_hunts_the_nearest_living_player_in_range() {
+        let mut game = Visualizer;
+        let mut hunter = (500.0, 400.0, monster(&mut game));
+        let player = game.spawn(0.0, 0.0, Bytes::new(), true, String::new());
+        let npc = Player {
+            npc: Some(Npc::default()),
+            ..player.clone()
+        };
+        let mut others = vec![
+            (1, 507.0, 400.0, player.clone()),
+            (2, 499.0, 400.0, npc),
+            (4, 501.0, 400.0, Player::default()),
+            (5, 500.0, 401.0, monster(&mut game)),
+        ];
+        step_among(&mut game, 3, &mut hunter, &others, 0);
+        assert_eq!(hunter.2.monster.as_ref().unwrap().target, None);
+
+        let (x, y) = (hunter.0, hunter.1);
+        others.extend([
+            (9, x - 4.0, y, player.clone()),
+            (6, x, y + 5.0, player.clone()),
+            (7, x + 4.0, y, player),
+        ]);
+        let hit = (1..120).find_map(|tick| {
+            step_among(&mut game, 3, &mut hunter, &others, tick)
+                .into_iter()
+                .next()
+        });
+        assert_eq!(hit, Some((7, damage(3, Direction::Right))));
+        assert!(hunter.0 > x);
+    }
+
+    #[test]
     fn a_hit_monster_walks_to_its_attacker_and_attacks_it() {
         let mut game = Visualizer;
         let player = (
@@ -1314,24 +1347,6 @@ mod tests {
                 );
             }
             assert!(returning.0 <= edge);
-        }
-    }
-
-    /// 맞지 않은 몬스터는 플레이어가 바로 옆에 있어도 아무도 없을 때처럼 돌아다니고 치지 않는다.
-    #[test]
-    fn a_monster_not_hit_ignores_players_next_to_it() {
-        let mut game = Visualizer;
-        let mut alone = spawned(|p| p.monster.is_some()).remove(0);
-        let mut beside = alone.clone();
-        let player = game.spawn(0.0, 0.0, Bytes::new(), true, String::new());
-        for tick in 0..2000 {
-            step(&mut game, &mut alone, tick);
-            let next_to = (7, beside.0 + 1.0, beside.1, player.clone());
-            assert_eq!(
-                step_among(&mut game, 3, &mut beside, &[next_to], tick),
-                vec![]
-            );
-            assert_eq!(beside, alone, "tick {tick}");
         }
     }
 
