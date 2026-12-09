@@ -9,7 +9,9 @@ use x2::world::{Game, View, WORLD_MAX};
 use crate::combat::{self, AttackPhase, MONSTER_PREPARE_TICKS};
 use crate::map::{START, blocked, hash};
 use crate::proto::message_content::Kind;
-use crate::proto::{Damage, Direction, Kill, MessageContent, Monster, Npc, Player, PlayerInput};
+use crate::proto::{
+    Damage, Direction, Kill, MessageContent, Monster, Move, Npc, Player, PlayerInput,
+};
 
 /// 걷는 속도. 1초에 가는 타일 수다. 맵 파일에 실어 클라이언트도 이 값으로 예측한다.
 pub(crate) const SPEED: f32 = 5.0;
@@ -98,8 +100,8 @@ impl Game for Visualizer {
         }
     }
 
-    /// 클라이언트는 공격 메시지만 보낼 수 있다. 공격 메시지를 받으면 tick부터 ATTACK_TICKS 동안 공격한다. 공격이 끝나기 전이나 죽은 동안 닿은 것은 버린다.
-    /// 피해 메시지를 받으면 HP를 DAMAGE만큼 잃고, 0이 되면 죽어 RESPAWN_TICKS 뒤에 되살아난다. 죽었거나 무적인 동안 닿은 피해는 버린다.
+    /// 클라이언트는 공격 메시지와, NPC에게 이동 메시지만 보낼 수 있다. 공격 메시지를 받으면 tick부터 ATTACK_TICKS 동안 공격한다. 공격이 끝나기 전이나 죽은 동안 닿은 것은 버린다.
+    /// 이동 메시지를 받은 NPC는 집을 그 자리로 바꾼다. 피해 메시지를 받으면 HP를 DAMAGE만큼 잃고, 0이 되면 죽어 RESPAWN_TICKS 뒤에 되살아난다. 죽었거나 무적인 동안 닿은 피해는 버린다.
     /// 몬스터는 피해 메시지의 때린 entity를 쫓는 대상으로 적는다. 결과 메시지를 받으면 그 경험치를 더한다. 풀지 못한 내용은 버린다.
     fn message(&mut self, player: &mut Player, content: Bytes, from_client: bool, tick: u64) {
         let Ok(MessageContent { kind: Some(kind) }) = MessageContent::decode(content) else {
@@ -110,6 +112,11 @@ impl Game for Visualizer {
                 if player.hp > 0 && combat::attack_phase(player, tick) == AttackPhase::Idle =>
             {
                 combat::start_attack(player, tick, 0);
+            }
+            Kind::Move(Move { x, y }) if from_client => {
+                if let Some(npc) = &mut player.npc {
+                    (npc.home_x, npc.home_y, npc.ticks) = (x, y, 0);
+                }
             }
             Kind::Damage(damage) if !from_client => combat::apply_damage(player, damage, tick),
             Kind::Kill(Kill { exp }) if !from_client => player.exp += exp,
@@ -123,6 +130,7 @@ impl Game for Visualizer {
     /// 적힌 방향으로 걷고 월드 끝(0, WORLD_MAX)에서 멈춘다. 한 걸음이 닿을 자리가 막힌 칸이면 걷지 않는다.
     /// NPC는 다른 NPC와 겹칠 걸음을 걷지 않지만, 이미 겹친 상대에게서 멀어질 수 있다. 걷는 동안은 걷는 쪽을 본다.
     /// NPC와 몬스터는 걸음이나 서 있기가 끝나면 다음 것을 고른다. 걸은 뒤에는 서고, 선 뒤에는 한 방향으로 걷는다.
+    /// 집에서 NPC_ROAM 밖의 NPC는 서지 않고 집 쪽으로 걷고, 그쪽 걸음이 막힌 칸이나 다른 NPC에 막히면 비켜 걷는다.
     /// 쫓는 몬스터는 CHASE_RANGE 안에 대상이 살아 있으면 사냥터 밖이라도 한 칸 앞까지 걸어가 서서 공격한다.
     /// 대상을 놓치면 사냥터로 돌아와 그 안에서만 돌아다닌다.
     fn step(
@@ -185,8 +193,19 @@ impl Game for Visualizer {
         }
         let dt = SIM_TICK.as_secs_f32();
         let mut stride = SPEED * dt;
+        let walking = player.direction();
         if let Some(npc) = &mut player.npc {
             stride = NPC_SPEED * dt;
+            let (px, py) = (*x, *y);
+            // 한 걸음 간 자리가 막힌 칸도 아니고 다른 NPC나 플레이어에게 다가서지도 않는가. 아래의 걸음과 같은 판정이다.
+            let open = move |direction: Direction| {
+                let (dx, dy) = toward(direction);
+                let (nx, ny) = (
+                    (px + dx * stride).clamp(0.0, WORLD_MAX),
+                    (py + dy * stride).clamp(0.0, WORLD_MAX),
+                );
+                !blocked(nx, ny) && !crowded(view, id, true, (px, py), (nx, ny), (dx, dy))
+            };
             if phase != AttackPhase::Idle {
                 player.direction = Direction::None as i32;
                 return;
@@ -213,28 +232,29 @@ impl Game for Visualizer {
                 let (mx, my) = toward(direction);
                 player.direction =
                     if (hx - mx * stride).abs().max((hy - my * stride).abs()) > NPC_ROAM {
-                        heading(hx, hy)
+                        homeward(hx, hy, walking, open)
                     } else {
                         direction
                     } as i32;
             } else {
-                if npc.ticks == 0 {
-                    // 같은 자리에 spawn해 seed가 같은 NPC도 서로 다른 걸음을 고른다.
-                    npc.seed = npc.seed.wrapping_add(id);
-                    xorshift(&mut npc.seed);
-                    let (hx, hy) = (npc.home_x - *x, npc.home_y - *y);
-                    (player.direction, npc.ticks) = if player.direction != Direction::None as i32 {
-                        (Direction::None as i32, 20 + npc.seed % 61)
-                    } else {
-                        let direction = if hx.abs().max(hy.abs()) <= NPC_ROAM {
-                            1 + (npc.seed >> 8) as i32 % 4
-                        } else {
-                            heading(hx, hy) as i32
-                        };
-                        (direction, 20 + npc.seed % 41)
-                    };
+                let (hx, hy) = (npc.home_x - *x, npc.home_y - *y);
+                if hx.abs().max(hy.abs()) > NPC_ROAM {
+                    npc.ticks = 0;
+                    player.direction = homeward(hx, hy, walking, open) as i32;
+                } else {
+                    if npc.ticks == 0 {
+                        // 같은 자리에 spawn해 seed가 같은 NPC도 서로 다른 걸음을 고른다.
+                        npc.seed = npc.seed.wrapping_add(id);
+                        xorshift(&mut npc.seed);
+                        (player.direction, npc.ticks) =
+                            if player.direction != Direction::None as i32 {
+                                (Direction::None as i32, 20 + npc.seed % 61)
+                            } else {
+                                (1 + (npc.seed >> 8) as i32 % 4, 20 + npc.seed % 41)
+                            };
+                    }
+                    npc.ticks -= 1;
                 }
-                npc.ticks -= 1;
             }
         }
         let (mut x0, mut y0, mut x1, mut y1) = (0.0, 0.0, WORLD_MAX, WORLD_MAX);
@@ -313,13 +333,7 @@ impl Game for Visualizer {
             return;
         }
         if player.monster.is_none()
-            && view.near(nx, ny, NPC_SPACING).any(|(other, ox, oy, p)| {
-                if other == id || p.monster.is_some() || (player.npc.is_none() && p.npc.is_none()) {
-                    return false;
-                }
-                let next = (nx - ox).powi(2) + (ny - oy).powi(2);
-                next < NPC_SPACING * NPC_SPACING && dx * (ox - *x) + dy * (oy - *y) > 0.0
-            })
+            && crowded(view, id, player.npc.is_some(), (*x, *y), (nx, ny), (dx, dy))
         {
             return;
         }
@@ -340,6 +354,48 @@ fn heading(dx: f32, dy: f32) -> Direction {
     } else {
         Direction::Down
     }
+}
+
+/// 집까지 (hx, hy) 남은 NPC가 걸을 방향. 가로와 세로 가운데 더 먼 쪽이고, 그쪽 걸음이 open이 아니면 다른 축으로 비켜 걷는다.
+/// 지난 tick에 걸은 walking이 비키던 쪽이고 open이면 그쪽을 이어 간다. 다른 축으로 남은 거리가 작아도 위아래로 떨며 막힌 칸 앞에 서지 않게 하려는 것이다.
+/// 처음 비킬 때는 다른 축의 집 쪽을, 그쪽도 open이 아니면 반대쪽을 고른다.
+fn homeward(hx: f32, hy: f32, walking: Direction, open: impl Fn(Direction) -> bool) -> Direction {
+    let direction = heading(hx, hy);
+    if open(direction) {
+        return direction;
+    }
+    let (toward_home, away) = match (toward(direction).0 != 0.0, hy < 0.0, hx < 0.0) {
+        (true, true, _) => (Direction::Down, Direction::Up),
+        (true, false, _) => (Direction::Up, Direction::Down),
+        (false, _, true) => (Direction::Left, Direction::Right),
+        (false, _, false) => (Direction::Right, Direction::Left),
+    };
+    if (walking == toward_home || walking == away) && open(walking) {
+        walking
+    } else if open(toward_home) {
+        toward_home
+    } else {
+        away
+    }
+}
+
+/// entity id가 from에서 (dx, dy) 쪽으로 to까지 한 걸음 가면, NPC_SPACING 안의 그쪽에 있는 entity에게 다가서는가.
+/// 몬스터는 세지 않고, NPC가 아닌 entity(npc가 거짓)는 NPC에게만 다가서지 않는다.
+fn crowded(
+    view: &View<Player>,
+    id: u32,
+    npc: bool,
+    (x, y): (f32, f32),
+    (nx, ny): (f32, f32),
+    (dx, dy): (f32, f32),
+) -> bool {
+    view.near(nx, ny, NPC_SPACING).any(|(other, ox, oy, p)| {
+        if other == id || p.monster.is_some() || (!npc && p.npc.is_none()) {
+            return false;
+        }
+        let next = (nx - ox).powi(2) + (ny - oy).powi(2);
+        next < NPC_SPACING * NPC_SPACING && dx * (ox - x) + dy * (oy - y) > 0.0
+    })
 }
 
 /// id가 때린 피해 메시지의 내용
@@ -706,9 +762,10 @@ mod tests {
         assert_eq!(player.attack_hit_at, Some(100 + ATTACK_TICKS));
     }
 
-    /// 클라이언트는 공격 메시지만 보낼 수 있다. 클라이언트가 보낸 피해와 결과 메시지는 버려 HP도 경험치도 그대로다.
+    /// 클라이언트는 공격 메시지와 NPC의 이동 메시지만 보낼 수 있다. 클라이언트가 보낸 피해와 결과 메시지는 버려 HP도 경험치도 그대로다.
+    /// 이동 메시지는 클라이언트가 보낸 것만 NPC의 집을 바꾼다.
     #[test]
-    fn a_client_can_send_only_attacks() {
+    fn a_client_can_send_only_attacks_and_npc_moves() {
         let mut game = Visualizer;
         let mut player = game.spawn(0.0, 0.0, Bytes::new(), true, String::new());
         game.message(&mut player, damage(7, Direction::Right), true, 100);
@@ -717,6 +774,138 @@ mod tests {
 
         game.message(&mut player, attack(), true, 100);
         assert_eq!(player.attack_hit_at, Some(100));
+
+        let mut npc = game.spawn(10.0, 20.0, npc_request(), true, String::new());
+        game.message(&mut npc, move_to(30.0, 40.0), false, 100);
+        assert_eq!(home(&npc), (10.0, 20.0));
+        game.message(&mut npc, move_to(30.0, 40.0), true, 100);
+        assert_eq!(home(&npc), (30.0, 40.0));
+    }
+
+    fn npc_request() -> Bytes {
+        Player {
+            npc: Some(Npc::default()),
+            ..Default::default()
+        }
+        .encode_to_vec()
+        .into()
+    }
+
+    /// 클라이언트가 NPC에게 보내는 이동 메시지의 내용
+    fn move_to(x: f32, y: f32) -> Bytes {
+        MessageContent {
+            kind: Some(Kind::Move(Move { x, y })),
+        }
+        .encode_to_vec()
+        .into()
+    }
+
+    fn home(player: &Player) -> (f32, f32) {
+        let npc = player.npc.as_ref().unwrap();
+        (npc.home_x, npc.home_y)
+    }
+
+    /// 이동 메시지를 받은 NPC는 새 집 둘레에 닿을 때까지 서지 않고 걷고, 닿은 뒤에는 그 둘레에서 돌아다닌다.
+    /// 둘레를 한 걸음 넘으면 다음 tick에 돌아선다. 첫 사냥터 안은 막힌 칸이 없어 곧게 걷는다.
+    #[test]
+    fn a_moved_npc_walks_to_its_new_home_without_standing_and_roams_there() {
+        let stride = NPC_SPEED * SIM_TICK.as_secs_f32();
+        let mut game = Visualizer;
+        let mut npc = (
+            472.0,
+            372.0,
+            game.spawn(472.0, 372.0, npc_request(), true, String::new()),
+        );
+        game.message(&mut npc.2, move_to(528.0, 418.0), true, 0);
+        let away = |npc: &(f32, f32, Player)| (528.0 - npc.0).abs().max((418.0 - npc.1).abs());
+        let mut tick = 0;
+        while away(&npc) > NPC_ROAM {
+            let before = (npc.0, npc.1);
+            step(&mut game, &mut npc, tick);
+            assert_ne!((npc.0, npc.1), before, "tick {tick}에 섰다");
+            tick += 1;
+            assert!(tick < 2000, "{npc:?}");
+        }
+        for tick in tick..tick + 5000 {
+            step(&mut game, &mut npc, tick);
+            assert!(away(&npc) <= NPC_ROAM + stride, "tick {tick}: {npc:?}");
+        }
+    }
+
+    /// 집 쪽 걸음이 막힌 칸이면 다른 축으로 집 쪽에 비켜 걷고, 막힌 칸을 지날 때까지 그쪽을 이어 간다.
+    /// 다른 축으로 남은 거리가 비키는 걸음보다 작아도 위아래로 떨지 않고 막힌 칸을 지난다.
+    #[test]
+    fn an_npc_steps_aside_when_the_way_home_is_blocked() {
+        let stride = NPC_SPEED * SIM_TICK.as_secs_f32();
+        // 오른쪽 칸이 막혔고 위와 아래 칸, 오른쪽 위와 오른쪽 아래 칸은 열린 칸
+        let (cx, cy) = (1..999)
+            .flat_map(|y| (0..999).map(move |x| (x as f32, y as f32)))
+            .find(|&(x, y)| {
+                !blocked(x + 0.5, y + 0.5)
+                    && blocked(x + 1.5, y + 0.5)
+                    && [(0.5, 1.5), (0.5, -0.5), (1.5, 1.5), (1.5, -0.5)]
+                        .iter()
+                        .all(|&(dx, dy)| !blocked(x + dx, y + dy))
+            })
+            .unwrap();
+        let mut game = Visualizer;
+        for (home_dy, walks_up) in [(5.0, true), (-5.0, false), (0.05, true), (-0.05, false)] {
+            let mut npc = (
+                cx + 1.0 - stride / 2.0,
+                cy + 0.5,
+                game.spawn(cx, cy, npc_request(), true, String::new()),
+            );
+            game.message(&mut npc.2, move_to(cx + 50.0, cy + 0.5 + home_dy), true, 0);
+            let x = npc.0;
+            step(&mut game, &mut npc, 0);
+            assert_eq!(npc.0, x);
+            assert_eq!(npc.1 > cy + 0.5, walks_up, "{home_dy}: {npc:?}");
+            for tick in 1..20 {
+                step(&mut game, &mut npc, tick);
+            }
+            assert!(npc.0 > cx + 1.0, "{home_dy}: {npc:?}");
+        }
+    }
+
+    /// 막힌 칸 앞에서 비키는 쪽에 다른 NPC가 있으면 반대쪽으로 비켜, 서로 길을 막은 채 서지 않는다.
+    #[test]
+    fn npcs_blocking_each_other_at_a_blocked_tile_both_pass() {
+        let stride = NPC_SPEED * SIM_TICK.as_secs_f32();
+        let (cx, cy) = (1..999)
+            .flat_map(|y| (0..999).map(move |x| (x as f32, y as f32)))
+            .find(|&(x, y)| {
+                !blocked(x + 0.5, y + 0.5)
+                    && blocked(x + 1.5, y + 0.5)
+                    && [
+                        (0.5, 1.5),
+                        (0.5, -0.5),
+                        (1.5, 1.5),
+                        (1.5, -0.5),
+                        (2.5, 1.5),
+                        (2.5, -0.5),
+                    ]
+                    .iter()
+                    .all(|&(dx, dy)| !blocked(x + dx, y + dy))
+            })
+            .unwrap();
+        let npc = |x: f32, y: f32| {
+            let mut npc = (
+                x,
+                y,
+                Visualizer.spawn(x, y, npc_request(), true, String::new()),
+            );
+            Visualizer.message(&mut npc.2, move_to(cx + 50.0, cy + 1.5), true, 0);
+            npc
+        };
+        // 아래 NPC는 위로 비키려 하고, 위 NPC는 오른쪽으로 가려 하지만 서로가 그 앞에 있다.
+        let mut pair = [
+            npc(cx + 1.0 - stride / 2.0, cy + 0.5),
+            npc(cx + 0.7 - stride / 2.0, cy + 1.3),
+        ];
+        for tick in 1..60 {
+            step_npc_pair(&mut pair, tick);
+        }
+        assert!(pair.iter().all(|npc| npc.0 > cx + 1.0), "{pair:?}");
     }
 
     /// 몬스터는 HP가 0이 되는 tick에 마지막 한 대를 때린 플레이어에게만 결과 메시지를 한 번 보내고, 그 플레이어가 경험치를 얻는다.
@@ -1034,6 +1223,8 @@ mod tests {
                 hp: MAX_HP,
                 direction: Direction::Right as i32,
                 npc: Some(Npc {
+                    home_x: 500.0,
+                    home_y: 400.0,
                     ticks: 8,
                     ..Default::default()
                 }),
@@ -1101,6 +1292,8 @@ mod tests {
                     direction: direction as i32,
                     hp: MAX_HP,
                     npc: Some(Npc {
+                        home_x: x,
+                        home_y: 400.0,
                         ticks: 50,
                         ..Default::default()
                     }),

@@ -26,6 +26,7 @@ using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.Player
 /// 서버 좌표 (x, y)를 Unity (x, y)에 그대로 놓는다. 서버 좌표 1이 타일 한 칸이다.
 /// M을 누르면 월드 전체를 줄여 그린 전체 맵을 화면 위에 켜고 끈다. 전체 맵 옆에는 컨트롤 패널이 함께 켜진다.
 /// 패널의 [균등]은 맵 전체에 고르게, 전체 맵을 눌러 찍은 뒤의 [집중]은 찍은 지점 둘레 반경 안에, 정한 수만큼 NPC를 spawn한다.
+/// [이동]은 이 클라이언트가 spawn한 NPC 모두의 집을 찍은 지점 둘레 반경 안으로 옮겨, NPC가 그쪽으로 걷게 한다.
 /// 전체 맵 위에는 받은 구역 배치의 구역마다 범위의 테두리와 소유 node를, 패널에는 구역마다 소유 node와 entity 수를 적는다. 평소 화면에는 구역을 그리지 않는다.
 public partial class X2Client : MonoBehaviour
 {
@@ -160,6 +161,7 @@ public partial class X2Client : MonoBehaviour
     Image preview;
     Text loginStatus;
     uint? mine; // 첫 Spawned로 받은 내 entity id
+    readonly List<uint> myNpcs = new(); // 첫 Spawned 뒤에 받은 Spawned의 id. 이 클라이언트가 spawn한 NPC다.
     Prediction prediction; // 내 플레이어의 예측. 첫 Spawned를 받으면 만든다.
     AudioSource combatAudio;
     Facing myFacing = Facing.Down; // 내 플레이어를 그린 보는 쪽. 예측하는 동안 로컬 입력의 방향으로 바꾼다.
@@ -174,6 +176,7 @@ public partial class X2Client : MonoBehaviour
     InputField count, radius; // spawn할 NPC 수, [집중]의 반경
     Button mapButton; // 내 플레이어의 Spawned를 받았으면 누를 수 있다.
     Button pointButton; // 찍은 지점이 있고 내 플레이어의 Spawned를 받았으면 누를 수 있다.
+    Button moveButton; // [집중]과 같은 때 누를 수 있다.
     readonly ZoneView zones = new(); // 받은 구역 배치
     // 그리고 있는 구역과 이번 frame에 그릴 구역. 구역 번호 순이다.
     List<(ZoneInfo info, bool pending)> drawnZones = new(), shownZones = new();
@@ -339,6 +342,11 @@ public partial class X2Client : MonoBehaviour
                 SpawnNpcs(view.Scatter(pickedAt.x, pickedAt.y, n, r));
         });
         pointButton.interactable = false;
+        moveButton = theme.Button(point, "이동", () => {
+            if (int.TryParse(radius.text, out var r) && r > 0)
+                MoveNpcs(r);
+        });
+        moveButton.interactable = false;
         standbyLabel = theme.Label(panel, "대기 node: -");
         zoneList = theme.Column(panel);
         zoneList.gameObject.AddComponent<LayoutElement>().minWidth = ZoneRowWidth * theme.scale;
@@ -369,7 +377,7 @@ public partial class X2Client : MonoBehaviour
         picked.rectTransform.anchorMin = picked.rectTransform.anchorMax = new Vector2(at.x / view.Width, at.y / view.Height);
         picked.enabled = true;
         pickedLabel.text = $"({pickedAt.x:0}, {pickedAt.y:0})";
-        pointButton.interactable = mine != null;
+        pointButton.interactable = moveButton.interactable = mine != null;
     }
 
     /// 자리마다 NPC 하나를 spawn 요청한다. 내용에는 종류만 적고 게임 상태는 게임이 만든다(docs/adr/0021).
@@ -380,6 +388,21 @@ public partial class X2Client : MonoBehaviour
         {
             var packet = new Packet { Spawn = new Spawn { X = x, Y = y, Content = npc, Nickname = $"주민{UnityEngine.Random.Range(10000, 100000)}" } }.ToByteArray();
             x2_send(client, Ordered, packet, (UIntPtr)packet.Length);
+        }
+    }
+
+    /// 이 클라이언트가 spawn한 NPC마다 찍은 지점 둘레 radius 안에 흩은 자리를 새 집으로 보낸다. 자리가 모자라면 앞의 자리부터 다시 나눠 준다.
+    void MoveNpcs(float radius)
+    {
+        var homes = view.Scatter(pickedAt.x, pickedAt.y, myNpcs.Count, radius);
+        if (homes.Length == 0)
+            return;
+        for (int k = 0; k < myNpcs.Count; k++)
+        {
+            var (x, y) = homes[k % homes.Length];
+            var content = new MessageContent { Move = new Move { X = x, Y = y } }.ToByteString();
+            var packet = new Packet { EntityMessage = new EntityMessage { Id = myNpcs[k], Content = content } }.ToByteArray();
+            x2_send(client, Unordered, packet, (UIntPtr)packet.Length);
         }
     }
 
@@ -502,8 +525,10 @@ public partial class X2Client : MonoBehaviour
                         if (entities.TryGetValue(packet.Spawned.Id, out var existing))
                             hpHud.Show(existing.Received, view);
                         mapButton.interactable = true;
-                        pointButton.interactable = picked.enabled;
+                        pointButton.interactable = moveButton.interactable = picked.enabled;
                     }
+                    else
+                        myNpcs.Add(packet.Spawned.Id);
                     break;
                 case Packet.BodyOneofCase.SpawnRejected:
                     rejected = packet.SpawnRejected.Reason.ToString();

@@ -69,19 +69,22 @@ public partial class X2Client
                 else if (Login(q["gw"] ?? "", LoginNickname(q["nickname"] ?? ""), sprite)) Reply(c, 200, "ok");
                 else Reply(c, 400, "주소를 읽지 못함");
                 break;
-            case ("POST", "/map" or "/spawn") when view == null:
+            case ("POST", "/map" or "/spawn" or "/move-npcs") when view == null:
                 Reply(c, 503, "맵을 받는 중");
                 break;
             case ("POST", "/map"):
                 ShowMap(q["on"] == "1");
                 Reply(c, 200, "ok");
                 break;
+            case ("POST", "/spawn" or "/move-npcs") when mine == null:
+                Reply(c, 409, "내 플레이어의 Spawned를 받기 전");
+                break;
+            case ("POST", "/move-npcs"):
+                Pick(new Vector2(Number(q["x"]), Number(q["y"])));
+                MoveNpcs(q["r"] is string given ? Number(given) : SpawnRadius);
+                Reply(c, 200, myNpcs.Count.ToString());
+                break;
             case ("POST", "/spawn"):
-                if (mine == null)
-                {
-                    Reply(c, 409, "내 플레이어의 Spawned를 받기 전");
-                    return;
-                }
                 if (q["x"] == null)
                     SpawnNpcs(view.Spread(int.Parse(q["n"])));
                 else

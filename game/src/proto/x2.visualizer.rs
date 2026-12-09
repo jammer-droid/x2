@@ -79,14 +79,14 @@ pub struct PlayerInput {
     pub direction: i32,
 }
 /// entity 메시지의 내용. EntityMessage.content에 싣는다(0023).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct MessageContent {
-    #[prost(oneof = "message_content::Kind", tags = "1, 2, 3")]
+    #[prost(oneof = "message_content::Kind", tags = "1, 2, 3, 4")]
     pub kind: ::core::option::Option<message_content::Kind>,
 }
 /// Nested message and enum types in `MessageContent`.
 pub mod message_content {
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
+    #[derive(Clone, Copy, PartialEq, ::prost::Oneof)]
     pub enum Kind {
         /// 클라이언트가 자기 플레이어에게 보낸다. Space 한 번이 하나다
         #[prost(message, tag = "1")]
@@ -97,6 +97,9 @@ pub mod message_content {
         /// 죽은 몬스터가 죽은 tick에 마지막으로 때린 entity에게 보낸다
         #[prost(message, tag = "3")]
         Kill(super::Kill),
+        /// 클라이언트가 자기가 spawn한 NPC에게 보낸다
+        #[prost(message, tag = "4")]
+        Move(super::Move),
     }
 }
 /// 공격 키
@@ -118,6 +121,14 @@ pub struct Kill {
     /// 얻는 경험치
     #[prost(uint32, tag = "1")]
     pub exp: u32,
+}
+/// NPC의 새 집. 받은 NPC는 집을 여기로 바꾸고 그쪽으로 걷는다.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct Move {
+    #[prost(float, tag = "1")]
+    pub x: f32,
+    #[prost(float, tag = "2")]
+    pub y: f32,
 }
 /// 타일 종류 하나가 맵에 놓이는 모양.
 /// 그림은 적힌 칸에서 오른쪽으로 width칸, 위로 height칸을 덮는다. 맵에는 그 한 칸에만 적고, 덮인 나머지 칸에는 바닥을 적는다.
