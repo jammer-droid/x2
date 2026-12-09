@@ -30,7 +30,7 @@ docker compose -f loadtest/compose.yaml down
 
 ## 시나리오 실행
 
-시나리오 파일(`loadtest/scenarios/*.toml`) 하나를 사람 없이 돌리고 실행 디렉터리(`loadtest/runs/<시각>/`, 시각은 `261209_1050`처럼 연월일_시분)에 원본, 실행 요약(`run.json`), `report.html`을 남긴다. 판정이 실패면 종료 코드가 1이다. 시나리오 파일의 꼴은 `loadtest/runner.py`, 실행 요약의 꼴은 `loadtest/lt.py`의 머리에 있다.
+시나리오 파일(`loadtest/scenarios/*.toml`) 하나를 사람 없이 돌리고 실행 디렉터리(`loadtest/runs/<시각>-<시나리오>/`, 시각은 `261209_1050`처럼 연월일_시분)에 원본, 실행 요약(`run.json`), `report.html`을 남긴다. 판정이 실패면 종료 코드가 1이다. 시나리오 파일의 꼴은 `loadtest/runner.py`, 실행 요약의 꼴은 `loadtest/lt.py`의 머리에 있다.
 
 - VM은 6 CPU, 2 GiB로 띄운다(`colima start --cpu 6 --memory 2 --network-address`). hub, gw, node는 각각 CPU 1로 제한한다. 6은 hub 1, gw 1, 부하를 받는 node 2에 Prometheus와 Grafana의 여유 2를 더한 수다.
 - 클라이언트는 Unity Editor를 연 채로 `unity command build run --output-path Build/x2.app --confirm`으로 빌드한다. 다른 자리의 빌드는 `--client`로 가리킨다.

@@ -284,7 +284,7 @@ def run(args):
     scenario = tomllib.loads(args.scenario.read_text(encoding="utf-8"))
     timeout = check(scenario, args.scenario.name)
     metrics, criteria = scenario["metrics"], scenario["criteria"]
-    directory = REPO / "loadtest/runs" / f"{datetime.now():%y%m%d_%H%M}"
+    directory = REPO / "loadtest/runs" / f"{datetime.now():%y%m%d_%H%M}-{args.scenario.stem}"
     (directory / "logs").mkdir(parents=True)
 
     # 서버는 수신 버퍼를 4 MiB로 잡으려 2 MiB를 요청하고, 커널은 요청을 rmem_max로 깎은 뒤 두 배로 잡는다(src/net/udp/rcvbuf.rs).
