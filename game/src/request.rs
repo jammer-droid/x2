@@ -1,0 +1,68 @@
+//! 게임이 받아들이는 spawn, 입력, 메시지와 출처별 허용 규칙.
+
+use prost::Message;
+use prost::bytes::Bytes;
+
+use crate::combat::{self, Attack};
+use crate::map::hash;
+use crate::proto::message_content::Kind;
+use crate::proto::{Direction, MessageContent, Move, Npc, Player, PlayerInput};
+use crate::visualizer::MAX_HP;
+
+/// 클라이언트가 요청하면 내용에서 종류와 캐릭터 스프라이트 번호를 읽어, NPC면 spawn 위치가 집인 NPC를, 아니면 아래를 보고 서 있는 플레이어를 만든다.
+/// NPC의 난수는 위치에서 정해 자리가 다른 NPC는 다르게 돌아다닌다. spawn 목록이 요청하면 내용에 적힌 entity를 만든다. 모두 HP가 찬 채로 생긴다.
+pub(crate) fn spawn(x: f32, y: f32, content: Bytes, from_client: bool, nickname: String) -> Player {
+    let request = Player::decode(content).unwrap_or_default();
+    let mut player = if !from_client {
+        request
+    } else if request.npc.is_some() {
+        Player {
+            sprite: request.sprite,
+            npc: Some(Npc {
+                home_x: x,
+                home_y: y,
+                ticks: 0,
+                seed: hash(x.to_bits() as i32, y.to_bits() as i32) | 1,
+            }),
+            ..Default::default()
+        }
+    } else {
+        Player {
+            facing: Direction::Down as i32,
+            sprite: request.sprite,
+            ..Default::default()
+        }
+    };
+    player.nickname = nickname;
+    player.hp = MAX_HP;
+    player
+}
+
+/// 입력의 방향을 플레이어에 적고, 걸으면 그쪽을 본다. 풀지 못한 입력은 버린다.
+pub(crate) fn input(player: &mut Player, content: Bytes) {
+    if let Ok(input) = PlayerInput::decode(content) {
+        player.direction = input.direction;
+        if input.direction != Direction::None as i32 {
+            player.facing = input.direction;
+        }
+    }
+}
+
+/// 클라이언트는 공격 메시지와, NPC에게 이동 메시지만 보낼 수 있다. 공격 메시지를 받으면 tick부터 ATTACK_TICKS 동안 공격한다. 공격이 끝나기 전이나 죽은 동안 닿은 것은 버린다.
+/// 이동 메시지를 받은 NPC는 집을 그 자리로 바꾼다. 피해 메시지를 받으면 HP를 DAMAGE만큼 잃고, 0이 되면 죽어 RESPAWN_TICKS 뒤에 되살아난다. 죽었거나 무적인 동안 닿은 피해는 버린다.
+/// 몬스터는 피해 메시지의 때린 entity를 쫓는 대상으로 적는다. 결과 메시지를 받으면 그 경험치를 더한다. 풀지 못한 내용은 버린다.
+pub(crate) fn message(player: &mut Player, content: Bytes, from_client: bool, tick: u64) {
+    let Ok(MessageContent { kind: Some(kind) }) = MessageContent::decode(content) else {
+        return;
+    };
+    match kind {
+        Kind::Attack(_) => combat::start(player, tick, Attack::Requested),
+        Kind::Move(Move { x, y }) if from_client => {
+            if let Some(npc) = &mut player.npc {
+                (npc.home_x, npc.home_y, npc.ticks) = (x, y, 0);
+            }
+        }
+        effect if !from_client => combat::receive(player, effect, tick),
+        _ => {}
+    }
+}

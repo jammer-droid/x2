@@ -1,8 +1,10 @@
 //! visualizer 게임. node 바이너리가 게임을, map 바이너리가 맵을 여기서 가져다 쓴다(docs/adr/0015, 0017).
 
+mod behavior;
 mod combat;
 pub mod map;
 mod movement;
+mod request;
 pub mod visualizer;
 
 /// tools/protogen이 생성한다. 손으로 고치지 않는다.

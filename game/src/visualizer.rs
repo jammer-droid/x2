@@ -1,38 +1,33 @@
 //! visualizer 게임: 플레이어가 입력이 가리킨 방향으로 걷고, NPC가 집 둘레를, 몬스터가 사냥터 안을 돌아다닌다. 맵의 막힌 칸으로는 걷지 못한다.
 //! 플레이어가 몬스터를 치면 몬스터가 HP를 잃고, 죽으면 잠깐 뒤 사냥터 안에서 되살아난다. 잡은 플레이어는 경험치를 얻는다.
 
-use prost::Message;
 use prost::bytes::Bytes;
-use x2::SIM_TICK;
 use x2::world::{Game, View};
 
-use crate::combat::{self, Attack, MONSTER_REACH, REACH};
-use crate::map::hash;
-use crate::movement::{Movement, SPEED, WORLD, toward, try_step};
-use crate::proto::message_content::Kind;
-use crate::proto::{Direction, MessageContent, Move, Npc, Player, PlayerInput};
+use crate::behavior::{self, Action};
+use crate::combat::{self, Attack};
+use crate::proto::Player;
+use crate::request;
 
 #[cfg(test)]
 use crate::{
-    combat::{KILL_EXP, MONSTER_PREPARE_TICKS, damage, kill},
+    behavior::NPC_SPEED,
+    combat::{KILL_EXP, MONSTER_PREPARE_TICKS, REACH, damage, kill},
     map::{START, blocked},
-    proto::Monster,
+    movement::SPEED,
+    proto::{Direction, MessageContent, Monster, Move, Npc, PlayerInput, message_content::Kind},
 };
+#[cfg(test)]
+use prost::Message;
+#[cfg(test)]
+use x2::SIM_TICK;
 
 /// 가득 찬 HP. 플레이어, NPC, 몬스터가 모두 이만큼으로 생기고 되살아난다. 맵 파일에 실어 클라이언트가 HP 막대를 그린다.
 pub(crate) const MAX_HP: u32 = 30;
 /// 경험치 막대 한 줄을 채우는 경험치
 pub(crate) const EXP_SEGMENT: u32 = 100;
-/// NPC가 걷는 속도
-const NPC_SPEED: f32 = 2.0;
 /// NPC는 집에서 가로나 세로로 이 칸 수를 넘게 벗어나면 집 쪽으로 돌아선다.
 pub(crate) const NPC_ROAM: f32 = 8.0;
-/// 몬스터가 걷는 속도
-const MONSTER_SPEED: f32 = 1.5;
-/// NPC가 몬스터를 보고 몬스터가 때린 entity를 쫓는 거리. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다.
-const CHASE_RANGE: f32 = 6.0;
-/// 쫓는 몬스터는 플레이어와 가로세로 모두 이 칸 수 안이면 멈춘다.
-const HOLD: f32 = 1.0;
 /// 사냥터들. (x0, y0, x1, y1)이고 양 끝을 포함한다.
 /// 마을과 겹치지 않고, 안에 막힌 칸이 없다(game/src/map.rs). 처음 둘은 기본 구역 배치(2×2)의 경계 x = 500과 y = 500에 걸쳐, 몬스터가 구역을 넘나든다.
 /// 마지막은 시작 지점의 마을 바로 위여서 시작하고 곧 닿는다.
@@ -49,8 +44,6 @@ pub struct Visualizer;
 impl Game for Visualizer {
     type State = Player;
 
-    /// 클라이언트가 요청하면 내용에서 종류와 캐릭터 스프라이트 번호를 읽어, NPC면 spawn 위치가 집인 NPC를, 아니면 아래를 보고 서 있는 플레이어를 만든다.
-    /// NPC의 난수는 위치에서 정해 자리가 다른 NPC는 다르게 돌아다닌다. spawn 목록이 요청하면 내용에 적힌 entity를 만든다. 모두 HP가 찬 채로 생긴다.
     fn spawn(
         &mut self,
         x: f32,
@@ -59,70 +52,17 @@ impl Game for Visualizer {
         from_client: bool,
         nickname: String,
     ) -> Player {
-        let request = Player::decode(content).unwrap_or_default();
-        let mut player = if !from_client {
-            request
-        } else if request.npc.is_some() {
-            Player {
-                sprite: request.sprite,
-                npc: Some(Npc {
-                    home_x: x,
-                    home_y: y,
-                    ticks: 0,
-                    seed: hash(x.to_bits() as i32, y.to_bits() as i32) | 1,
-                }),
-                ..Default::default()
-            }
-        } else {
-            Player {
-                facing: Direction::Down as i32,
-                sprite: request.sprite,
-                ..Default::default()
-            }
-        };
-        player.nickname = nickname;
-        player.hp = MAX_HP;
-        player
+        request::spawn(x, y, content, from_client, nickname)
     }
 
-    /// 입력의 방향을 플레이어에 적고, 걸으면 그쪽을 본다. 풀지 못한 입력은 버린다.
     fn input(&mut self, player: &mut Player, content: Bytes) {
-        if let Ok(input) = PlayerInput::decode(content) {
-            player.direction = input.direction;
-            if input.direction != Direction::None as i32 {
-                player.facing = input.direction;
-            }
-        }
+        request::input(player, content)
     }
 
-    /// 클라이언트는 공격 메시지와, NPC에게 이동 메시지만 보낼 수 있다. 공격 메시지를 받으면 tick부터 ATTACK_TICKS 동안 공격한다. 공격이 끝나기 전이나 죽은 동안 닿은 것은 버린다.
-    /// 이동 메시지를 받은 NPC는 집을 그 자리로 바꾼다. 피해 메시지를 받으면 HP를 DAMAGE만큼 잃고, 0이 되면 죽어 RESPAWN_TICKS 뒤에 되살아난다. 죽었거나 무적인 동안 닿은 피해는 버린다.
-    /// 몬스터는 피해 메시지의 때린 entity를 쫓는 대상으로 적는다. 결과 메시지를 받으면 그 경험치를 더한다. 풀지 못한 내용은 버린다.
     fn message(&mut self, player: &mut Player, content: Bytes, from_client: bool, tick: u64) {
-        let Ok(MessageContent { kind: Some(kind) }) = MessageContent::decode(content) else {
-            return;
-        };
-        match kind {
-            Kind::Attack(_) => combat::start(player, tick, Attack::Requested),
-            Kind::Move(Move { x, y }) if from_client => {
-                if let Some(npc) = &mut player.npc {
-                    (npc.home_x, npc.home_y, npc.ticks) = (x, y, 0);
-                }
-            }
-            effect if !from_client => combat::receive(player, effect, tick),
-            _ => {}
-        }
+        request::message(player, content, from_client, tick)
     }
 
-    /// 죽은 entity는 되살아나는 tick까지 서 있고, 그 tick에 HP를 채운다. 몬스터는 자기 사냥터 안의 아무 데서나 쫓는 대상 없이,
-    /// NPC는 집 둘레의 막히지 않은 자리에서, 플레이어는 맵의 시작 지점에서 되살아난다. 몬스터는 죽은 tick에 마지막으로 때린 entity에게 결과 메시지를 보낸다.
-    /// 공격을 시작한 tick에는 보는 쪽 앞의 REACH 안에서 살아 있는 몬스터마다 피해 메시지를 보낸다.
-    /// 적힌 방향으로 걷고 월드 끝(0, WORLD_MAX)에서 멈춘다. 한 걸음이 닿을 자리가 막힌 칸이면 걷지 않는다.
-    /// NPC는 다른 NPC와 겹칠 걸음을 걷지 않지만, 이미 겹친 상대에게서 멀어질 수 있다. 걷는 동안은 걷는 쪽을 본다.
-    /// NPC와 몬스터는 걸음이나 서 있기가 끝나면 다음 것을 고른다. 걸은 뒤에는 서고, 선 뒤에는 한 방향으로 걷는다.
-    /// 집에서 NPC_ROAM 밖의 NPC는 서지 않고 집 쪽으로 걷고, 그쪽 걸음이 막힌 칸이나 다른 NPC에 막히면 비켜 걷는다.
-    /// 쫓는 몬스터는 CHASE_RANGE 안에 대상이 살아 있으면 사냥터 밖이라도 한 칸 앞까지 걸어가 서서 공격한다.
-    /// 대상을 놓치면 사냥터로 돌아와 그 안에서만 돌아다닌다.
     fn step(
         &mut self,
         id: u32,
@@ -132,159 +72,23 @@ impl Game for Visualizer {
         view: &View<Player>,
         out: &mut Vec<(u32, Bytes)>,
     ) {
-        let tick = view.tick();
         if combat::step(id, x, y, player, view, out) {
             return;
         }
-        let dt = SIM_TICK.as_secs_f32();
-        let mut stride = SPEED * dt;
-        let mut movement = Movement::Player(id);
-        let walking = player.direction();
-        if let Some(npc) = &mut player.npc {
-            stride = NPC_SPEED * dt;
-            movement = Movement::Npc(id);
-            let from = (*x, *y);
-            let open = |direction| try_step(from, direction, stride, movement, view).is_some();
-            let nearest = view
-                .near(*x, *y, CHASE_RANGE)
-                .filter(|(_, _, _, p)| p.monster.is_some() && p.hp > 0)
-                .map(|(target, tx, ty, _)| {
-                    let (dx, dy) = (tx - *x, ty - *y);
-                    (dx * dx + dy * dy, target, dx, dy)
-                })
-                .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-            if let Some((distance2, target, dx, dy)) = nearest {
-                let direction = heading(dx, dy);
-                let (hx, hy) = (npc.home_x - *x, npc.home_y - *y);
-                npc.ticks = 0;
-                if distance2 <= REACH * REACH && hx.abs().max(hy.abs()) <= NPC_ROAM {
-                    combat::start(
-                        player,
-                        tick,
-                        Attack::Npc {
-                            id,
-                            target,
-                            direction,
-                            out,
-                        },
-                    );
-                    return;
-                }
-                let (mx, my) = toward(direction);
-                player.direction =
-                    if (hx - mx * stride).abs().max((hy - my * stride).abs()) > NPC_ROAM {
-                        homeward(hx, hy, walking, open)
-                    } else {
-                        direction
-                    } as i32;
-            } else {
-                let (hx, hy) = (npc.home_x - *x, npc.home_y - *y);
-                if hx.abs().max(hy.abs()) > NPC_ROAM {
-                    npc.ticks = 0;
-                    player.direction = homeward(hx, hy, walking, open) as i32;
-                } else {
-                    if npc.ticks == 0 {
-                        // 같은 자리에 spawn해 seed가 같은 NPC도 서로 다른 걸음을 고른다.
-                        npc.seed = npc.seed.wrapping_add(id);
-                        xorshift(&mut npc.seed);
-                        (player.direction, npc.ticks) =
-                            if player.direction != Direction::None as i32 {
-                                (Direction::None as i32, 20 + npc.seed % 61)
-                            } else {
-                                (1 + (npc.seed >> 8) as i32 % 4, 20 + npc.seed % 41)
-                            };
-                    }
-                    npc.ticks -= 1;
-                }
-            }
+        match behavior::decide(id, (*x, *y), player, view) {
+            Action::Step(to) => (*x, *y) = to,
+            Action::Strike { target, direction } => combat::start(
+                player,
+                view.tick(),
+                Attack::Npc {
+                    id,
+                    target,
+                    direction,
+                    out,
+                },
+            ),
+            Action::PrepareStrike => combat::start(player, view.tick(), Attack::Monster),
         }
-        let mut attack_if_stopped = None;
-        if let Some(monster) = &mut player.monster {
-            movement = Movement::Monster(WORLD);
-            stride = MONSTER_SPEED * dt;
-            let chased = monster.target.and_then(|target| {
-                view.near(*x, *y, CHASE_RANGE)
-                    .find(|&(id, _, _, other)| id == target && other.hp > 0)
-            });
-            if let Some((_, tx, ty, _)) = chased {
-                let (dx, dy) = (tx - *x, ty - *y);
-                player.direction = heading(dx, dy) as i32;
-                stride = (dx.abs().max(dy.abs()) - HOLD).clamp(0.0, stride);
-                attack_if_stopped = Some((dx, dy));
-            } else {
-                monster.target = None;
-                let ground = GROUNDS[monster.ground as usize];
-                let (gx, gy) = (x.clamp(ground.0, ground.2), y.clamp(ground.1, ground.3));
-                if (gx, gy) != (*x, *y) {
-                    player.direction = heading(gx - *x, gy - *y) as i32;
-                } else {
-                    movement = Movement::Monster(ground);
-                    if monster.ticks == 0 {
-                        xorshift(&mut monster.seed);
-                        (player.direction, monster.ticks) =
-                            if player.direction != Direction::None as i32 {
-                                (Direction::None as i32, 20 + monster.seed % 61)
-                            } else {
-                                (1 + (monster.seed >> 8) as i32 % 4, 20 + monster.seed % 41)
-                            };
-                    }
-                    monster.ticks -= 1;
-                }
-            }
-        }
-        if player.direction != Direction::None as i32 {
-            player.facing = player.direction;
-        }
-        let from = (*x, *y);
-        let to = try_step(from, player.direction(), stride, movement, view).unwrap_or(from);
-        if to == from {
-            if let Some((dx, dy)) = attack_if_stopped {
-                player.direction = Direction::None as i32;
-                if dx.hypot(dy) <= MONSTER_REACH {
-                    combat::start(player, tick, Attack::Monster);
-                }
-            }
-            return;
-        }
-        (*x, *y) = to;
-    }
-}
-
-/// (dx, dy) 쪽에 가장 가까운 방향. 가로와 세로 가운데 더 먼 쪽이다.
-fn heading(dx: f32, dy: f32) -> Direction {
-    if dx.abs() > dy.abs() {
-        if dx > 0.0 {
-            Direction::Right
-        } else {
-            Direction::Left
-        }
-    } else if dy > 0.0 {
-        Direction::Up
-    } else {
-        Direction::Down
-    }
-}
-
-/// 집까지 (hx, hy) 남은 NPC가 걸을 방향. 가로와 세로 가운데 더 먼 쪽이고, 그쪽 걸음이 open이 아니면 다른 축으로 비켜 걷는다.
-/// 지난 tick에 걸은 walking이 비키던 쪽이고 open이면 그쪽을 이어 간다. 다른 축으로 남은 거리가 작아도 위아래로 떨며 막힌 칸 앞에 서지 않게 하려는 것이다.
-/// 처음 비킬 때는 다른 축의 집 쪽을, 그쪽도 open이 아니면 반대쪽을 고른다.
-fn homeward(hx: f32, hy: f32, walking: Direction, open: impl Fn(Direction) -> bool) -> Direction {
-    let direction = heading(hx, hy);
-    if open(direction) {
-        return direction;
-    }
-    let (toward_home, away) = match (toward(direction).0 != 0.0, hy < 0.0, hx < 0.0) {
-        (true, true, _) => (Direction::Down, Direction::Up),
-        (true, false, _) => (Direction::Up, Direction::Down),
-        (false, _, true) => (Direction::Left, Direction::Right),
-        (false, _, false) => (Direction::Right, Direction::Left),
-    };
-    if (walking == toward_home || walking == away) && open(walking) {
-        walking
-    } else if open(toward_home) {
-        toward_home
-    } else {
-        away
     }
 }
 
