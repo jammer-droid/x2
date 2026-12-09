@@ -2,11 +2,13 @@ use prost::Message;
 use prost::bytes::Bytes;
 use x2::world::{View, WORLD_MAX};
 
+use crate::map::ground_bounds;
 use crate::map::{START, blocked};
 use crate::movement::{Movement, WORLD, toward, try_step};
 use crate::proto::message_content::Kind;
+use crate::proto::player::Kind as EntityKind;
 use crate::proto::{Damage, Direction, Kill, MessageContent, Player};
-use crate::visualizer::{GROUNDS, MAX_HP, NPC_ROAM, xorshift};
+use crate::visualizer::{MAX_HP, NPC_ROAM, xorshift};
 
 /// 플레이어와 NPC의 공격이 닿는 반경. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다(docs/adr/0022).
 pub(crate) const REACH: f32 = 2.0;
@@ -88,7 +90,7 @@ pub(crate) fn start(player: &mut Player, tick: u64, attack: Attack<'_>) {
 
 fn start_attack(player: &mut Player, tick: u64, prepare_ticks: u64) {
     player.attack_hit_at = Some(tick + prepare_ticks);
-    if let Some(monster) = &mut player.monster {
+    if let Some(EntityKind::Monster(monster)) = &mut player.kind {
         monster.attack_target = monster.target;
     }
 }
@@ -107,7 +109,7 @@ fn apply_damage(player: &mut Player, damage: Damage, tick: u64) {
     }
     player.hp = player.hp.saturating_sub(DAMAGE);
     let preparing = attack_phase(player, tick) == AttackPhase::Preparing;
-    if let Some(monster) = &mut player.monster {
+    if let Some(EntityKind::Monster(monster)) = &mut player.kind {
         // 같은 tick의 취소는 메시지 순서가 아니라 공격자 id로 밀릴 쪽을 정한다.
         let pending = monster.knockback() != Direction::None;
         if player.hp == 0 || !pending || Some(damage.from) < monster.target {
@@ -138,7 +140,7 @@ fn respawn_if_due(player: &mut Player, tick: u64) -> bool {
         return false;
     }
     player.hp = MAX_HP;
-    if let Some(monster) = &mut player.monster {
+    if let Some(EntityKind::Monster(monster)) = &mut player.kind {
         monster.target = None;
     }
     true
@@ -156,18 +158,18 @@ pub(crate) fn step(
     let tick = view.tick();
     if player.hp == 0 {
         if died_this_tick(player, tick)
-            && let Some(target) = player.monster.as_ref().and_then(|m| m.target)
+            && let Some(target) = player.monster().and_then(|m| m.target)
         {
             out.push((target, kill()));
         }
         if respawn_if_due(player, tick) {
-            if let Some(monster) = &mut player.monster {
-                let (x0, y0, x1, y1) = GROUNDS[monster.ground as usize];
+            if let Some(EntityKind::Monster(monster)) = &mut player.kind {
+                let (x0, y0, x1, y1) = ground_bounds(monster.ground);
                 xorshift(&mut monster.seed);
                 *x = x0 + (monster.seed % 1001) as f32 / 1000.0 * (x1 - x0);
                 xorshift(&mut monster.seed);
                 *y = y0 + (monster.seed % 1001) as f32 / 1000.0 * (y1 - y0);
-            } else if let Some(npc) = &mut player.npc {
+            } else if let Some(EntityKind::Npc(npc)) = &mut player.kind {
                 const SIDE: u32 = 2 * NPC_ROAM as u32 + 1;
                 xorshift(&mut npc.seed);
                 let start = npc.seed % (SIDE * SIDE);
@@ -188,7 +190,7 @@ pub(crate) fn step(
     }
 
     let phase = attack_phase(player, tick);
-    if let Some(monster) = &mut player.monster {
+    if let Some(EntityKind::Monster(monster)) = &mut player.kind {
         let direction = monster.knockback();
         if direction != Direction::None {
             monster.knockback = Direction::None as i32;
@@ -285,7 +287,7 @@ mod tests {
         for (tick, expected) in [(109, Idle), (110, Hit), (111, Recovering)] {
             let mut monster = Player {
                 hp: MAX_HP,
-                monster: Some(Monster::default()),
+                kind: Some(EntityKind::Monster(Monster::default())),
                 ..Default::default()
             };
             start_attack(&mut monster, 100, 10);
@@ -298,7 +300,7 @@ mod tests {
     fn monster_respawns_at_the_deadline_without_a_chase_target() {
         let mut monster = Player {
             hp: 1,
-            monster: Some(Monster::default()),
+            kind: Some(EntityKind::Monster(Monster::default())),
             ..Player::default()
         };
         apply_damage(&mut monster, hit(7), 100);
@@ -306,7 +308,7 @@ mod tests {
         assert_eq!(monster.hp, 0);
         assert!(respawn_if_due(&mut monster, 160));
         assert_eq!(monster.hp, 30);
-        assert_eq!(monster.monster.as_ref().unwrap().target, None);
+        assert_eq!(monster.monster().unwrap().target, None);
         assert!(!respawn_if_due(&mut monster, 161));
     }
 
@@ -327,7 +329,7 @@ mod tests {
     fn lethal_hit_marks_only_its_tick_and_keeps_the_killer() {
         let mut monster = Player {
             hp: 3,
-            monster: Some(Monster::default()),
+            kind: Some(EntityKind::Monster(Monster::default())),
             ..Player::default()
         };
         apply_damage(&mut monster, hit(4), 100);
@@ -336,6 +338,6 @@ mod tests {
         assert_eq!(monster.hp, 0);
         assert!(died_this_tick(&monster, 100));
         assert!(!died_this_tick(&monster, 101));
-        assert_eq!(monster.monster.unwrap().target, Some(4));
+        assert_eq!(monster.monster().unwrap().target, Some(4));
     }
 }

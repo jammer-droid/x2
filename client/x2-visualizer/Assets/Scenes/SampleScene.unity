@@ -494,7 +494,8 @@ MonoBehaviour:
   - {fileID: 2800000, guid: c111706fa03f5f4b66d4b723ea83a569, type: 3}
   - {fileID: 2800000, guid: 7e468d30c1c71d51e6a956f901966e83, type: 3}
   - {fileID: 2800000, guid: 7c3aa5647f17a725bfc7b836fa73d3af, type: 3}
-  monsterPicture: {fileID: 2800000, guid: 7d5d51b647f341cd863ee819c0746867, type: 3}
+  monsterPictures:
+  - {fileID: 2800000, guid: 7d5d51b647f341cd863ee819c0746867, type: 3}
   slash: {fileID: 2800000, guid: b70d06ea14f24672a22ef1c6351ace9b, type: 3}
   slashSound: {fileID: 8300000, guid: 4f74361db5299426297ce3ce08885456, type: 3}
   hitSound: {fileID: 8300000, guid: 7b008b866e45b48eba2515f848e50a52, type: 3}

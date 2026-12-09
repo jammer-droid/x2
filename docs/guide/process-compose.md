@@ -49,7 +49,7 @@ process-compose down
 
 ## 맵과 spawn 목록
 
-맵이나 NPC·몬스터 배치를 바꿨을 때 `cargo run --bin map`을 실행한다. 맵은 `config/map.bin`으로, spawn 목록은 `config/spawns.bin`으로 쓴다. gw는 맵 파일을 클라이언트에 보내고([ADR 0017](../adr/0017-gw-sends-the-map-file-to-a-client-on-connect.md)), hub는 시작할 때 spawn 목록을 읽는다([ADR 0021](../adr/0021-game-spawns-come-from-a-file-hub-reads-at-start.md)).
+사냥터를 늘릴 때는 `game/src/map.rs`의 사냥터 목록에 한 줄을 더한다. 사냥터나 타일, NPC 배치를 바꾼 뒤 `cargo run --bin map`을 실행한다. 맵은 `config/map.bin`으로, spawn 목록은 `config/spawns.bin`으로 쓴다. gw는 맵 파일을 클라이언트에 보내고([ADR 0017](../adr/0017-gw-sends-the-map-file-to-a-client-on-connect.md)), hub는 시작할 때 spawn 목록을 읽는다([ADR 0021](../adr/0021-game-spawns-come-from-a-file-hub-reads-at-start.md)).
 
 ## 로그
 

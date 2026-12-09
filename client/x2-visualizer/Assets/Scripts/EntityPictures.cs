@@ -6,17 +6,17 @@ using X2.Visualizer;
 public sealed class EntityPictures
 {
     internal enum Kind { Player, Npc, Monster }
-    readonly Sprite[][] ninjas, characters;
-    readonly Sprite[] monster, slashes;
+    readonly Sprite[][] ninjas, characters, monsters;
+    readonly Sprite[] slashes;
     readonly Font nameFont;
     readonly Sprite bar;
 
-    public EntityPictures(Sprite[][] ninjas, Sprite[][] characters, Sprite[] monster, Sprite[] slashes, Sprite bar, Font nameFont)
+    public EntityPictures(Sprite[][] ninjas, Sprite[][] characters, Sprite[][] monsters, Sprite[] slashes, Sprite bar, Font nameFont)
     {
         this.nameFont = nameFont;
         this.ninjas = ninjas;
         this.characters = characters;
-        this.monster = monster;
+        this.monsters = monsters;
         this.slashes = slashes;
         this.bar = bar;
     }
@@ -24,10 +24,10 @@ public sealed class EntityPictures
     Sprite[] NinjaSheet(uint sprite) => ninjas[sprite % ninjas.Length];
     public Sprite Preview(uint sprite) => NinjaSheet(sprite)[0];
 
-    public Picture Create(uint id, Player player, MapView view, Transform map) => player switch
+    public Picture Create(uint id, Player player, MapView view, Transform map) => player.KindCase switch
     {
-        { Monster: not null } => new Picture(id, player, Kind.Monster, view, map, monster, null, bar, nameFont),
-        { Npc: not null } => new Picture(id, player, Kind.Npc, view, map, characters[id % characters.Length], slashes, bar, nameFont),
+        Player.KindOneofCase.Monster => new Picture(id, player, Kind.Monster, view, map, monsters[player.Sprite], null, bar, nameFont),
+        Player.KindOneofCase.Npc => new Picture(id, player, Kind.Npc, view, map, characters[id % characters.Length], slashes, bar, nameFont),
         _ => new Picture(id, player, Kind.Player, view, map, NinjaSheet(player.Sprite), slashes, bar, nameFont),
     };
 

@@ -16,8 +16,10 @@ message Player {
   string nickname = 11;
   uint32 sprite = 12;
   Direction direction = 1;
-  Npc npc = 2; // 있으면 NPC다
-  Monster monster = 3; // 있으면 몬스터다
+  oneof kind { // 비었으면 플레이어다
+    Npc npc = 2;
+    Monster monster = 3;
+  }
   Direction facing = 4; // 보는 쪽. 마지막으로 걸은 쪽이고 쫓는 몬스터는 대상 쪽이다. 플레이어는 걷기 전에 아래다. 공격은 이쪽 앞을 친다
   uint32 hp = 6; // 0이면 죽어 있다. 죽은 entity는 움직이지 않고 맞지 않는다
   uint64 respawn_at = 7; // 죽었으면 되살아나는 tick 번호
@@ -37,11 +39,12 @@ message Npc {
 // 몬스터가 돌아다니고 쫓는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
 // 몬스터는 사냥터 안에서 돌아다니지만 대상을 쫓으면 밖으로 나가고, 놓치면 사냥터로 돌아온다.
 message Monster {
-  uint32 ground = 1; // 사냥터 번호. GROUNDS에서의 순서다
+  uint32 ground = 1; // 사냥터 id
   uint32 ticks = 2; // 지금 걸음이나 서 있기가 남은 tick 수
   uint32 seed = 3; // 다음 걸음을 고르는 난수의 상태
   optional uint32 target = 4; // 마지막으로 때려서 쫓고 있는 entity의 id
   optional uint32 attack_target = 5; // 준비를 시작할 때의 대상. 쫓는 대상이 바뀌어도 같은 대상을 친다
+  MonsterSpecies species = 7;
   Direction knockback = 6; // 피해를 받은 tick의 step에서 한 번 밀릴 쪽
 }
 
@@ -113,12 +116,30 @@ message TileSpec {
   uint32 blocked_cells = 6;
 }
 
+// 공격 방식과 능력치를 정한다. 그림 번호와는 독립이다.
+enum MonsterSpecies {
+  MONSTER_SPECIES_MELEE = 0;
+}
+
+// 양 끝을 포함하는 사냥터와 그 안에 사는 몬스터.
+message HuntingGround {
+  uint32 id = 1;
+  float x0 = 2;
+  float y0 = 3;
+  float x1 = 4;
+  float y1 = 5;
+  MonsterSpecies species = 6;
+  uint32 sprite = 7;
+  uint32 count = 8;
+}
+
 // 맵. Map.content에 싣는 맵 파일의 내용이다(0017).
 // kinds에는 타일 종류마다 항목이 하나씩 있다. 맵 생성(game/src/map.rs)의 표가 원본이다.
 // tiles는 width × height 바이트이고, (x, y) 칸의 타일 종류가 y × width + x번째 바이트다.
 // 크기와 시작 지점도 맵 생성의 값이 원본이다. 크기는 월드 크기라 클라이언트가 월드 끝으로 쓴다.
 // 걸음 속도와 sim tick과 공격 사이의 tick 수와 가득 찬 HP는 맵 생성이 서버 코드에서 읽어 싣는다. 클라이언트가 예측과 그림에 서버와 같은 값을 쓴다.
 message MapContent {
+  repeated HuntingGround grounds = 14;
   repeated TileSpec kinds = 1;
   bytes tiles = 2;
   uint32 width = 3; // 가로 칸 수

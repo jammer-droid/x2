@@ -231,6 +231,15 @@ public class MapViewTests
     });
 
     [Test]
+    public void ReadsHuntingGroundsFromTheReceivedMap()
+    {
+        var extra = new HuntingGround { Id = 72, X0 = 140, Y0 = 170, X1 = 180, Y1 = 190, Sprite = 3, Count = 2 };
+        var content = new MapContent { Grounds = { new HuntingGround { Id = 8 }, extra } };
+        var view = new MapView(MapContent.Parser.ParseFrom(content.ToByteArray()));
+        Assert.AreEqual(extra, view.Grounds.Single(g => g.Id == 72));
+    }
+
+    [Test]
     public void WalkThroughTheShippedGateStopsOnlyAtTheTwoBottomPillars()
     {
         var path = System.IO.Path.Combine(UnityEngine.Application.dataPath, "../../../config/map.bin");
