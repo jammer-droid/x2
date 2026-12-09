@@ -24,80 +24,81 @@ namespace X2.Visualizer {
     static VisualizerReflection() {
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
-            "ChB2aXN1YWxpemVyLnByb3RvEg14Mi52aXN1YWxpemVyIvMCCgZQbGF5ZXIS",
+            "ChB2aXN1YWxpemVyLnByb3RvEg14Mi52aXN1YWxpemVyIqQDCgZQbGF5ZXIS",
             "EAoIbmlja25hbWUYCyABKAkSDgoGc3ByaXRlGAwgASgNEisKCWRpcmVjdGlv",
             "bhgBIAEoDjIYLngyLnZpc3VhbGl6ZXIuRGlyZWN0aW9uEiEKA25wYxgCIAEo",
             "CzISLngyLnZpc3VhbGl6ZXIuTnBjSAASKQoHbW9uc3RlchgDIAEoCzIWLngy",
             "LnZpc3VhbGl6ZXIuTW9uc3RlckgAEiMKBGl0ZW0YDSABKAsyEy54Mi52aXN1",
-            "YWxpemVyLkl0ZW1IABIoCgZmYWNpbmcYBCABKA4yGC54Mi52aXN1YWxpemVy",
-            "LkRpcmVjdGlvbhIKCgJocBgGIAEoDRISCgpyZXNwYXduX2F0GAcgASgEEgsK",
-            "A2V4cBgIIAEoDRIaChJpbnZ1bG5lcmFibGVfdW50aWwYCSABKAQSGgoNYXR0",
-            "YWNrX2hpdF9hdBgKIAEoBEgBiAEBQgYKBGtpbmRCEAoOX2F0dGFja19oaXRf",
-            "YXQiaQoDTnBjEg4KBmhvbWVfeBgBIAEoAhIOCgZob21lX3kYAiABKAISDQoF",
-            "dGlja3MYAyABKA0SDAoEc2VlZBgEIAEoDRIlCgZwYXRyb2wYBSABKAsyFS54",
-            "Mi52aXN1YWxpemVyLlBhdHJvbCI2CgZQYXRyb2wSDQoFcm91dGUYASABKA0S",
-            "DAoEbmV4dBgCIAEoDRIPCgdqb2luaW5nGAMgASgIIogCCgdNb25zdGVyEg4K",
-            "Bmdyb3VuZBgBIAEoDRINCgV0aWNrcxgCIAEoDRIMCgRzZWVkGAMgASgNEhMK",
-            "BnRhcmdldBgEIAEoDUgAiAEBEhoKDWF0dGFja190YXJnZXQYBSABKA1IAYgB",
-            "ARIuCgdzcGVjaWVzGAcgASgOMh0ueDIudmlzdWFsaXplci5Nb25zdGVyU3Bl",
-            "Y2llcxIrCglrbm9ja2JhY2sYBiABKA4yGC54Mi52aXN1YWxpemVyLkRpcmVj",
-            "dGlvbhIlCgZpbXBhY3QYCCABKAsyFS54Mi52aXN1YWxpemVyLkltcGFjdEIJ",
-            "CgdfdGFyZ2V0QhAKDl9hdHRhY2tfdGFyZ2V0Ih4KBkltcGFjdBIJCgF4GAEg",
-            "ASgCEgkKAXkYAiABKAIiEwoESXRlbRILCgNhZ2UYASABKA0iOgoLUGxheWVy",
-            "SW5wdXQSKwoJZGlyZWN0aW9uGAEgASgOMhgueDIudmlzdWFsaXplci5EaXJl",
-            "Y3Rpb24i2QEKDk1lc3NhZ2VDb250ZW50EicKBmF0dGFjaxgBIAEoCzIVLngy",
-            "LnZpc3VhbGl6ZXIuQXR0YWNrSAASJwoGZGFtYWdlGAIgASgLMhUueDIudmlz",
-            "dWFsaXplci5EYW1hZ2VIABIjCgRraWxsGAMgASgLMhMueDIudmlzdWFsaXpl",
-            "ci5LaWxsSAASIwoEbW92ZRgEIAEoCzITLngyLnZpc3VhbGl6ZXIuTW92ZUgA",
-            "EiMKBGhlYWwYBSABKAsyEy54Mi52aXN1YWxpemVyLkhlYWxIAEIGCgRraW5k",
-            "IggKBkF0dGFjayIGCgRIZWFsIlAKBkRhbWFnZRIMCgRmcm9tGAEgASgNEigK",
-            "BmZhY2luZxgCIAEoDjIYLngyLnZpc3VhbGl6ZXIuRGlyZWN0aW9uEg4KBmFt",
-            "b3VudBgDIAEoDSITCgRLaWxsEgsKA2V4cBgBIAEoDSIcCgRNb3ZlEgkKAXgY",
-            "ASABKAISCQoBeRgCIAEoAiKQAQoIVGlsZVNwZWMSJQoEa2luZBgBIAEoDjIX",
-            "LngyLnZpc3VhbGl6ZXIuVGlsZUtpbmQSDQoFd2lkdGgYAiABKA0SDgoGaGVp",
-            "Z2h0GAMgASgNEicKBmdyb3VuZBgEIAEoDjIXLngyLnZpc3VhbGl6ZXIuVGls",
-            "ZUtpbmQSFQoNYmxvY2tlZF9jZWxscxgGIAEoDSKZAQoLTW9uc3RlclNwZWMS",
-            "LAoGYXR0YWNrGAEgASgOMhwueDIudmlzdWFsaXplci5Nb25zdGVyQXR0YWNr",
-            "Eg4KBnJhZGl1cxgCIAEoAhIVCg1wcmVwYXJlX3RpY2tzGAMgASgEEg4KBmRh",
-            "bWFnZRgEIAEoDRIOCgZtYXhfaHAYBSABKA0SFQoNcmVzcGF3bl90aWNrcxgG",
-            "IAEoBCKaAQoNSHVudGluZ0dyb3VuZBIKCgJpZBgBIAEoDRIKCgJ4MBgCIAEo",
-            "AhIKCgJ5MBgDIAEoAhIKCgJ4MRgEIAEoAhIKCgJ5MRgFIAEoAhIuCgdzcGVj",
-            "aWVzGAYgASgOMh0ueDIudmlzdWFsaXplci5Nb25zdGVyU3BlY2llcxIOCgZz",
-            "cHJpdGUYByABKA0SDQoFY291bnQYCCABKA0iIAoIV2F5cG9pbnQSCQoBeBgB",
-            "IAEoAhIJCgF5GAIgASgCIjYKC1BhdHJvbFJvdXRlEicKBnBvaW50cxgBIAMo",
-            "CzIXLngyLnZpc3VhbGl6ZXIuV2F5cG9pbnQihAMKCk1hcENvbnRlbnQSLQoH",
-            "Z3JvdW5kcxgOIAMoCzIcLngyLnZpc3VhbGl6ZXIuSHVudGluZ0dyb3VuZBIq",
-            "CgZyb3V0ZXMYECADKAsyGi54Mi52aXN1YWxpemVyLlBhdHJvbFJvdXRlEiYK",
-            "BWtpbmRzGAEgAygLMhcueDIudmlzdWFsaXplci5UaWxlU3BlYxINCgV0aWxl",
-            "cxgCIAEoDBINCgV3aWR0aBgDIAEoDRIOCgZoZWlnaHQYBCABKA0SDwoHc3Rh",
-            "cnRfeBgFIAEoDRIPCgdzdGFydF95GAYgASgNEg0KBXNwZWVkGAcgASgCEhAK",
-            "CHNpbV90aWNrGAggASgCEhQKDGF0dGFja190aWNrcxgJIAEoDRIOCgZtYXhf",
-            "aHAYCiABKA0SEwoLZXhwX3NlZ21lbnQYCyABKA0SEwoLbnBjX3NwYWNpbmcY",
-            "DCABKAISLAoIbW9uc3RlcnMYDyADKAsyGi54Mi52aXN1YWxpemVyLk1vbnN0",
-            "ZXJTcGVjSgQIDRAOKm4KCURpcmVjdGlvbhISCg5ESVJFQ1RJT05fTk9ORRAA",
-            "EhAKDERJUkVDVElPTl9VUBABEhIKDkRJUkVDVElPTl9ET1dOEAISEgoORElS",
-            "RUNUSU9OX0xFRlQQAxITCg9ESVJFQ1RJT05fUklHSFQQBCrYAgoIVGlsZUtp",
-            "bmQSEwoPVElMRV9LSU5EX0dSQVNTEAASEgoOVElMRV9LSU5EX1JPQUQQARIT",
-            "Cg9USUxFX0tJTkRfV0FURVIQAhIUChBUSUxFX0tJTkRfRkxPV0VSEAMSEgoO",
-            "VElMRV9LSU5EX1RVRlQQBBISCg5USUxFX0tJTkRfQlVTSBAFEhIKDlRJTEVf",
-            "S0lORF9ST0NLEAYSEgoOVElMRV9LSU5EX1RSRUUQBxIWChJUSUxFX0tJTkRf",
-            "QklHX1RSRUUQCBITCg9USUxFX0tJTkRfSE9VU0UQCRISCg5USUxFX0tJTkRf",
-            "U0hPUBAKEhMKD1RJTEVfS0lORF9TVEFMTBALEhQKEFRJTEVfS0lORF9CQVJS",
-            "RUwQDBISCg5USUxFX0tJTkRfRkxBRxANEhQKEFRJTEVfS0lORF9TVEFUVUUQ",
-            "DhISCg5USUxFX0tJTkRfR0FURRAPKoEBCg5Nb25zdGVyU3BlY2llcxIZChVN",
-            "T05TVEVSX1NQRUNJRVNfTUVMRUUQABIaChZNT05TVEVSX1NQRUNJRVNfUkFO",
-            "R0VEEAESGAoUTU9OU1RFUl9TUEVDSUVTX0FSRUEQAhIeChpNT05TVEVSX1NQ",
-            "RUNJRVNfV09STERfQk9TUxADKl0KDU1vbnN0ZXJBdHRhY2sSGAoUTU9OU1RF",
-            "Ul9BVFRBQ0tfTUVMRUUQABIZChVNT05TVEVSX0FUVEFDS19SQU5HRUQQARIX",
-            "ChNNT05TVEVSX0FUVEFDS19BUkVBEAJiBnByb3RvMw=="));
+            "YWxpemVyLkl0ZW1IABIvCgpwcm9qZWN0aWxlGA4gASgLMhkueDIudmlzdWFs",
+            "aXplci5Qcm9qZWN0aWxlSAASKAoGZmFjaW5nGAQgASgOMhgueDIudmlzdWFs",
+            "aXplci5EaXJlY3Rpb24SCgoCaHAYBiABKA0SEgoKcmVzcGF3bl9hdBgHIAEo",
+            "BBILCgNleHAYCCABKA0SGgoSaW52dWxuZXJhYmxlX3VudGlsGAkgASgEEhoK",
+            "DWF0dGFja19oaXRfYXQYCiABKARIAYgBAUIGCgRraW5kQhAKDl9hdHRhY2tf",
+            "aGl0X2F0ImkKA05wYxIOCgZob21lX3gYASABKAISDgoGaG9tZV95GAIgASgC",
+            "Eg0KBXRpY2tzGAMgASgNEgwKBHNlZWQYBCABKA0SJQoGcGF0cm9sGAUgASgL",
+            "MhUueDIudmlzdWFsaXplci5QYXRyb2wiNgoGUGF0cm9sEg0KBXJvdXRlGAEg",
+            "ASgNEgwKBG5leHQYAiABKA0SDwoHam9pbmluZxgDIAEoCCLnAQoHTW9uc3Rl",
+            "chIOCgZncm91bmQYASABKA0SDQoFdGlja3MYAiABKA0SDAoEc2VlZBgDIAEo",
+            "DRITCgZ0YXJnZXQYBCABKA1IAIgBARIaCg1hdHRhY2tfdGFyZ2V0GAUgASgN",
+            "SAGIAQESLgoHc3BlY2llcxgHIAEoDjIdLngyLnZpc3VhbGl6ZXIuTW9uc3Rl",
+            "clNwZWNpZXMSKwoJa25vY2tiYWNrGAYgASgOMhgueDIudmlzdWFsaXplci5E",
+            "aXJlY3Rpb25CCQoHX3RhcmdldEIQCg5fYXR0YWNrX3RhcmdldEoECAgQCSJC",
+            "CgpQcm9qZWN0aWxlEg8KB3Nob290ZXIYASABKA0SCgoCZHgYAiABKAISCgoC",
+            "ZHkYAyABKAISCwoDYWdlGAQgASgNIhMKBEl0ZW0SCwoDYWdlGAEgASgNIjoK",
+            "C1BsYXllcklucHV0EisKCWRpcmVjdGlvbhgBIAEoDjIYLngyLnZpc3VhbGl6",
+            "ZXIuRGlyZWN0aW9uItkBCg5NZXNzYWdlQ29udGVudBInCgZhdHRhY2sYASAB",
+            "KAsyFS54Mi52aXN1YWxpemVyLkF0dGFja0gAEicKBmRhbWFnZRgCIAEoCzIV",
+            "LngyLnZpc3VhbGl6ZXIuRGFtYWdlSAASIwoEa2lsbBgDIAEoCzITLngyLnZp",
+            "c3VhbGl6ZXIuS2lsbEgAEiMKBG1vdmUYBCABKAsyEy54Mi52aXN1YWxpemVy",
+            "Lk1vdmVIABIjCgRoZWFsGAUgASgLMhMueDIudmlzdWFsaXplci5IZWFsSABC",
+            "BgoEa2luZCIICgZBdHRhY2siBgoESGVhbCJQCgZEYW1hZ2USDAoEZnJvbRgB",
+            "IAEoDRIoCgZmYWNpbmcYAiABKA4yGC54Mi52aXN1YWxpemVyLkRpcmVjdGlv",
+            "bhIOCgZhbW91bnQYAyABKA0iEwoES2lsbBILCgNleHAYASABKA0iHAoETW92",
+            "ZRIJCgF4GAEgASgCEgkKAXkYAiABKAIikAEKCFRpbGVTcGVjEiUKBGtpbmQY",
+            "ASABKA4yFy54Mi52aXN1YWxpemVyLlRpbGVLaW5kEg0KBXdpZHRoGAIgASgN",
+            "Eg4KBmhlaWdodBgDIAEoDRInCgZncm91bmQYBCABKA4yFy54Mi52aXN1YWxp",
+            "emVyLlRpbGVLaW5kEhUKDWJsb2NrZWRfY2VsbHMYBiABKA0imQEKC01vbnN0",
+            "ZXJTcGVjEiwKBmF0dGFjaxgBIAEoDjIcLngyLnZpc3VhbGl6ZXIuTW9uc3Rl",
+            "ckF0dGFjaxIOCgZyYWRpdXMYAiABKAISFQoNcHJlcGFyZV90aWNrcxgDIAEo",
+            "BBIOCgZkYW1hZ2UYBCABKA0SDgoGbWF4X2hwGAUgASgNEhUKDXJlc3Bhd25f",
+            "dGlja3MYBiABKAQimgEKDUh1bnRpbmdHcm91bmQSCgoCaWQYASABKA0SCgoC",
+            "eDAYAiABKAISCgoCeTAYAyABKAISCgoCeDEYBCABKAISCgoCeTEYBSABKAIS",
+            "LgoHc3BlY2llcxgGIAEoDjIdLngyLnZpc3VhbGl6ZXIuTW9uc3RlclNwZWNp",
+            "ZXMSDgoGc3ByaXRlGAcgASgNEg0KBWNvdW50GAggASgNIiAKCFdheXBvaW50",
+            "EgkKAXgYASABKAISCQoBeRgCIAEoAiI2CgtQYXRyb2xSb3V0ZRInCgZwb2lu",
+            "dHMYASADKAsyFy54Mi52aXN1YWxpemVyLldheXBvaW50IoQDCgpNYXBDb250",
+            "ZW50Ei0KB2dyb3VuZHMYDiADKAsyHC54Mi52aXN1YWxpemVyLkh1bnRpbmdH",
+            "cm91bmQSKgoGcm91dGVzGBAgAygLMhoueDIudmlzdWFsaXplci5QYXRyb2xS",
+            "b3V0ZRImCgVraW5kcxgBIAMoCzIXLngyLnZpc3VhbGl6ZXIuVGlsZVNwZWMS",
+            "DQoFdGlsZXMYAiABKAwSDQoFd2lkdGgYAyABKA0SDgoGaGVpZ2h0GAQgASgN",
+            "Eg8KB3N0YXJ0X3gYBSABKA0SDwoHc3RhcnRfeRgGIAEoDRINCgVzcGVlZBgH",
+            "IAEoAhIQCghzaW1fdGljaxgIIAEoAhIUCgxhdHRhY2tfdGlja3MYCSABKA0S",
+            "DgoGbWF4X2hwGAogASgNEhMKC2V4cF9zZWdtZW50GAsgASgNEhMKC25wY19z",
+            "cGFjaW5nGAwgASgCEiwKCG1vbnN0ZXJzGA8gAygLMhoueDIudmlzdWFsaXpl",
+            "ci5Nb25zdGVyU3BlY0oECA0QDipuCglEaXJlY3Rpb24SEgoORElSRUNUSU9O",
+            "X05PTkUQABIQCgxESVJFQ1RJT05fVVAQARISCg5ESVJFQ1RJT05fRE9XThAC",
+            "EhIKDkRJUkVDVElPTl9MRUZUEAMSEwoPRElSRUNUSU9OX1JJR0hUEAQq2AIK",
+            "CFRpbGVLaW5kEhMKD1RJTEVfS0lORF9HUkFTUxAAEhIKDlRJTEVfS0lORF9S",
+            "T0FEEAESEwoPVElMRV9LSU5EX1dBVEVSEAISFAoQVElMRV9LSU5EX0ZMT1dF",
+            "UhADEhIKDlRJTEVfS0lORF9UVUZUEAQSEgoOVElMRV9LSU5EX0JVU0gQBRIS",
+            "Cg5USUxFX0tJTkRfUk9DSxAGEhIKDlRJTEVfS0lORF9UUkVFEAcSFgoSVElM",
+            "RV9LSU5EX0JJR19UUkVFEAgSEwoPVElMRV9LSU5EX0hPVVNFEAkSEgoOVElM",
+            "RV9LSU5EX1NIT1AQChITCg9USUxFX0tJTkRfU1RBTEwQCxIUChBUSUxFX0tJ",
+            "TkRfQkFSUkVMEAwSEgoOVElMRV9LSU5EX0ZMQUcQDRIUChBUSUxFX0tJTkRf",
+            "U1RBVFVFEA4SEgoOVElMRV9LSU5EX0dBVEUQDyqBAQoOTW9uc3RlclNwZWNp",
+            "ZXMSGQoVTU9OU1RFUl9TUEVDSUVTX01FTEVFEAASGgoWTU9OU1RFUl9TUEVD",
+            "SUVTX1JBTkdFRBABEhgKFE1PTlNURVJfU1BFQ0lFU19BUkVBEAISHgoaTU9O",
+            "U1RFUl9TUEVDSUVTX1dPUkxEX0JPU1MQAypdCg1Nb25zdGVyQXR0YWNrEhgK",
+            "FE1PTlNURVJfQVRUQUNLX01FTEVFEAASGQoVTU9OU1RFUl9BVFRBQ0tfUkFO",
+            "R0VEEAESFwoTTU9OU1RFUl9BVFRBQ0tfQVJFQRACYgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::X2.Visualizer.Direction), typeof(global::X2.Visualizer.TileKind), typeof(global::X2.Visualizer.MonsterSpecies), typeof(global::X2.Visualizer.MonsterAttack), }, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Player), global::X2.Visualizer.Player.Parser, new[]{ "Nickname", "Sprite", "Direction", "Npc", "Monster", "Item", "Facing", "Hp", "RespawnAt", "Exp", "InvulnerableUntil", "AttackHitAt" }, new[]{ "Kind", "AttackHitAt" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Player), global::X2.Visualizer.Player.Parser, new[]{ "Nickname", "Sprite", "Direction", "Npc", "Monster", "Item", "Projectile", "Facing", "Hp", "RespawnAt", "Exp", "InvulnerableUntil", "AttackHitAt" }, new[]{ "Kind", "AttackHitAt" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Npc), global::X2.Visualizer.Npc.Parser, new[]{ "HomeX", "HomeY", "Ticks", "Seed", "Patrol" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Patrol), global::X2.Visualizer.Patrol.Parser, new[]{ "Route", "Next", "Joining" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Monster), global::X2.Visualizer.Monster.Parser, new[]{ "Ground", "Ticks", "Seed", "Target", "AttackTarget", "Species", "Knockback", "Impact" }, new[]{ "Target", "AttackTarget" }, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Impact), global::X2.Visualizer.Impact.Parser, new[]{ "X", "Y" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Monster), global::X2.Visualizer.Monster.Parser, new[]{ "Ground", "Ticks", "Seed", "Target", "AttackTarget", "Species", "Knockback" }, new[]{ "Target", "AttackTarget" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Projectile), global::X2.Visualizer.Projectile.Parser, new[]{ "Shooter", "Dx", "Dy", "Age" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Item), global::X2.Visualizer.Item.Parser, new[]{ "Age" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.PlayerInput), global::X2.Visualizer.PlayerInput.Parser, new[]{ "Direction" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.MessageContent), global::X2.Visualizer.MessageContent.Parser, new[]{ "Attack", "Damage", "Kill", "Move", "Heal" }, new[]{ "Kind" }, null, null, null),
@@ -237,6 +238,9 @@ namespace X2.Visualizer {
         case KindOneofCase.Item:
           Item = other.Item.Clone();
           break;
+        case KindOneofCase.Projectile:
+          Projectile = other.Projectile.Clone();
+          break;
       }
 
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
@@ -317,6 +321,18 @@ namespace X2.Visualizer {
       set {
         kind_ = value;
         kindCase_ = value == null ? KindOneofCase.None : KindOneofCase.Item;
+      }
+    }
+
+    /// <summary>Field number for the "projectile" field.</summary>
+    public const int ProjectileFieldNumber = 14;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::X2.Visualizer.Projectile Projectile {
+      get { return kindCase_ == KindOneofCase.Projectile ? (global::X2.Visualizer.Projectile) kind_ : null; }
+      set {
+        kind_ = value;
+        kindCase_ = value == null ? KindOneofCase.None : KindOneofCase.Projectile;
       }
     }
 
@@ -432,6 +448,7 @@ namespace X2.Visualizer {
       Npc = 2,
       Monster = 3,
       Item = 13,
+      Projectile = 14,
     }
     private KindOneofCase kindCase_ = KindOneofCase.None;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -468,6 +485,7 @@ namespace X2.Visualizer {
       if (!object.Equals(Npc, other.Npc)) return false;
       if (!object.Equals(Monster, other.Monster)) return false;
       if (!object.Equals(Item, other.Item)) return false;
+      if (!object.Equals(Projectile, other.Projectile)) return false;
       if (Facing != other.Facing) return false;
       if (Hp != other.Hp) return false;
       if (RespawnAt != other.RespawnAt) return false;
@@ -488,6 +506,7 @@ namespace X2.Visualizer {
       if (kindCase_ == KindOneofCase.Npc) hash ^= Npc.GetHashCode();
       if (kindCase_ == KindOneofCase.Monster) hash ^= Monster.GetHashCode();
       if (kindCase_ == KindOneofCase.Item) hash ^= Item.GetHashCode();
+      if (kindCase_ == KindOneofCase.Projectile) hash ^= Projectile.GetHashCode();
       if (Facing != global::X2.Visualizer.Direction.None) hash ^= Facing.GetHashCode();
       if (Hp != 0) hash ^= Hp.GetHashCode();
       if (RespawnAt != 0UL) hash ^= RespawnAt.GetHashCode();
@@ -561,6 +580,10 @@ namespace X2.Visualizer {
         output.WriteRawTag(106);
         output.WriteMessage(Item);
       }
+      if (kindCase_ == KindOneofCase.Projectile) {
+        output.WriteRawTag(114);
+        output.WriteMessage(Projectile);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -619,6 +642,10 @@ namespace X2.Visualizer {
         output.WriteRawTag(106);
         output.WriteMessage(Item);
       }
+      if (kindCase_ == KindOneofCase.Projectile) {
+        output.WriteRawTag(114);
+        output.WriteMessage(Projectile);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -646,6 +673,9 @@ namespace X2.Visualizer {
       }
       if (kindCase_ == KindOneofCase.Item) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Item);
+      }
+      if (kindCase_ == KindOneofCase.Projectile) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Projectile);
       }
       if (Facing != global::X2.Visualizer.Direction.None) {
         size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Facing);
@@ -722,6 +752,12 @@ namespace X2.Visualizer {
             Item = new global::X2.Visualizer.Item();
           }
           Item.MergeFrom(other.Item);
+          break;
+        case KindOneofCase.Projectile:
+          if (Projectile == null) {
+            Projectile = new global::X2.Visualizer.Projectile();
+          }
+          Projectile.MergeFrom(other.Projectile);
           break;
       }
 
@@ -807,6 +843,15 @@ namespace X2.Visualizer {
             Item = subBuilder;
             break;
           }
+          case 114: {
+            global::X2.Visualizer.Projectile subBuilder = new global::X2.Visualizer.Projectile();
+            if (kindCase_ == KindOneofCase.Projectile) {
+              subBuilder.MergeFrom(Projectile);
+            }
+            input.ReadMessage(subBuilder);
+            Projectile = subBuilder;
+            break;
+          }
         }
       }
     #endif
@@ -887,6 +932,15 @@ namespace X2.Visualizer {
             }
             input.ReadMessage(subBuilder);
             Item = subBuilder;
+            break;
+          }
+          case 114: {
+            global::X2.Visualizer.Projectile subBuilder = new global::X2.Visualizer.Projectile();
+            if (kindCase_ == KindOneofCase.Projectile) {
+              subBuilder.MergeFrom(Projectile);
+            }
+            input.ReadMessage(subBuilder);
+            Projectile = subBuilder;
             break;
           }
         }
@@ -1595,7 +1649,6 @@ namespace X2.Visualizer {
       attackTarget_ = other.attackTarget_;
       species_ = other.species_;
       knockback_ = other.knockback_;
-      impact_ = other.impact_ != null ? other.impact_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -1737,21 +1790,6 @@ namespace X2.Visualizer {
       }
     }
 
-    /// <summary>Field number for the "impact" field.</summary>
-    public const int ImpactFieldNumber = 8;
-    private global::X2.Visualizer.Impact impact_;
-    /// <summary>
-    /// 사거리 안에서 맞은 자리. 빗나가거나 다음 공격을 준비하면 비어 있다.
-    /// </summary>
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::X2.Visualizer.Impact Impact {
-      get { return impact_; }
-      set {
-        impact_ = value;
-      }
-    }
-
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -1774,7 +1812,6 @@ namespace X2.Visualizer {
       if (AttackTarget != other.AttackTarget) return false;
       if (Species != other.Species) return false;
       if (Knockback != other.Knockback) return false;
-      if (!object.Equals(Impact, other.Impact)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -1789,7 +1826,6 @@ namespace X2.Visualizer {
       if (HasAttackTarget) hash ^= AttackTarget.GetHashCode();
       if (Species != global::X2.Visualizer.MonsterSpecies.Melee) hash ^= Species.GetHashCode();
       if (Knockback != global::X2.Visualizer.Direction.None) hash ^= Knockback.GetHashCode();
-      if (impact_ != null) hash ^= Impact.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -1836,10 +1872,6 @@ namespace X2.Visualizer {
         output.WriteRawTag(56);
         output.WriteEnum((int) Species);
       }
-      if (impact_ != null) {
-        output.WriteRawTag(66);
-        output.WriteMessage(Impact);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1878,10 +1910,6 @@ namespace X2.Visualizer {
         output.WriteRawTag(56);
         output.WriteEnum((int) Species);
       }
-      if (impact_ != null) {
-        output.WriteRawTag(66);
-        output.WriteMessage(Impact);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1912,9 +1940,6 @@ namespace X2.Visualizer {
       }
       if (Knockback != global::X2.Visualizer.Direction.None) {
         size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Knockback);
-      }
-      if (impact_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Impact);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -1949,12 +1974,6 @@ namespace X2.Visualizer {
       if (other.Knockback != global::X2.Visualizer.Direction.None) {
         Knockback = other.Knockback;
       }
-      if (other.impact_ != null) {
-        if (impact_ == null) {
-          Impact = new global::X2.Visualizer.Impact();
-        }
-        Impact.MergeFrom(other.Impact);
-      }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -2000,13 +2019,6 @@ namespace X2.Visualizer {
           }
           case 56: {
             Species = (global::X2.Visualizer.MonsterSpecies) input.ReadEnum();
-            break;
-          }
-          case 66: {
-            if (impact_ == null) {
-              Impact = new global::X2.Visualizer.Impact();
-            }
-            input.ReadMessage(Impact);
             break;
           }
         }
@@ -2056,13 +2068,6 @@ namespace X2.Visualizer {
             Species = (global::X2.Visualizer.MonsterSpecies) input.ReadEnum();
             break;
           }
-          case 66: {
-            if (impact_ == null) {
-              Impact = new global::X2.Visualizer.Impact();
-            }
-            input.ReadMessage(Impact);
-            break;
-          }
         }
       }
     }
@@ -2071,16 +2076,16 @@ namespace X2.Visualizer {
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  public sealed partial class Impact : pb::IMessage<Impact>
+  public sealed partial class Projectile : pb::IMessage<Projectile>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
   #endif
   {
-    private static readonly pb::MessageParser<Impact> _parser = new pb::MessageParser<Impact>(() => new Impact());
+    private static readonly pb::MessageParser<Projectile> _parser = new pb::MessageParser<Projectile>(() => new Projectile());
     private pb::UnknownFieldSet _unknownFields;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pb::MessageParser<Impact> Parser { get { return _parser; } }
+    public static pb::MessageParser<Projectile> Parser { get { return _parser; } }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
@@ -2096,7 +2101,7 @@ namespace X2.Visualizer {
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public Impact() {
+    public Projectile() {
       OnConstruction();
     }
 
@@ -2104,59 +2109,93 @@ namespace X2.Visualizer {
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public Impact(Impact other) : this() {
-      x_ = other.x_;
-      y_ = other.y_;
+    public Projectile(Projectile other) : this() {
+      shooter_ = other.shooter_;
+      dx_ = other.dx_;
+      dy_ = other.dy_;
+      age_ = other.age_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public Impact Clone() {
-      return new Impact(this);
+    public Projectile Clone() {
+      return new Projectile(this);
     }
 
-    /// <summary>Field number for the "x" field.</summary>
-    public const int XFieldNumber = 1;
-    private float x_;
+    /// <summary>Field number for the "shooter" field.</summary>
+    public const int ShooterFieldNumber = 1;
+    private uint shooter_;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public float X {
-      get { return x_; }
+    public uint Shooter {
+      get { return shooter_; }
       set {
-        x_ = value;
+        shooter_ = value;
       }
     }
 
-    /// <summary>Field number for the "y" field.</summary>
-    public const int YFieldNumber = 2;
-    private float y_;
+    /// <summary>Field number for the "dx" field.</summary>
+    public const int DxFieldNumber = 2;
+    private float dx_;
+    /// <summary>
+    /// 발사 순간 정한 단위 방향
+    /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public float Y {
-      get { return y_; }
+    public float Dx {
+      get { return dx_; }
       set {
-        y_ = value;
+        dx_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "dy" field.</summary>
+    public const int DyFieldNumber = 3;
+    private float dy_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public float Dy {
+      get { return dy_; }
+      set {
+        dy_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "age" field.</summary>
+    public const int AgeFieldNumber = 4;
+    private uint age_;
+    /// <summary>
+    /// 날아간 tick 수
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public uint Age {
+      get { return age_; }
+      set {
+        age_ = value;
       }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
-      return Equals(other as Impact);
+      return Equals(other as Projectile);
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool Equals(Impact other) {
+    public bool Equals(Projectile other) {
       if (ReferenceEquals(other, null)) {
         return false;
       }
       if (ReferenceEquals(other, this)) {
         return true;
       }
-      if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(X, other.X)) return false;
-      if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(Y, other.Y)) return false;
+      if (Shooter != other.Shooter) return false;
+      if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(Dx, other.Dx)) return false;
+      if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(Dy, other.Dy)) return false;
+      if (Age != other.Age) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -2164,8 +2203,10 @@ namespace X2.Visualizer {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
-      if (X != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(X);
-      if (Y != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(Y);
+      if (Shooter != 0) hash ^= Shooter.GetHashCode();
+      if (Dx != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(Dx);
+      if (Dy != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(Dy);
+      if (Age != 0) hash ^= Age.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -2184,13 +2225,21 @@ namespace X2.Visualizer {
     #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       output.WriteRawMessage(this);
     #else
-      if (X != 0F) {
-        output.WriteRawTag(13);
-        output.WriteFloat(X);
+      if (Shooter != 0) {
+        output.WriteRawTag(8);
+        output.WriteUInt32(Shooter);
       }
-      if (Y != 0F) {
+      if (Dx != 0F) {
         output.WriteRawTag(21);
-        output.WriteFloat(Y);
+        output.WriteFloat(Dx);
+      }
+      if (Dy != 0F) {
+        output.WriteRawTag(29);
+        output.WriteFloat(Dy);
+      }
+      if (Age != 0) {
+        output.WriteRawTag(32);
+        output.WriteUInt32(Age);
       }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
@@ -2202,13 +2251,21 @@ namespace X2.Visualizer {
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (X != 0F) {
-        output.WriteRawTag(13);
-        output.WriteFloat(X);
+      if (Shooter != 0) {
+        output.WriteRawTag(8);
+        output.WriteUInt32(Shooter);
       }
-      if (Y != 0F) {
+      if (Dx != 0F) {
         output.WriteRawTag(21);
-        output.WriteFloat(Y);
+        output.WriteFloat(Dx);
+      }
+      if (Dy != 0F) {
+        output.WriteRawTag(29);
+        output.WriteFloat(Dy);
+      }
+      if (Age != 0) {
+        output.WriteRawTag(32);
+        output.WriteUInt32(Age);
       }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
@@ -2220,11 +2277,17 @@ namespace X2.Visualizer {
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
-      if (X != 0F) {
+      if (Shooter != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(Shooter);
+      }
+      if (Dx != 0F) {
         size += 1 + 4;
       }
-      if (Y != 0F) {
+      if (Dy != 0F) {
         size += 1 + 4;
+      }
+      if (Age != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(Age);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -2234,15 +2297,21 @@ namespace X2.Visualizer {
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(Impact other) {
+    public void MergeFrom(Projectile other) {
       if (other == null) {
         return;
       }
-      if (other.X != 0F) {
-        X = other.X;
+      if (other.Shooter != 0) {
+        Shooter = other.Shooter;
       }
-      if (other.Y != 0F) {
-        Y = other.Y;
+      if (other.Dx != 0F) {
+        Dx = other.Dx;
+      }
+      if (other.Dy != 0F) {
+        Dy = other.Dy;
+      }
+      if (other.Age != 0) {
+        Age = other.Age;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -2263,12 +2332,20 @@ namespace X2.Visualizer {
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
             break;
-          case 13: {
-            X = input.ReadFloat();
+          case 8: {
+            Shooter = input.ReadUInt32();
             break;
           }
           case 21: {
-            Y = input.ReadFloat();
+            Dx = input.ReadFloat();
+            break;
+          }
+          case 29: {
+            Dy = input.ReadFloat();
+            break;
+          }
+          case 32: {
+            Age = input.ReadUInt32();
             break;
           }
         }
@@ -2290,12 +2367,20 @@ namespace X2.Visualizer {
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
             break;
-          case 13: {
-            X = input.ReadFloat();
+          case 8: {
+            Shooter = input.ReadUInt32();
             break;
           }
           case 21: {
-            Y = input.ReadFloat();
+            Dx = input.ReadFloat();
+            break;
+          }
+          case 29: {
+            Dy = input.ReadFloat();
+            break;
+          }
+          case 32: {
+            Age = input.ReadUInt32();
             break;
           }
         }

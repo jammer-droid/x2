@@ -58,7 +58,10 @@ pub(crate) fn spawn(x: f32, y: f32, content: Bytes, from_client: bool, nickname:
         }
     };
     player.nickname = nickname;
-    if !matches!(player.kind, Some(EntityKind::Item(_))) {
+    if !matches!(
+        player.kind,
+        Some(EntityKind::Item(_) | EntityKind::Projectile(_))
+    ) {
         player.hp = player.max_hp();
     }
     player

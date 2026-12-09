@@ -17,7 +17,7 @@ public class EntityPictureTests
         var frame = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 1, 1), Vector2.one * 0.5f);
         var view = TestMap.Create();
         var monster = new Player { Monster = new Monster(), Hp = 100, Facing = look, AttackHitAt = 10 };
-        var sheets = new EntityPictures(null, null, new[] { Enumerable.Repeat(frame, 16).ToArray() }, null, new[] { slash }, null, null);
+        var sheets = new EntityPictures(null, null, new[] { Enumerable.Repeat(frame, 16).ToArray() }, null, null, new[] { slash }, null, null);
         var picture = sheets.Create(42, monster, view, map.transform);
         try
         {
@@ -61,7 +61,7 @@ public class EntityPictureTests
         try
         {
             var sheets = new EntityPictures(new[] { new[] { sprites[0] }, new[] { sprites[2] } }, new[] { new[] { sprites[1] } },
-                new[] { new[] { sprites[0] }, new[] { sprites[2] } }, null, sprites, sprites[0], Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"));
+                new[] { new[] { sprites[0] }, new[] { sprites[2] } }, null, null, sprites, sprites[0], Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"));
             var player = new Player { Hp = 100, Sprite = 2, Nickname = "새봄" };
             if (kind == "npc") player.Npc = new Npc();
             if (kind == "monster") { player.Monster = new Monster(); player.Sprite = 1; }
