@@ -174,7 +174,7 @@ fn challenge_epoch(started: Instant, now: Instant) -> u64 {
     now.duration_since(started).as_secs() / EPOCH_LEN.as_secs()
 }
 
-/// 서버 프로세스(hub, gw, node)가 UDP 소켓을 여는 곳. Linux에서는 수신 버퍼를 키운다(rcvbuf::enlarge).
+/// 서버 프로세스(hub, gw, node)와 클라이언트가 UDP 소켓을 여는 곳. Unix에서는 수신 버퍼를 키운다(rcvbuf::enlarge).
 pub async fn bind(addr: impl tokio::net::ToSocketAddrs) -> std::io::Result<UdpSocket> {
     let socket = UdpSocket::bind(addr).await?;
     rcvbuf::enlarge(&socket)?;

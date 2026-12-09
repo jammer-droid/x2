@@ -8,7 +8,6 @@ use std::{
 use bytes::Bytes;
 use prost::Message;
 use tokio::{
-    net::UdpSocket,
     sync::{mpsc, oneshot, watch},
     task::JoinHandle,
     time::{Instant, sleep_until},
@@ -83,7 +82,7 @@ pub struct Session {
 impl Session {
     /// 소켓을 열고 바로 돌아온다. 핸드셰이크와 시계 맞추기는 뒤에서 이어진다.
     pub async fn connect(addr: SocketAddr) -> Result<Self> {
-        let socket = UdpSocket::bind("0.0.0.0:0").await?;
+        let socket = udp::bind("0.0.0.0:0").await?;
         let (tx, mut net) = mpsc::unbounded_channel();
         let (out, events) = mpsc::unbounded_channel();
         let (synced, sample) = watch::channel(None);

@@ -9,7 +9,7 @@ terms = ["분할", "컨트롤러", "소유 node", "대기 node", "봇", "봇 발
 controller = true
 
 [run]
-limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB, hub·gw·node의 UDP 수신 버퍼 4 MiB. 봇 발생기는 호스트에서 돈다"
+limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB, hub·gw·node와 호스트의 봇 발생기·Unity의 UDP 수신 버퍼 4 MiB. 봇 발생기는 호스트에서 돈다"
 initial = "구역 하나, 소유 node 하나, 대기 node 둘. 컨트롤러 켬(분할 256, 병합 115, 5초 유지), max_nodes 8. spawn 목록(spawns.bin)의 NPC와 몬스터"
 spawn = "봇 발생기가 봇 10개를 붙인 뒤, NPC 2400을 16곳에 나눠 spawn 요청"
 

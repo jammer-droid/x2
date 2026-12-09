@@ -7,7 +7,7 @@ kind = "capacity"
 terms = ["분할", "최대 수량", "봇", "봇 발생기", "spawn", "전체 entity 수", "예산을 넘긴 tick", "받아들인 Update의 비율", "sim tick 처리 시간", "sim tick 시작 지연", "tick 공백", "ghost", "측정 조건", "판정 기준", "대기 조건"]
 
 [run]
-limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB, hub·gw·node의 UDP 수신 버퍼 4 MiB. 봇 발생기는 호스트에서 돈다"
+limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB, hub·gw·node와 호스트의 봇 발생기·Unity의 UDP 수신 버퍼 4 MiB. 봇 발생기는 호스트에서 돈다"
 initial = "구역 하나, 소유 node 하나, 대기 node 둘. 컨트롤러 끔. spawn 목록(spawns.bin)의 NPC와 몬스터"
 spawn = "봇 발생기가 봇 10개를 붙인 뒤, 단계마다 NPC 1000을 16곳에 나눠 spawn 요청"
 
