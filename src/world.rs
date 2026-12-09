@@ -16,7 +16,7 @@ use crate::clock::{Clock, micros};
 use crate::metrics::{SIM_TICK_DURATION, SIM_TICK_START_DELAY};
 use crate::net::{Channel, DisconnectReason, Event, PeerSender};
 use crate::proto::packet::Body;
-use crate::proto::{EntityMessage, Join, Packet, Update};
+use crate::proto::{Despawn, EntityMessage, Join, Packet, Spawn, Update};
 
 /// 월드의 한 변. 좌표는 x, y 모두 0 이상 WORLD_MAX 이하다.
 pub const WORLD_MAX: f32 = 1000.0;
@@ -43,6 +43,74 @@ pub fn reaches(xs: [f32; 2], ys: [f32; 2], halo: f32, x: f32, y: f32) -> bool {
     near(xs, x) && near(ys, y)
 }
 
+/// hub는 id를 재사용하지 않는다. 연달아 지운 id는 한 구간으로 쥐어, 수명이 짧은 entity마다 기록을 남기지 않는다.
+#[derive(Default)]
+struct Despawned(BTreeMap<u32, u32>);
+
+impl Despawned {
+    fn contains(&self, id: u32) -> bool {
+        self.0
+            .range(..=id)
+            .next_back()
+            .is_some_and(|(_, &end)| id <= end)
+    }
+
+    fn insert(&mut self, id: u32) {
+        let mut start = id;
+        if let Some((&first, &end)) = self.0.range(..=id).next_back() {
+            if id <= end {
+                return;
+            }
+            if end + 1 == id {
+                start = first;
+            }
+        }
+        let end = id
+            .checked_add(1)
+            .and_then(|next| self.0.remove(&next))
+            .unwrap_or(id);
+        self.0.insert(start, end);
+    }
+}
+
+/// entity 하나가 한 step에서 월드 계층에 요청한 일.
+#[derive(Default)]
+pub struct StepOutput {
+    /// (받는 entity id, 내용)
+    pub messages: Vec<(u32, Bytes)>,
+    /// (spawn 위치 x, y, 게임이 정한 내용). id는 hub가 매긴다.
+    pub spawns: Vec<(f32, f32, Bytes)>,
+    /// 다른 entity가 아니라 이 step의 entity를 지운다.
+    pub despawn: bool,
+}
+
+impl StepOutput {
+    fn take_requests(&mut self, id: u32, sent: &mut Vec<(Channel, Body)>) -> bool {
+        for (id, content) in self.messages.drain(..) {
+            let m = EntityMessage {
+                id,
+                content,
+                from_client: false,
+            };
+            sent.push((Channel::Unordered, Body::EntityMessage(m)));
+        }
+        for (x, y, content) in self.spawns.drain(..) {
+            let spawn = Spawn {
+                x,
+                y,
+                content,
+                ..Default::default()
+            };
+            sent.push((Channel::Ordered, Body::Spawn(spawn)));
+        }
+        let despawn = std::mem::take(&mut self.despawn);
+        if despawn {
+            sent.push((Channel::Ordered, Body::Despawn(Despawn { id })));
+        }
+        despawn
+    }
+}
+
 /// 게임 계층. entity가 무엇이고 한 sim tick에 무엇을 하는지 정한다.
 pub trait Game {
     /// `Update.state`에 싣는 게임 상태. step은 tick 시작의 상태를 월드 뷰로 두고 복사본을 움직인다.
@@ -63,7 +131,7 @@ pub trait Game {
     /// from_client면 클라이언트가 보낸 것이다(hub가 표시한다). 게임은 클라이언트가 보내도 되는 내용만 받는다.
     fn message(&mut self, state: &mut Self::State, content: Bytes, from_client: bool, tick: u64);
     /// entity id 하나를 sim tick 하나만큼 움직인다. 쓰는 것은 자기 위치와 게임 상태뿐이고, 다른 entity는 view에서 읽는다(docs/adr/0013).
-    /// 다른 entity에게 보낼 entity 메시지는 (받는 id, 내용)으로 out에 넣는다. 월드 계층이 그 tick 끝에 hub로 보낸다(docs/adr/0023).
+    /// 월드 계층은 out의 요청을 hub로 보낸다(docs/adr/0023, 0030).
     fn step(
         &mut self,
         id: u32,
@@ -71,7 +139,7 @@ pub trait Game {
         y: &mut f32,
         state: &mut Self::State,
         view: &View<Self::State>,
-        out: &mut Vec<(u32, Bytes)>,
+        out: &mut StepOutput,
     );
 }
 
@@ -286,13 +354,14 @@ pub async fn run<G: Game>(
     let mut me = None; // Welcome이 알려 준 내 node id
     let mut phase = Phase::Joining;
     let mut range = None; // 맡은 구역의 x 범위와 y 범위와 halo의 폭. Welcome을 반영하면 정해진다. 구역+halo 밖의 entity는 들지 않는다(docs/adr/0022).
-    let mut despawned = Vec::new(); // Welcome 전에 받은 Despawn id. 스냅샷에서 되살리지 않는다.
+    let mut despawned = Despawned::default();
     let mut entities: HashMap<u32, Entity<G::State>> = HashMap::new(); // 맡은 구역의 entity와 halo의 ghost의 최신 상태
     let mut sent_ticks: HashMap<u32, u64> = HashMap::new(); // entity id → hub가 이 node에 보낸 그 entity의 Update 가운데 가장 큰 tick. Despawn이 지운다.
     let mut zone_metrics = None;
     let mut pending_bounds = None;
     let mut stepped = Vec::new(); // 이 tick에 움직인 entity의 id와 새 위치와 게임 상태. 모두 움직인 뒤에 적는다.
-    let mut sent = Vec::new(); // 이 tick에 step이 내보낸 entity 메시지. 받는 id → 내용
+    let mut out = StepOutput::default();
+    let mut sent = Vec::new();
     // 보낼 Update를 앞에서부터 잘라 쓴다. 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
     let mut buf = BytesMut::with_capacity(UPDATE_BUF);
     loop {
@@ -319,7 +388,7 @@ pub async fn run<G: Game>(
                             pending_bounds = Some((w.zone, xs, ys));
                             // Welcome은 Large라 뒤에 보낸 Spawn·Update·Despawn이 먼저 와 있을 수 있다. 그쪽이 더 새 상태다.
                             for u in w.entities {
-                                if despawned.contains(&u.id) || sent_ticks.get(&u.id).is_some_and(|&t| u.tick <= t) {
+                                if despawned.contains(u.id) || sent_ticks.get(&u.id).is_some_and(|&t| u.tick <= t) {
                                     continue;
                                 }
                                 sent_ticks.insert(u.id, u.tick);
@@ -341,14 +410,12 @@ pub async fn run<G: Game>(
                             info!(id = d.id, tick = n, "despawn");
                             entities.remove(&d.id);
                             sent_ticks.remove(&d.id);
-                            if range.is_none() {
-                                despawned.push(d.id);
-                            }
+                            despawned.insert(d.id);
                         }
                         // hub와 node 사이의 UDP가 순서를 바꾸면 hub가 앞서 보낸 것보다 옛 Update가 늦게 닿는다. 지운 ghost를 되살리면
                         // hub는 그 node에 그 entity의 Update를 더 보내지 않아 Despawn까지 남으므로 버린다. 든 상태의 tick은 이 node가 움직인
                         // tick일 수 있어 견주지 않는다(docs/adr/0022).
-                        Body::Update(u) if sent_ticks.get(&u.id).is_some_and(|&t| u.tick <= t) => {}
+                        Body::Update(u) if sent_ticks.get(&u.id).map_or_else(|| despawned.contains(u.id), |&t| u.tick <= t) => {}
                         // hub는 구역+halo를 벗어나는 Update를 넘겨 알린다. 그 ghost를 지운다(docs/adr/0022).
                         Body::Update(u) if range.is_some_and(|(xs, ys, halo)| !reaches(xs, ys, halo, u.x, u.y)) => {
                             debug!(id = u.id, x = u.x, y = u.y, tick = n, "ghost dropped");
@@ -434,11 +501,19 @@ pub async fn run<G: Game>(
                     for (&id, e) in &entities {
                         if moves(e) {
                             let (mut x, mut y, mut state) = (e.x, e.y, e.state.clone());
-                            game.step(id, &mut x, &mut y, &mut state, &view, &mut sent);
-                            stepped.push((id, x, y, state));
+                            game.step(id, &mut x, &mut y, &mut state, &view, &mut out);
+                            let despawn = out.take_requests(id, &mut sent);
+                            stepped.push((id, x, y, (!despawn).then_some(state)));
                         }
                     }
                     for (id, x, y, state) in stepped.drain(..) {
+                        let Some(state) = state else {
+                            // hub의 Despawn이 돌아오기 전에도 이 entity가 다음 tick에 또 요청하지 않는다.
+                            entities.remove(&id);
+                            sent_ticks.remove(&id);
+                            despawned.insert(id);
+                            continue;
+                        };
                         let e = entities.get_mut(&id).expect("stepped entities are held");
                         (e.x, e.y, e.state, e.tick) = (x, y, state, n);
                         // 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 보낸다.
@@ -456,10 +531,9 @@ pub async fn run<G: Game>(
                             warn!(id, error = %err, "send update failed");
                         }
                     }
-                    // step이 내보낸 entity 메시지는 hub가 받는 entity의 권한 node로 넘긴다. 같은 node가 맡은 entity에게도 hub를 거쳐 다음 tick에 닿는다.
-                    for (id, content) in sent.drain(..) {
-                        let message = Packet { body: Some(Body::EntityMessage(EntityMessage { id, content, from_client: false })) };
-                        let _ = hub.send(Channel::Unordered, Bytes::from(message.encode_to_vec()));
+                    for (channel, body) in sent.drain(..) {
+                        let packet = Packet { body: Some(body) };
+                        let _ = hub.send(channel, Bytes::from(packet.encode_to_vec()));
                     }
                 }
                 // tick을 마치며 flush해 net tick을 기다리지 않고 보낸다.
@@ -532,9 +606,9 @@ mod tests {
             y: &mut f32,
             _state: &mut Count,
             view: &View<Count>,
-            out: &mut Vec<(u32, Bytes)>,
+            out: &mut StepOutput,
         ) {
-            out.extend(
+            out.messages.extend(
                 view.near(*x, *y, REACH)
                     .filter(|&(other, ..)| other != id)
                     .map(|(other, ..)| (other, Bytes::new())),
@@ -580,7 +654,7 @@ mod tests {
             _y: &mut f32,
             state: &mut Seen,
             view: &View<Seen>,
-            _out: &mut Vec<(u32, Bytes)>,
+            _out: &mut StepOutput,
         ) {
             if state.applied_at == view.tick() {
                 state.stepped_when_applied += 1;
@@ -655,6 +729,77 @@ mod tests {
             }
             body => Err(body),
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn step_replaces_itself_with_a_hub_assigned_entity_in_the_view() {
+        struct Replace;
+        impl Game for Replace {
+            type State = Count;
+            fn spawn(&mut self, _: f32, _: f32, _: Bytes, _: bool, _: String) -> Count {
+                Count::default()
+            }
+            fn input(&mut self, _: &mut Count, _: Bytes) {}
+            fn message(&mut self, _: &mut Count, _: Bytes, _: bool, _: u64) {}
+            fn step(
+                &mut self,
+                id: u32,
+                x: &mut f32,
+                y: &mut f32,
+                _: &mut Count,
+                view: &View<Count>,
+                out: &mut StepOutput,
+            ) {
+                if id == 17 {
+                    out.spawns.push((*x, *y, Bytes::from_static(b"child")));
+                    out.despawn = true;
+                } else {
+                    let seen: Vec<_> = view.near(*x, *y, 1.0).map(|(id, ..)| id).collect();
+                    assert_eq!(seen, [43]);
+                    out.messages.push((id, Bytes::new()));
+                }
+            }
+        }
+        let (mut hub, node) = start(Replace);
+        let mut spawned = false;
+        let mut despawned = false;
+        for _ in 0..40 {
+            let reply = match handshake(next(&mut hub).await, WORLD_MAX, &[(17, 1.0, 2.0)]) {
+                Ok(reply) => reply,
+                Err(Body::Spawn(s)) => {
+                    assert!(!spawned);
+                    assert_eq!((s.x, s.y, s.content.as_ref()), (1.0, 2.0, &b"child"[..]));
+                    spawned = true;
+                    vec![Body::Spawn(Spawn { id: 43, ..s })]
+                }
+                Err(Body::Despawn(d)) => {
+                    assert_eq!(d.id, 17);
+                    despawned = true;
+                    // 앞서 보낸 Unreliable Update가 Ordered Despawn보다 늦게 도착한다.
+                    vec![
+                        Body::Despawn(d),
+                        Body::Update(Update {
+                            id: 17,
+                            x: 1.0,
+                            y: 2.0,
+                            tick: 1,
+                            ..Default::default()
+                        }),
+                    ]
+                }
+                Err(Body::EntityMessage(m)) => {
+                    assert!(spawned && despawned);
+                    assert_eq!(m.id, 43);
+                    return;
+                }
+                Err(Body::Update(_)) => vec![],
+                Err(b) => panic!("unexpected {b:?}"),
+            };
+            for body in reply {
+                node.send(from_hub(body)).unwrap();
+            }
+        }
+        panic!("child did not observe its assigned id");
     }
 
     #[tokio::test(start_paused = true)]

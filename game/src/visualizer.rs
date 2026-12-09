@@ -2,7 +2,7 @@
 //! 플레이어가 몬스터를 치면 몬스터가 HP를 잃고, 죽으면 잠깐 뒤 사냥터 안에서 되살아난다. 잡은 플레이어는 경험치를 얻는다.
 
 use prost::bytes::Bytes;
-use x2::world::{Game, View};
+use x2::world::{Game, StepOutput, View};
 
 use crate::behavior::{self, Action};
 use crate::combat::{self, Attack};
@@ -70,8 +70,9 @@ impl Game for Visualizer {
         y: &mut f32,
         player: &mut Player,
         view: &View<Player>,
-        out: &mut Vec<(u32, Bytes)>,
+        out: &mut StepOutput,
     ) {
+        let out = &mut out.messages;
         if combat::step(id, x, y, player, view, out) {
             return;
         }
@@ -111,7 +112,14 @@ mod tests {
     /// 월드 뷰에 아무도 없을 때 tick의 step
     fn step_alone(game: &mut Visualizer, x: &mut f32, y: &mut f32, player: &mut Player, tick: u64) {
         let nobody = HashMap::new();
-        game.step(0, x, y, player, &View::new(&nobody, tick), &mut Vec::new());
+        game.step(
+            0,
+            x,
+            y,
+            player,
+            &View::new(&nobody, tick),
+            &mut StepOutput::default(),
+        );
     }
 
     fn walk(game: &mut Visualizer, player: &mut Player, direction: Direction) {
@@ -340,7 +348,7 @@ mod tests {
             (6, Entity::new(501.0, 399.5, npc)),
         ]);
         let mut hits = |tick| {
-            let mut out = Vec::new();
+            let mut out = StepOutput::default();
             game.step(
                 1,
                 &mut 500.0,
@@ -349,7 +357,7 @@ mod tests {
                 &View::new(&world, tick),
                 &mut out,
             );
-            out
+            out.messages
         };
 
         assert_eq!(hits(100), vec![(2, damage(1, Direction::Right))]);
@@ -837,9 +845,9 @@ mod tests {
             .map(|&(id, x, y, ref p)| (id, Entity::new(x, y, p.clone())))
             .collect();
         world.insert(id, Entity::new(*x, *y, player.clone()));
-        let mut out = Vec::new();
+        let mut out = StepOutput::default();
         game.step(id, x, y, player, &View::new(&world, tick), &mut out);
-        out
+        out.messages
     }
 
     #[test]
@@ -917,7 +925,7 @@ mod tests {
             .collect();
         let view = View::new(&world, tick);
         for (id, (x, y, p)) in pair.iter_mut().enumerate() {
-            Visualizer.step(id as u32, x, y, p, &view, &mut Vec::new());
+            Visualizer.step(id as u32, x, y, p, &view, &mut StepOutput::default());
         }
     }
 
