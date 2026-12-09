@@ -1,5 +1,20 @@
-use crate::proto::{Damage, Direction, Player};
-use crate::visualizer::MAX_HP;
+use prost::Message;
+use prost::bytes::Bytes;
+use x2::world::{View, WORLD_MAX};
+
+use crate::map::{START, blocked};
+use crate::movement::{Movement, WORLD, toward, try_step};
+use crate::proto::message_content::Kind;
+use crate::proto::{Damage, Direction, Kill, MessageContent, Player};
+use crate::visualizer::{GROUNDS, MAX_HP, NPC_ROAM, xorshift};
+
+/// 플레이어와 NPC의 공격이 닿는 반경. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다(docs/adr/0022).
+pub(crate) const REACH: f32 = 2.0;
+/// 멈춰 선 몬스터의 공격이 닿는 반경. 한 칸 대각선도 닿는다.
+pub(crate) const MONSTER_REACH: f32 = 1.5;
+const KNOCKBACK_DISTANCE: f32 = 1.0;
+/// 몬스터 한 마리를 잡은 플레이어가 얻는 경험치
+pub(crate) const KILL_EXP: u32 = 10;
 
 /// 공격 한 번의 피해
 pub(crate) const DAMAGE: u32 = 10;
@@ -15,14 +30,14 @@ pub(crate) const MONSTER_PREPARE_TICKS: u64 = 10;
 const NPC_ATTACK_INTERVAL: u64 = 20;
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum AttackPhase {
+enum AttackPhase {
     Idle,
     Preparing,
     Hit,
     Recovering,
 }
 
-pub(crate) fn attack_phase(player: &Player, tick: u64) -> AttackPhase {
+fn attack_phase(player: &Player, tick: u64) -> AttackPhase {
     let repeat_after = if player.npc.is_some() {
         NPC_ATTACK_INTERVAL
     } else {
@@ -36,14 +51,57 @@ pub(crate) fn attack_phase(player: &Player, tick: u64) -> AttackPhase {
     }
 }
 
-pub(crate) fn start_attack(player: &mut Player, tick: u64, prepare_ticks: u64) {
+pub(crate) enum Attack<'a> {
+    Requested,
+    Npc {
+        id: u32,
+        target: u32,
+        direction: Direction,
+        out: &'a mut Vec<(u32, Bytes)>,
+    },
+    Monster,
+}
+
+pub(crate) fn start(player: &mut Player, tick: u64, attack: Attack<'_>) {
+    let prepare = match attack {
+        Attack::Requested => {
+            if player.hp == 0 || attack_phase(player, tick) != AttackPhase::Idle {
+                return;
+            }
+            0
+        }
+        Attack::Npc {
+            id,
+            target,
+            direction,
+            out,
+        } => {
+            player.direction = Direction::None as i32;
+            player.facing = direction as i32;
+            out.push((target, damage(id, direction)));
+            0
+        }
+        Attack::Monster => MONSTER_PREPARE_TICKS,
+    };
+    start_attack(player, tick, prepare);
+}
+
+fn start_attack(player: &mut Player, tick: u64, prepare_ticks: u64) {
     player.attack_hit_at = Some(tick + prepare_ticks);
     if let Some(monster) = &mut player.monster {
         monster.attack_target = monster.target;
     }
 }
 
-pub(crate) fn apply_damage(player: &mut Player, damage: Damage, tick: u64) {
+pub(crate) fn receive(player: &mut Player, kind: Kind, tick: u64) {
+    match kind {
+        Kind::Damage(damage) => apply_damage(player, damage, tick),
+        Kind::Kill(Kill { exp }) => player.exp += exp,
+        _ => {}
+    }
+}
+
+fn apply_damage(player: &mut Player, damage: Damage, tick: u64) {
     if player.hp == 0 || tick < player.invulnerable_until {
         return;
     }
@@ -71,11 +129,11 @@ pub(crate) fn apply_damage(player: &mut Player, damage: Damage, tick: u64) {
     }
 }
 
-pub(crate) fn died_this_tick(player: &Player, tick: u64) -> bool {
+fn died_this_tick(player: &Player, tick: u64) -> bool {
     player.hp == 0 && player.respawn_at == tick + RESPAWN_TICKS
 }
 
-pub(crate) fn respawn_if_due(player: &mut Player, tick: u64) -> bool {
+fn respawn_if_due(player: &mut Player, tick: u64) -> bool {
     if player.hp != 0 || tick < player.respawn_at {
         return false;
     }
@@ -84,6 +142,114 @@ pub(crate) fn respawn_if_due(player: &mut Player, tick: u64) -> bool {
         monster.target = None;
     }
     true
+}
+
+/// 죽음·넉백·공격 순으로 처리한다. 이번 tick에 행동과 걸음을 건너뛰면 true.
+pub(crate) fn step(
+    id: u32,
+    x: &mut f32,
+    y: &mut f32,
+    player: &mut Player,
+    view: &View<Player>,
+    out: &mut Vec<(u32, Bytes)>,
+) -> bool {
+    let tick = view.tick();
+    if player.hp == 0 {
+        if died_this_tick(player, tick)
+            && let Some(target) = player.monster.as_ref().and_then(|m| m.target)
+        {
+            out.push((target, kill()));
+        }
+        if respawn_if_due(player, tick) {
+            if let Some(monster) = &mut player.monster {
+                let (x0, y0, x1, y1) = GROUNDS[monster.ground as usize];
+                xorshift(&mut monster.seed);
+                *x = x0 + (monster.seed % 1001) as f32 / 1000.0 * (x1 - x0);
+                xorshift(&mut monster.seed);
+                *y = y0 + (monster.seed % 1001) as f32 / 1000.0 * (y1 - y0);
+            } else if let Some(npc) = &mut player.npc {
+                const SIDE: u32 = 2 * NPC_ROAM as u32 + 1;
+                xorshift(&mut npc.seed);
+                let start = npc.seed % (SIDE * SIDE);
+                for offset in 0..SIDE * SIDE {
+                    let cell = (start + offset) % (SIDE * SIDE);
+                    let nx = (npc.home_x + ((cell % SIDE) as f32 - NPC_ROAM)).clamp(0.0, WORLD_MAX);
+                    let ny = (npc.home_y + ((cell / SIDE) as f32 - NPC_ROAM)).clamp(0.0, WORLD_MAX);
+                    if (nx, ny) != (*x, *y) && !blocked(nx, ny) {
+                        (*x, *y) = (nx, ny);
+                        break;
+                    }
+                }
+            } else {
+                (*x, *y) = (START.0 as f32, START.1 as f32);
+            }
+        }
+        return true;
+    }
+
+    let phase = attack_phase(player, tick);
+    if let Some(monster) = &mut player.monster {
+        let direction = monster.knockback();
+        if direction != Direction::None {
+            monster.knockback = Direction::None as i32;
+            if let Some(to) = try_step(
+                (*x, *y),
+                direction,
+                KNOCKBACK_DISTANCE,
+                Movement::Monster(WORLD),
+                view,
+            ) {
+                (*x, *y) = to;
+            }
+            return true;
+        }
+        if phase == AttackPhase::Hit
+            && let Some(target) = monster.attack_target.take()
+        {
+            let (fx, fy) = toward(player.facing());
+            if view.near(*x, *y, MONSTER_REACH).any(|(id, tx, ty, p)| {
+                id == target && p.hp > 0 && (tx - *x) * fx + (ty - *y) * fy > 0.0
+            }) {
+                out.push((target, damage(id, player.facing())));
+            }
+        }
+    } else if phase == AttackPhase::Hit {
+        let facing = player.facing();
+        let (fx, fy) = toward(facing);
+        let mut hit = None;
+        for (target, tx, ty, other) in view.near(*x, *y, REACH) {
+            if other.monster.is_some() && other.hp > 0 && (tx - *x) * fx + (ty - *y) * fy > 0.0 {
+                out.push((
+                    target,
+                    hit.get_or_insert_with(|| damage(id, facing)).clone(),
+                ));
+            }
+        }
+    }
+    if phase != AttackPhase::Idle && (player.monster.is_some() || player.npc.is_some()) {
+        player.direction = Direction::None as i32;
+        return true;
+    }
+    false
+}
+
+pub(crate) fn damage(id: u32, facing: Direction) -> Bytes {
+    MessageContent {
+        kind: Some(Kind::Damage(Damage {
+            from: id,
+            facing: facing as i32,
+        })),
+    }
+    .encode_to_vec()
+    .into()
+}
+
+pub(crate) fn kill() -> Bytes {
+    MessageContent {
+        kind: Some(Kind::Kill(Kill { exp: KILL_EXP })),
+    }
+    .encode_to_vec()
+    .into()
 }
 
 #[cfg(test)]

@@ -4,37 +4,35 @@
 use prost::Message;
 use prost::bytes::Bytes;
 use x2::SIM_TICK;
-use x2::world::{Game, View, WORLD_MAX};
+use x2::world::{Game, View};
 
-use crate::combat::{self, AttackPhase, MONSTER_PREPARE_TICKS};
-use crate::map::{START, blocked, hash};
+use crate::combat::{self, Attack, MONSTER_REACH, REACH};
+use crate::map::hash;
 use crate::movement::{Movement, SPEED, WORLD, toward, try_step};
 use crate::proto::message_content::Kind;
-use crate::proto::{
-    Damage, Direction, Kill, MessageContent, Monster, Move, Npc, Player, PlayerInput,
+use crate::proto::{Direction, MessageContent, Move, Npc, Player, PlayerInput};
+
+#[cfg(test)]
+use crate::{
+    combat::{KILL_EXP, MONSTER_PREPARE_TICKS, damage, kill},
+    map::{START, blocked},
+    proto::Monster,
 };
 
 /// 가득 찬 HP. 플레이어, NPC, 몬스터가 모두 이만큼으로 생기고 되살아난다. 맵 파일에 실어 클라이언트가 HP 막대를 그린다.
 pub(crate) const MAX_HP: u32 = 30;
-/// 플레이어와 NPC의 공격이 닿는 반경. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다(docs/adr/0022).
-const REACH: f32 = 2.0;
-/// 몬스터 한 마리를 잡은 플레이어가 얻는 경험치
-const KILL_EXP: u32 = 10;
 /// 경험치 막대 한 줄을 채우는 경험치
 pub(crate) const EXP_SEGMENT: u32 = 100;
 /// NPC가 걷는 속도
 const NPC_SPEED: f32 = 2.0;
 /// NPC는 집에서 가로나 세로로 이 칸 수를 넘게 벗어나면 집 쪽으로 돌아선다.
-const NPC_ROAM: f32 = 8.0;
+pub(crate) const NPC_ROAM: f32 = 8.0;
 /// 몬스터가 걷는 속도
 const MONSTER_SPEED: f32 = 1.5;
-const KNOCKBACK_DISTANCE: f32 = 1.0;
 /// NPC가 몬스터를 보고 몬스터가 때린 entity를 쫓는 거리. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다.
 const CHASE_RANGE: f32 = 6.0;
 /// 쫓는 몬스터는 플레이어와 가로세로 모두 이 칸 수 안이면 멈춘다.
 const HOLD: f32 = 1.0;
-/// 멈춰 선 몬스터의 공격이 닿는 반경. 한 칸 대각선도 닿는다.
-const MONSTER_REACH: f32 = 1.5;
 /// 사냥터들. (x0, y0, x1, y1)이고 양 끝을 포함한다.
 /// 마을과 겹치지 않고, 안에 막힌 칸이 없다(game/src/map.rs). 처음 둘은 기본 구역 배치(2×2)의 경계 x = 500과 y = 500에 걸쳐, 몬스터가 구역을 넘나든다.
 /// 마지막은 시작 지점의 마을 바로 위여서 시작하고 곧 닿는다.
@@ -105,18 +103,13 @@ impl Game for Visualizer {
             return;
         };
         match kind {
-            Kind::Attack(_)
-                if player.hp > 0 && combat::attack_phase(player, tick) == AttackPhase::Idle =>
-            {
-                combat::start_attack(player, tick, 0);
-            }
+            Kind::Attack(_) => combat::start(player, tick, Attack::Requested),
             Kind::Move(Move { x, y }) if from_client => {
                 if let Some(npc) = &mut player.npc {
                     (npc.home_x, npc.home_y, npc.ticks) = (x, y, 0);
                 }
             }
-            Kind::Damage(damage) if !from_client => combat::apply_damage(player, damage, tick),
-            Kind::Kill(Kill { exp }) if !from_client => player.exp += exp,
+            effect if !from_client => combat::receive(player, effect, tick),
             _ => {}
         }
     }
@@ -140,53 +133,8 @@ impl Game for Visualizer {
         out: &mut Vec<(u32, Bytes)>,
     ) {
         let tick = view.tick();
-        if player.hp == 0 {
-            if combat::died_this_tick(player, tick)
-                && let Some(Monster {
-                    target: Some(target),
-                    ..
-                }) = player.monster
-            {
-                out.push((target, kill()));
-            }
-            if combat::respawn_if_due(player, tick) {
-                if let Some(monster) = &mut player.monster {
-                    let (x0, y0, x1, y1) = GROUNDS[monster.ground as usize];
-                    xorshift(&mut monster.seed);
-                    *x = x0 + (monster.seed % 1001) as f32 / 1000.0 * (x1 - x0);
-                    xorshift(&mut monster.seed);
-                    *y = y0 + (monster.seed % 1001) as f32 / 1000.0 * (y1 - y0);
-                } else if let Some(npc) = &mut player.npc {
-                    const SIDE: u32 = 2 * NPC_ROAM as u32 + 1;
-                    xorshift(&mut npc.seed);
-                    let start = npc.seed % (SIDE * SIDE);
-                    for offset in 0..SIDE * SIDE {
-                        let cell = (start + offset) % (SIDE * SIDE);
-                        let nx =
-                            (npc.home_x + ((cell % SIDE) as f32 - NPC_ROAM)).clamp(0.0, WORLD_MAX);
-                        let ny =
-                            (npc.home_y + ((cell / SIDE) as f32 - NPC_ROAM)).clamp(0.0, WORLD_MAX);
-                        if (nx, ny) != (*x, *y) && !blocked(nx, ny) {
-                            (*x, *y) = (nx, ny);
-                            break;
-                        }
-                    }
-                } else {
-                    (*x, *y) = (START.0 as f32, START.1 as f32);
-                }
-            }
+        if combat::step(id, x, y, player, view, out) {
             return;
-        }
-        let phase = combat::attack_phase(player, tick);
-        if player.monster.is_none() && phase == AttackPhase::Hit {
-            let (fx, fy) = toward(player.facing());
-            let hit = damage(id, player.facing());
-            for (target, tx, ty, other) in view.near(*x, *y, REACH) {
-                if other.monster.is_some() && other.hp > 0 && (tx - *x) * fx + (ty - *y) * fy > 0.0
-                {
-                    out.push((target, hit.clone()));
-                }
-            }
         }
         let dt = SIM_TICK.as_secs_f32();
         let mut stride = SPEED * dt;
@@ -197,10 +145,6 @@ impl Game for Visualizer {
             movement = Movement::Npc(id);
             let from = (*x, *y);
             let open = |direction| try_step(from, direction, stride, movement, view).is_some();
-            if phase != AttackPhase::Idle {
-                player.direction = Direction::None as i32;
-                return;
-            }
             let nearest = view
                 .near(*x, *y, CHASE_RANGE)
                 .filter(|(_, _, _, p)| p.monster.is_some() && p.hp > 0)
@@ -214,10 +158,16 @@ impl Game for Visualizer {
                 let (hx, hy) = (npc.home_x - *x, npc.home_y - *y);
                 npc.ticks = 0;
                 if distance2 <= REACH * REACH && hx.abs().max(hy.abs()) <= NPC_ROAM {
-                    player.direction = Direction::None as i32;
-                    player.facing = direction as i32;
-                    combat::start_attack(player, tick, 0);
-                    out.push((target, damage(id, direction)));
+                    combat::start(
+                        player,
+                        tick,
+                        Attack::Npc {
+                            id,
+                            target,
+                            direction,
+                            out,
+                        },
+                    );
                     return;
                 }
                 let (mx, my) = toward(direction);
@@ -251,30 +201,6 @@ impl Game for Visualizer {
         let mut attack_if_stopped = None;
         if let Some(monster) = &mut player.monster {
             movement = Movement::Monster(WORLD);
-            if monster.knockback() != Direction::None {
-                let direction = monster.knockback();
-                monster.knockback = Direction::None as i32;
-                if let Some((nx, ny)) =
-                    try_step((*x, *y), direction, KNOCKBACK_DISTANCE, movement, view)
-                {
-                    (*x, *y) = (nx, ny);
-                }
-                return;
-            }
-            if phase != AttackPhase::Idle {
-                if phase == AttackPhase::Hit
-                    && let Some(target) = monster.attack_target.take()
-                {
-                    let (fx, fy) = toward(player.facing());
-                    if view.near(*x, *y, MONSTER_REACH).any(|(id, tx, ty, p)| {
-                        id == target && p.hp > 0 && (tx - *x) * fx + (ty - *y) * fy > 0.0
-                    }) {
-                        out.push((target, damage(id, player.facing())));
-                    }
-                }
-                player.direction = Direction::None as i32;
-                return;
-            }
             stride = MONSTER_SPEED * dt;
             let chased = monster.target.and_then(|target| {
                 view.near(*x, *y, CHASE_RANGE)
@@ -315,7 +241,7 @@ impl Game for Visualizer {
             if let Some((dx, dy)) = attack_if_stopped {
                 player.direction = Direction::None as i32;
                 if dx.hypot(dy) <= MONSTER_REACH {
-                    combat::start_attack(player, tick, MONSTER_PREPARE_TICKS);
+                    combat::start(player, tick, Attack::Monster);
                 }
             }
             return;
@@ -362,29 +288,8 @@ fn homeward(hx: f32, hy: f32, walking: Direction, open: impl Fn(Direction) -> bo
     }
 }
 
-/// id가 때린 피해 메시지의 내용
-fn damage(id: u32, facing: Direction) -> Bytes {
-    MessageContent {
-        kind: Some(Kind::Damage(Damage {
-            from: id,
-            facing: facing as i32,
-        })),
-    }
-    .encode_to_vec()
-    .into()
-}
-
-/// 몬스터를 잡은 entity에게 보내는 결과 메시지의 내용
-fn kill() -> Bytes {
-    MessageContent {
-        kind: Some(Kind::Kill(Kill { exp: KILL_EXP })),
-    }
-    .encode_to_vec()
-    .into()
-}
-
 /// 난수의 상태 seed를 다음 것으로 바꾼다(xorshift).
-fn xorshift(seed: &mut u32) {
+pub(crate) fn xorshift(seed: &mut u32) {
     *seed ^= *seed << 13;
     *seed ^= *seed >> 17;
     *seed ^= *seed << 5;
