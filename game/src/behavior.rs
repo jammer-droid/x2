@@ -2,9 +2,10 @@ use x2::SIM_TICK;
 use x2::world::View;
 
 use crate::combat::{MONSTER_REACH, REACH};
+use crate::map::ground_bounds;
 use crate::movement::{Movement, SPEED, WORLD, toward, try_step};
-use crate::proto::{Direction, Player};
-use crate::visualizer::{GROUNDS, NPC_ROAM, xorshift};
+use crate::proto::{Direction, Player, player::Kind as EntityKind};
+use crate::visualizer::{NPC_ROAM, xorshift};
 
 /// NPC가 걷는 속도
 pub(crate) const NPC_SPEED: f32 = 2.0;
@@ -32,7 +33,7 @@ pub(crate) fn decide(
     let mut stride = SPEED * dt;
     let mut movement = Movement::Player(id);
     let walking = player.direction();
-    if let Some(npc) = &mut player.npc {
+    if let Some(EntityKind::Npc(npc)) = &mut player.kind {
         stride = NPC_SPEED * dt;
         movement = Movement::Npc(id);
         let open = |direction| try_step(from, direction, stride, movement, view).is_some();
@@ -62,7 +63,7 @@ pub(crate) fn decide(
         }
     }
     let mut attack_if_stopped = None;
-    if let Some(monster) = &mut player.monster {
+    if let Some(EntityKind::Monster(monster)) = &mut player.kind {
         movement = Movement::Monster(WORLD);
         stride = MONSTER_SPEED * dt;
         let chased = match monster.target {
@@ -70,8 +71,9 @@ pub(crate) fn decide(
                 .near(x, y, CHASE_RANGE)
                 .find(|&(id, _, _, other)| id == target && other.hp > 0)
                 .map(|(id, tx, ty, _)| (id, tx - x, ty - y)),
-            None => nearest_living(view, x, y, |p| !p.is_npc() && !p.is_monster())
-                .map(|(_, id, dx, dy)| (id, dx, dy)),
+            None => {
+                nearest_living(view, x, y, |p| p.kind.is_none()).map(|(_, id, dx, dy)| (id, dx, dy))
+            }
         };
         if let Some((target, dx, dy)) = chased {
             monster.target = Some(target);
@@ -80,7 +82,7 @@ pub(crate) fn decide(
             attack_if_stopped = Some((dx, dy));
         } else {
             monster.target = None;
-            let ground = GROUNDS[monster.ground as usize];
+            let ground = ground_bounds(monster.ground);
             let (gx, gy) = (x.clamp(ground.0, ground.2), y.clamp(ground.1, ground.3));
             if (gx, gy) != (x, y) {
                 player.direction = heading(gx - x, gy - y) as i32;

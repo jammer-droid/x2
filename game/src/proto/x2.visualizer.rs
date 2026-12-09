@@ -9,12 +9,6 @@ pub struct Player {
     pub sprite: u32,
     #[prost(enumeration = "Direction", tag = "1")]
     pub direction: i32,
-    /// 있으면 NPC다
-    #[prost(message, optional, tag = "2")]
-    pub npc: ::core::option::Option<Npc>,
-    /// 있으면 몬스터다
-    #[prost(message, optional, tag = "3")]
-    pub monster: ::core::option::Option<Monster>,
     /// 보는 쪽. 마지막으로 걸은 쪽이고 쫓는 몬스터는 대상 쪽이다. 플레이어는 걷기 전에 아래다. 공격은 이쪽 앞을 친다
     #[prost(enumeration = "Direction", tag = "4")]
     pub facing: i32,
@@ -33,6 +27,20 @@ pub struct Player {
     /// 공격이 닿는 tick. 시작과 끝은 준비와 공격의 tick 수로 정한다
     #[prost(uint64, optional, tag = "10")]
     pub attack_hit_at: ::core::option::Option<u64>,
+    /// 비었으면 플레이어다
+    #[prost(oneof = "player::Kind", tags = "2, 3")]
+    pub kind: ::core::option::Option<player::Kind>,
+}
+/// Nested message and enum types in `Player`.
+pub mod player {
+    /// 비었으면 플레이어다
+    #[derive(Clone, Copy, PartialEq, ::prost::Oneof)]
+    pub enum Kind {
+        #[prost(message, tag = "2")]
+        Npc(super::Npc),
+        #[prost(message, tag = "3")]
+        Monster(super::Monster),
+    }
 }
 /// NPC가 돌아다니는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -53,7 +61,7 @@ pub struct Npc {
 /// 몬스터는 사냥터 안에서 돌아다니지만 대상을 쫓으면 밖으로 나가고, 놓치면 사냥터로 돌아온다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Monster {
-    /// 사냥터 번호. GROUNDS에서의 순서다
+    /// 사냥터 id
     #[prost(uint32, tag = "1")]
     pub ground: u32,
     /// 지금 걸음이나 서 있기가 남은 tick 수
@@ -68,6 +76,8 @@ pub struct Monster {
     /// 준비를 시작할 때의 대상. 쫓는 대상이 바뀌어도 같은 대상을 친다
     #[prost(uint32, optional, tag = "5")]
     pub attack_target: ::core::option::Option<u32>,
+    #[prost(enumeration = "MonsterSpecies", tag = "7")]
+    pub species: i32,
     /// 피해를 받은 tick의 step에서 한 번 밀릴 쪽
     #[prost(enumeration = "Direction", tag = "6")]
     pub knockback: i32,
@@ -147,6 +157,26 @@ pub struct TileSpec {
     #[prost(uint32, tag = "6")]
     pub blocked_cells: u32,
 }
+/// 양 끝을 포함하는 사냥터와 그 안에 사는 몬스터.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct HuntingGround {
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+    #[prost(float, tag = "2")]
+    pub x0: f32,
+    #[prost(float, tag = "3")]
+    pub y0: f32,
+    #[prost(float, tag = "4")]
+    pub x1: f32,
+    #[prost(float, tag = "5")]
+    pub y1: f32,
+    #[prost(enumeration = "MonsterSpecies", tag = "6")]
+    pub species: i32,
+    #[prost(uint32, tag = "7")]
+    pub sprite: u32,
+    #[prost(uint32, tag = "8")]
+    pub count: u32,
+}
 /// 맵. Map.content에 싣는 맵 파일의 내용이다(0017).
 /// kinds에는 타일 종류마다 항목이 하나씩 있다. 맵 생성(game/src/map.rs)의 표가 원본이다.
 /// tiles는 width × height 바이트이고, (x, y) 칸의 타일 종류가 y × width + x번째 바이트다.
@@ -154,6 +184,8 @@ pub struct TileSpec {
 /// 걸음 속도와 sim tick과 공격 사이의 tick 수와 가득 찬 HP는 맵 생성이 서버 코드에서 읽어 싣는다. 클라이언트가 예측과 그림에 서버와 같은 값을 쓴다.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct MapContent {
+    #[prost(message, repeated, tag = "14")]
+    pub grounds: ::prost::alloc::vec::Vec<HuntingGround>,
     #[prost(message, repeated, tag = "1")]
     pub kinds: ::prost::alloc::vec::Vec<TileSpec>,
     #[prost(bytes = "bytes", tag = "2")]
@@ -295,6 +327,30 @@ impl TileKind {
             "TILE_KIND_FLAG" => Some(Self::Flag),
             "TILE_KIND_STATUE" => Some(Self::Statue),
             "TILE_KIND_GATE" => Some(Self::Gate),
+            _ => None,
+        }
+    }
+}
+/// 공격 방식과 능력치를 정한다. 그림 번호와는 독립이다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum MonsterSpecies {
+    Melee = 0,
+}
+impl MonsterSpecies {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Melee => "MONSTER_SPECIES_MELEE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "MONSTER_SPECIES_MELEE" => Some(Self::Melee),
             _ => None,
         }
     }

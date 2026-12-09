@@ -42,7 +42,7 @@ public partial class X2Client : MonoBehaviour
     // 캐릭터들의 걷는 그림. 칸이 4×4이고, 열은 아래·위·왼쪽·오른쪽을 보는 그림, 행은 걷는 프레임이다.
     // 플레이어는 고른 캐릭터 스프라이트로, NPC는 id에 해당하는 그림으로 그린다.
     [SerializeField] Texture2D[] characters, ninjas;
-    [SerializeField] Texture2D monsterPicture; // 몬스터도 캐릭터와 같은 4×4 걷는 시트를 쓴다.
+    [SerializeField] Texture2D[] monsterPictures; // 몬스터도 캐릭터와 같은 4×4 걷는 시트를 쓴다.
     // 공격하는 그림. 32×32 프레임 4장이 옆으로 놓여 있고 오른쪽을 친다.
     [SerializeField] Texture2D slash;
     [SerializeField] AudioClip slashSound, hitSound; // 내 공격이 시작될 때와 내 HP가 줄었을 때 내는 소리
@@ -200,7 +200,7 @@ public partial class X2Client : MonoBehaviour
         for (int k = 0; k < slashes.Length; k++)
             slashes[k] = Sprite.Create(slash, new Rect(k * slash.height, 0, slash.height, slash.height), new Vector2(0.5f, 0.5f), 16, 0, SpriteMeshType.FullRect);
         var bar = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 4, 4), new Vector2(0, 0.5f), 4);
-        entityPictures = new EntityPictures(Array.ConvertAll(ninjas, Walk), Array.ConvertAll(characters, Walk), Walk(monsterPicture), slashes, bar, theme.font);
+        entityPictures = new EntityPictures(Array.ConvertAll(ninjas, Walk), Array.ConvertAll(characters, Walk), Array.ConvertAll(monsterPictures, Walk), slashes, bar, theme.font);
         var grid = new GameObject("Map").AddComponent<Grid>();
         ground = Layer(grid, "Ground", 0);
         decor = Layer(grid, "Decor", 1);
@@ -750,7 +750,7 @@ public partial class X2Client : MonoBehaviour
             e = entityPictures.Create(u.Id, player, view, fullMap.transform);
             picked.transform.SetAsLastSibling(); // 찍은 지점은 점들 위에 그린다.
             entities.Add(u.Id, e);
-            if (player.Npc != null)
+            if (player.KindCase == Player.KindOneofCase.Npc)
                 view.Npcs.Add(e.Received);
         }
         bool damaged = e.Received.Receive(state, player, Time.time);

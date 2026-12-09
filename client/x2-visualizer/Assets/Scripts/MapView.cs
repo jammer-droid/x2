@@ -29,6 +29,7 @@ public class MapView
     readonly bool[] blocked; // 막힌 칸. (x, y) 칸이 y × Width + x번째다.
     readonly int reach; // 그림이 가장 큰 타일 종류의 한 변(타일)
     readonly float speed; // 맵에 실려 온 서버의 걸음 속도(1초에 가는 칸 수)
+    public IReadOnlyList<HuntingGround> Grounds { get; }
     public readonly List<EntityView> Npcs = new();
     readonly float npcSpacingSquared;
     bool[] reachable; // 시작 지점에서 걸어 닿는 칸. 처음 흩을 때 채운다.
@@ -49,6 +50,7 @@ public class MapView
             specs[(int)spec.Kind] = spec;
             reach = Math.Max(reach, (int)Math.Max(spec.Width, spec.Height));
         }
+        Grounds = content.Grounds;
         tiles = content.Tiles;
         Width = (int)content.Width;
         Height = (int)content.Height;

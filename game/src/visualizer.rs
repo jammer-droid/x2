@@ -28,16 +28,6 @@ pub(crate) const MAX_HP: u32 = 30;
 pub(crate) const EXP_SEGMENT: u32 = 100;
 /// NPC는 집에서 가로나 세로로 이 칸 수를 넘게 벗어나면 집 쪽으로 돌아선다.
 pub(crate) const NPC_ROAM: f32 = 8.0;
-/// 사냥터들. (x0, y0, x1, y1)이고 양 끝을 포함한다.
-/// 마을과 겹치지 않고, 안에 막힌 칸이 없다(game/src/map.rs). 처음 둘은 기본 구역 배치(2×2)의 경계 x = 500과 y = 500에 걸쳐, 몬스터가 구역을 넘나든다.
-/// 마지막은 시작 지점의 마을 바로 위여서 시작하고 곧 닿는다.
-pub(crate) const GROUNDS: [(f32, f32, f32, f32); 5] = [
-    (470.0, 370.0, 530.0, 420.0),
-    (560.0, 470.0, 640.0, 530.0),
-    (300.0, 300.0, 360.0, 360.0),
-    (630.0, 630.0, 690.0, 690.0),
-    (480.0, 524.0, 520.0, 560.0),
-];
 
 pub struct Visualizer;
 
@@ -104,8 +94,9 @@ pub(crate) fn xorshift(seed: &mut u32) {
 mod tests {
     use super::*;
     use crate::combat::{ATTACK_TICKS, DAMAGE, RESPAWN_TICKS};
-    use crate::map;
+    use crate::map::{self, ground_bounds};
     use crate::proto::Attack;
+    use crate::proto::player::Kind as EntityKind;
     use std::collections::HashMap;
     use x2::world::Entity;
 
@@ -227,7 +218,7 @@ mod tests {
     /// spawn 목록처럼 내용으로 만든 첫 사냥터의 몬스터
     fn monster(game: &mut Visualizer) -> Player {
         let content = Player {
-            monster: Some(Monster::default()),
+            kind: Some(EntityKind::Monster(Monster::default())),
             ..Default::default()
         };
         game.spawn(
@@ -282,42 +273,44 @@ mod tests {
     fn a_client_spawn_without_an_npc_makes_a_fresh_player() {
         let content = Player {
             exp: 99,
-            monster: Some(Monster::default()),
+            kind: Some(EntityKind::Monster(Monster::default())),
             ..Default::default()
         };
         for content in [Bytes::new(), content.encode_to_vec().into()] {
             let player = Visualizer.spawn(0.0, 0.0, content, true, String::new());
             assert_eq!(player.exp, 0);
-            assert_eq!(player.monster, None);
-            assert_eq!(player.npc, None);
+            assert_eq!(player.kind, None);
             assert_eq!(player.facing(), Direction::Down);
             assert_eq!(player.hp, MAX_HP);
         }
     }
 
-    /// 클라이언트의 spawn 요청이 NPC를 가지면 spawn 위치가 집인 NPC를 만든다. 내용에 적힌 집, 경험치, 몬스터는 읽지 않는다.
+    /// 클라이언트의 spawn 요청이 NPC를 가지면 spawn 위치가 집인 NPC를 만든다. 내용에 적힌 집과 경험치는 읽지 않는다.
     /// 자리가 다른 NPC는 다르게 돌아다닌다.
     #[test]
     fn a_client_spawn_with_an_npc_makes_an_npc_at_home_whatever_else_it_carries() {
         let content = Player {
-            npc: Some(Npc {
+            kind: Some(EntityKind::Npc(Npc {
                 home_x: 1.0,
                 home_y: 2.0,
                 ticks: 7,
                 seed: 3,
-            }),
+            })),
             exp: 99,
-            monster: Some(Monster::default()),
             ..Default::default()
         };
         let at = |x, y| Visualizer.spawn(x, y, content.encode_to_vec().into(), true, String::new());
         let (a, b) = (at(400.5, 600.0), at(401.0, 600.0));
-        let npc = a.npc.expect("NPC");
+        let Some(EntityKind::Npc(npc)) = a.kind else {
+            panic!("expected NPC")
+        };
         assert_eq!((npc.home_x, npc.home_y, npc.ticks), (400.5, 600.0, 0));
         assert_eq!(a.exp, 0);
-        assert_eq!(a.monster, None);
         assert_eq!(a.hp, MAX_HP);
-        assert_ne!(npc.seed, b.npc.expect("NPC").seed);
+        let Some(EntityKind::Npc(other)) = b.kind else {
+            panic!("expected NPC")
+        };
+        assert_ne!(npc.seed, other.seed);
     }
 
     /// 공격을 시작한 tick에, 보는 쪽 앞의 닿는 범위 안에서 살아 있는 몬스터마다 때린 플레이어의 id를 실은 피해 메시지를 하나 보낸다.
@@ -332,7 +325,7 @@ mod tests {
         let mut dead = monster(&mut game);
         dead.hp = 0;
         let npc = Player {
-            npc: Some(Npc::default()),
+            kind: Some(EntityKind::Npc(Npc::default())),
             hp: MAX_HP,
             ..Default::default()
         };
@@ -383,7 +376,7 @@ mod tests {
     fn monsters_and_npcs_take_consecutive_hits() {
         let mut game = Visualizer;
         let npc = Player {
-            npc: Some(Npc::default()),
+            kind: Some(EntityKind::Npc(Npc::default())),
             ..Default::default()
         };
         let npc = game.spawn(0.0, 0.0, npc.encode_to_vec().into(), true, String::new());
@@ -398,7 +391,7 @@ mod tests {
     #[test]
     fn a_monster_dies_at_zero_hp_and_respawns_full_in_its_ground() {
         let mut game = Visualizer;
-        let mut monster = (GROUNDS[0].2 + 1.0, 400.0, monster(&mut game));
+        let mut monster = (ground_bounds(0).2 + 1.0, 400.0, monster(&mut game));
         while monster.2.hp > 0 {
             game.message(&mut monster.2, damage(1, Direction::Right), false, 100);
         }
@@ -410,10 +403,10 @@ mod tests {
         }
 
         step(&mut game, &mut monster, 100 + RESPAWN_TICKS);
-        let (x0, y0, x1, y1) = GROUNDS[0];
+        let (x0, y0, x1, y1) = ground_bounds(0);
         assert_eq!(monster.2.hp, MAX_HP);
         assert!((x0..=x1).contains(&monster.0) && (y0..=y1).contains(&monster.1));
-        assert_eq!(monster.2.monster.unwrap().target, None);
+        assert_eq!(monster.2.monster().unwrap().target, None);
     }
 
     /// Space를 연달아 눌러도 공격이 끝나기 전에 닿은 공격은 무시하고, 끝난 tick부터 다시 공격한다.
@@ -454,7 +447,7 @@ mod tests {
 
     fn npc_request() -> Bytes {
         Player {
-            npc: Some(Npc::default()),
+            kind: Some(EntityKind::Npc(Npc::default())),
             ..Default::default()
         }
         .encode_to_vec()
@@ -471,7 +464,9 @@ mod tests {
     }
 
     fn home(player: &Player) -> (f32, f32) {
-        let npc = player.npc.as_ref().unwrap();
+        let Some(EntityKind::Npc(npc)) = &player.kind else {
+            panic!("expected NPC")
+        };
         (npc.home_x, npc.home_y)
     }
 
@@ -615,7 +610,7 @@ mod tests {
     fn a_monster_cannot_keep_a_roaming_npc_outside_its_home_range() {
         let mut game = Visualizer;
         let request = Player {
-            npc: Some(Npc::default()),
+            kind: Some(EntityKind::Npc(Npc::default())),
             ..Default::default()
         };
         let mut npc = (
@@ -639,7 +634,7 @@ mod tests {
     fn npc_approaches_the_nearest_living_monster_and_earns_the_last_hit() {
         let mut game = Visualizer;
         let request = Player {
-            npc: Some(Npc::default()),
+            kind: Some(EntityKind::Npc(Npc::default())),
             ..Default::default()
         };
         let mut npc = (
@@ -682,13 +677,13 @@ mod tests {
                     tick + 1,
                 );
                 if hits == 1 {
-                    assert_eq!(prey.2.monster.unwrap().target, Some(2));
+                    assert_eq!(prey.2.monster().unwrap().target, Some(2));
                     assert!(prey.0 < old_x);
                 } else {
                     assert_eq!(prey.2.hp, 0);
                     assert_eq!(sent, [(2, kill())]);
                     step(&mut game, &mut prey, tick + 1 + RESPAWN_TICKS);
-                    let (x0, y0, x1, y1) = GROUNDS[0];
+                    let (x0, y0, x1, y1) = ground_bounds(0);
                     assert_eq!(prey.2.hp, MAX_HP);
                     assert!((x0..=x1).contains(&prey.0) && (y0..=y1).contains(&prey.1));
                     return;
@@ -702,7 +697,7 @@ mod tests {
     fn a_lone_monster_can_hit_back_between_npc_attacks() {
         let mut game = Visualizer;
         let request = Player {
-            npc: Some(Npc::default()),
+            kind: Some(EntityKind::Npc(Npc::default())),
             ..Default::default()
         };
         let mut npc = (
@@ -743,7 +738,7 @@ mod tests {
     fn a_dead_npc_respawns_on_open_ground_near_home_after_handoff() {
         let (hx, hy) = (506.5, 500.5);
         let request = Player {
-            npc: Some(Npc::default()),
+            kind: Some(EntityKind::Npc(Npc::default())),
             ..Default::default()
         };
         let mut npc = (
@@ -776,7 +771,7 @@ mod tests {
     #[test]
     fn village_npcs_roam_without_entering_blocked_tiles() {
         let mut game = Visualizer;
-        for mut npc in spawned(|p| p.npc.is_some()) {
+        for mut npc in spawned(|p| p.is_npc()) {
             let start = (npc.0, npc.1);
             let mut moved = false;
             for tick in 0..5000 {
@@ -792,10 +787,10 @@ mod tests {
     #[test]
     fn unprovoked_monsters_never_leave_their_hunting_ground() {
         let mut game = Visualizer;
-        let monsters = spawned(|p| p.monster.is_some());
+        let monsters = spawned(|p| p.is_monster());
         assert!(!monsters.is_empty());
         for mut monster in monsters {
-            let (x0, y0, x1, y1) = GROUNDS[monster.2.monster.unwrap().ground as usize];
+            let (x0, y0, x1, y1) = ground_bounds(monster.2.monster().unwrap().ground);
             let start = (monster.0, monster.1);
             let mut moved = false;
             for tick in 0..20000 {
@@ -815,7 +810,7 @@ mod tests {
     #[test]
     fn monster_walk_continues_from_a_copied_game_state() {
         let mut old = Visualizer;
-        let mut monster = spawned(|p| p.monster.is_some()).remove(0);
+        let mut monster = spawned(|p| p.is_monster()).remove(0);
         for tick in 0..300 {
             step(&mut old, &mut monster, tick);
         }
@@ -853,7 +848,7 @@ mod tests {
     #[test]
     fn player_stops_at_a_dead_npc_but_can_walk_around_it_and_out_of_overlap() {
         let npc = Player {
-            npc: Some(Npc::default()),
+            kind: Some(EntityKind::Npc(Npc::default())),
             ..Default::default()
         };
         let others = [(2, 501.0, 400.0, npc)];
@@ -892,12 +887,12 @@ mod tests {
             Player {
                 hp: MAX_HP,
                 direction: Direction::Right as i32,
-                npc: Some(Npc {
+                kind: Some(EntityKind::Npc(Npc {
                     home_x: 500.0,
                     home_y: 400.0,
                     ticks: 8,
                     ..Default::default()
-                }),
+                })),
                 ..Default::default()
             },
         );
@@ -932,7 +927,7 @@ mod tests {
     #[test]
     fn npcs_spawned_together_walk_apart() {
         let request = Player {
-            npc: Some(Npc::default()),
+            kind: Some(EntityKind::Npc(Npc::default())),
             ..Default::default()
         };
         let npc = Visualizer.spawn(
@@ -961,12 +956,12 @@ mod tests {
                 Player {
                     direction: direction as i32,
                     hp: MAX_HP,
-                    npc: Some(Npc {
+                    kind: Some(EntityKind::Npc(Npc {
                         home_x: x,
                         home_y: 400.0,
                         ticks: 50,
                         ..Default::default()
-                    }),
+                    })),
                     ..Default::default()
                 },
             )
@@ -996,7 +991,10 @@ mod tests {
         let high = (5, Direction::Left);
         for hits in [[low, high], [high, low]] {
             let mut prey = (500.0, 400.0, monster(&mut game));
-            prey.2.monster.as_mut().unwrap().target = Some(7);
+            let Some(EntityKind::Monster(m)) = &mut prey.2.kind else {
+                panic!("expected monster")
+            };
+            m.target = Some(7);
             step_among(&mut game, 3, &mut prey, std::slice::from_ref(&target), 100);
             for (id, facing) in hits {
                 game.message(&mut prey.2, damage(id, facing), false, 101);
@@ -1056,10 +1054,10 @@ mod tests {
     #[test]
     fn player_and_npc_interrupt_a_monster_then_it_closes_the_gap_again() {
         let mut game = Visualizer;
-        let edge = GROUNDS[0].2;
+        let edge = ground_bounds(0).2;
         for npc in [None, Some(Npc::default())] {
             let request = Player {
-                npc,
+                kind: npc.map(EntityKind::Npc),
                 ..Default::default()
             };
             let mut attacker = (
@@ -1152,7 +1150,7 @@ mod tests {
         let mut hunter = (500.0, 400.0, monster(&mut game));
         let player = game.spawn(0.0, 0.0, Bytes::new(), true, String::new());
         let npc = Player {
-            npc: Some(Npc::default()),
+            kind: Some(EntityKind::Npc(Npc::default())),
             ..player.clone()
         };
         let mut others = vec![
@@ -1162,7 +1160,7 @@ mod tests {
             (5, 500.0, 401.0, monster(&mut game)),
         ];
         step_among(&mut game, 3, &mut hunter, &others, 0);
-        assert_eq!(hunter.2.monster.as_ref().unwrap().target, None);
+        assert_eq!(hunter.2.monster().unwrap().target, None);
 
         let (x, y) = (hunter.0, hunter.1);
         others.extend([
@@ -1275,7 +1273,7 @@ mod tests {
     #[test]
     fn a_monster_roaming_after_a_chase_faces_where_it_walks() {
         let mut game = Visualizer;
-        let mut monster = spawned(|p| p.monster.is_some()).remove(0);
+        let mut monster = spawned(|p| p.is_monster()).remove(0);
         game.message(&mut monster.2, damage(7, Direction::Right), false, 100);
         let player = (
             7,
@@ -1307,7 +1305,7 @@ mod tests {
     #[test]
     fn a_chasing_monster_walks_outside_and_returns_when_its_target_is_lost() {
         let mut game = Visualizer;
-        let edge = GROUNDS[0].2;
+        let edge = ground_bounds(0).2;
         let mut monster = (edge, 400.0, monster(&mut game));
         game.message(&mut monster.2, damage(7, Direction::Left), false, 100);
         let player = game.spawn(edge + 4.0, 400.0, Bytes::new(), true, String::new());
@@ -1335,7 +1333,7 @@ mod tests {
                 std::slice::from_ref(&lost),
                 120,
             );
-            assert_eq!(returning.2.monster.unwrap().target, None);
+            assert_eq!(returning.2.monster().unwrap().target, None);
             assert!(edge < returning.0 && returning.0 < monster.0);
             for tick in 121..160 {
                 step_among(
@@ -1404,7 +1402,7 @@ mod tests {
             let mut monster = (500.0, 400.0, monster(&mut game));
             game.message(&mut monster.2, damage(7, Direction::Left), false, 100);
             assert_eq!(step_among(&mut game, 3, &mut monster, &others, 100), vec![]);
-            assert_eq!(monster.2.monster.unwrap().target, None, "{others:?}");
+            assert_eq!(monster.2.monster().unwrap().target, None, "{others:?}");
         }
     }
 }

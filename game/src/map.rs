@@ -1,4 +1,4 @@
-//! visualizer 게임의 맵을 만든다. 바닥을 깔고, 마을을 놓고, 남은 풀밭에 자연을 놓는다. 마을의 NPC와 사냥터의 몬스터를 두는 spawn 목록도 만든다.
+//! visualizer 게임의 맵을 만든다. 바닥을 깔고, 마을을 놓고, 남은 풀밭에 자연을 놓는다. 사냥터 목록을 고치고 생성 도구를 다시 돌리면 맵 파일과 몬스터 spawn 목록이 함께 바뀐다.
 
 use std::sync::LazyLock;
 
@@ -10,8 +10,10 @@ use x2::world::WORLD_MAX;
 use crate::combat::{ATTACK_TICKS, MONSTER_PREPARE_TICKS};
 use crate::movement::{NPC_SPACING, SPEED};
 use crate::proto::TileKind::{self, *};
-use crate::proto::{MapContent, Monster, Npc, Player, TileSpec};
-use crate::visualizer::{EXP_SEGMENT, GROUNDS, MAX_HP};
+use crate::proto::{
+    HuntingGround, MapContent, Monster, MonsterSpecies, Npc, Player, TileSpec, player::Kind,
+};
+use crate::visualizer::{EXP_SEGMENT, MAX_HP};
 
 /// 맵 한 변의 타일 수
 const SIZE: i32 = WORLD_MAX as i32;
@@ -38,12 +40,56 @@ const VILLAGES: [(i32, i32); 9] = {
 const VILLAGE: i32 = 26;
 /// 마을 한가운데에서 광장 끝까지의 칸 수
 const PLAZA: i32 = 6;
-/// 사냥터마다 두는 몬스터 수
-const MONSTERS: i32 = 6;
+// 처음 둘은 구역 경계 x=500, y=500에 걸친다. id는 목록 순서와 독립이다.
+const GROUNDS: [HuntingGround; 5] = [
+    ground(0, (470., 370., 530., 420.), MonsterSpecies::Melee, 0, 6),
+    ground(1, (560., 470., 640., 530.), MonsterSpecies::Melee, 0, 6),
+    ground(2, (300., 300., 360., 360.), MonsterSpecies::Melee, 0, 6),
+    ground(3, (630., 630., 690., 690.), MonsterSpecies::Melee, 0, 6),
+    ground(4, (480., 524., 520., 560.), MonsterSpecies::Melee, 0, 6),
+];
+
+const fn ground(
+    id: u32,
+    (x0, y0, x1, y1): (f32, f32, f32, f32),
+    species: MonsterSpecies,
+    sprite: u32,
+    count: u32,
+) -> HuntingGround {
+    HuntingGround {
+        id,
+        x0,
+        y0,
+        x1,
+        y1,
+        species: species as i32,
+        sprite,
+        count,
+    }
+}
+
+impl HuntingGround {
+    fn bounds(&self) -> (f32, f32, f32, f32) {
+        (self.x0, self.y0, self.x1, self.y1)
+    }
+}
+
+pub(crate) fn ground_bounds(id: u32) -> (f32, f32, f32, f32) {
+    GROUNDS
+        .iter()
+        .find(|g| g.id == id)
+        .expect("unknown hunting ground")
+        .bounds()
+}
 
 /// 맵 하나를 만든다. 같은 코드는 늘 같은 맵을 만든다.
 pub fn generate() -> MapContent {
+    generate_with(&GROUNDS)
+}
+
+fn generate_with(grounds: &[HuntingGround]) -> MapContent {
     let mut map = Map {
+        grounds,
         tiles: vec![Grass as u8; (SIZE * SIZE) as usize],
         covered: vec![false; (SIZE * SIZE) as usize],
     };
@@ -53,6 +99,7 @@ pub fn generate() -> MapContent {
     }
     map.nature();
     MapContent {
+        grounds: grounds.to_vec(),
         kinds: (0..)
             .map_while(|i| TileKind::try_from(i).ok())
             .map(spec)
@@ -72,9 +119,13 @@ pub fn generate() -> MapContent {
     }
 }
 
-/// 마을마다 한가운데 둘레에 NPC 셋을, 사냥터마다 그 안에 흩어 몬스터 MONSTERS마리를 두는 spawn 목록.
+/// 마을마다 한가운데 둘레에 NPC 셋을, 사냥터마다 데이터에 적힌 수만큼 몬스터를 흩어 두는 spawn 목록.
 /// NPC는 spawn되는 자리가 집이다.
 pub fn spawns() -> Spawns {
+    spawns_for(&GROUNDS)
+}
+
+fn spawns_for(grounds: &[HuntingGround]) -> Spawns {
     let npcs = VILLAGES.iter().flat_map(|&(cx, cy)| {
         [(-3, 0), (3, 0), (0, -3)].map(|(dx, dy)| {
             let (x, y) = (cx + dx, cy + dy);
@@ -88,35 +139,35 @@ pub fn spawns() -> Spawns {
                 x,
                 y,
                 Player {
-                    npc: Some(npc),
+                    kind: Some(Kind::Npc(npc)),
                     ..Default::default()
                 },
             )
         })
     });
-    let monsters = GROUNDS
-        .iter()
-        .enumerate()
-        .flat_map(|(ground, &(x0, y0, x1, y1))| {
-            (0..MONSTERS).map(move |i| {
-                let h = hash(ground as i32, i);
-                let x = x0 as i32 + (h % (x1 - x0) as u32) as i32;
-                let y = y0 as i32 + ((h >> 16) % (y1 - y0) as u32) as i32;
-                let monster = Monster {
-                    ground: ground as u32,
-                    seed: h | 1,
+    let monsters = grounds.iter().flat_map(|g| {
+        let (x0, y0, x1, y1) = g.bounds();
+        (0..g.count).map(move |i| {
+            let h = hash(g.id as i32, i as i32);
+            let x = x0 as i32 + (h % (x1 - x0) as u32) as i32;
+            let y = y0 as i32 + ((h >> 16) % (y1 - y0) as u32) as i32;
+            let monster = Monster {
+                ground: g.id,
+                species: g.species,
+                seed: h | 1,
+                ..Default::default()
+            };
+            spawn(
+                x,
+                y,
+                Player {
+                    kind: Some(Kind::Monster(monster)),
+                    sprite: g.sprite,
                     ..Default::default()
-                };
-                spawn(
-                    x,
-                    y,
-                    Player {
-                        monster: Some(monster),
-                        ..Default::default()
-                    },
-                )
-            })
-        });
+                },
+            )
+        })
+    });
     Spawns {
         spawns: npcs
             .enumerate()
@@ -147,8 +198,9 @@ fn in_village(x: i32, y: i32, reach: i32) -> bool {
 }
 
 /// 사냥터 안이거나, 사냥터에서 왼쪽이나 아래로 reach칸 안인가. 큰 그림은 놓인 칸에서 오른쪽과 위로 뻗어, 그 칸에 놓은 것이 사냥터를 덮는다.
-fn in_hunting_ground(x: i32, y: i32, reach: i32) -> bool {
-    GROUNDS.iter().any(|&(x0, y0, x1, y1)| {
+fn in_hunting_ground(grounds: &[HuntingGround], x: i32, y: i32, reach: i32) -> bool {
+    grounds.iter().any(|g| {
+        let (x0, y0, x1, y1) = g.bounds();
         (x0 as i32 - reach..=x1 as i32).contains(&x) && (y0 as i32 - reach..=y1 as i32).contains(&y)
     })
 }
@@ -198,8 +250,9 @@ fn spec(kind: TileKind) -> TileSpec {
 
 /// 막힌 칸들. (x, y) 칸이 y × SIZE + x번째다.
 /// 맵을 만드는 데 debug 빌드로 1초쯤 들어, node가 시작할 때 한 번 펼친다. 클라이언트는 받은 맵에서 같은 것을 펼친다(MapView).
-pub static BLOCKED: LazyLock<Vec<bool>> = LazyLock::new(|| {
-    let map = generate();
+pub static BLOCKED: LazyLock<Vec<bool>> = LazyLock::new(|| blocked_cells(&generate()));
+
+fn blocked_cells(map: &MapContent) -> Vec<bool> {
     let mut blocked = vec![false; map.tiles.len()];
     for (i, &kind) in map.tiles.iter().enumerate() {
         let spec = &map.kinds[kind as usize];
@@ -211,7 +264,7 @@ pub static BLOCKED: LazyLock<Vec<bool>> = LazyLock::new(|| {
         }
     }
     blocked
-});
+}
 
 /// (x, y)가 막힌 칸 안인가. 월드 끝(WORLD_MAX)은 마지막 칸으로 본다.
 pub(crate) fn blocked(x: f32, y: f32) -> bool {
@@ -219,12 +272,13 @@ pub(crate) fn blocked(x: f32, y: f32) -> bool {
     BLOCKED[(cell(y) * SIZE + cell(x)) as usize]
 }
 
-struct Map {
+struct Map<'a> {
+    grounds: &'a [HuntingGround],
     tiles: Vec<u8>,     // (x, y) 칸의 타일 종류가 y × SIZE + x번째다.
     covered: Vec<bool>, // 놓인 것의 그림이 덮은 칸. 그 위에는 다른 것을 놓지 않는다.
 }
 
-impl Map {
+impl Map<'_> {
     /// 바닥을 깐다. 길은 3칸 폭이다. 물은 길과 마을과 사냥터에서 떨어진 곳에 고인다.
     fn ground(&mut self) {
         for y in 0..SIZE {
@@ -233,7 +287,7 @@ impl Map {
                     Road
                 } else if !by_road(x, y, 4)
                     && !in_village(x, y, VILLAGE)
-                    && !in_hunting_ground(x, y, 0)
+                    && !in_hunting_ground(self.grounds, x, y, 0)
                     && 0.7 * noise(x, y, 32, 1) + 0.3 * noise(x, y, 8, 2) > 0.72
                 {
                     Water
@@ -289,7 +343,7 @@ impl Map {
             for x in 0..SIZE {
                 let h = hash(x, y);
                 // 사냥터에는 나무를 두지 않는다. 몬스터가 사냥터 어디서든 되살아나 걷는다.
-                let open = !by_road(x, y, 4) && !in_hunting_ground(x, y, 2);
+                let open = !by_road(x, y, 4) && !in_hunting_ground(self.grounds, x, y, 2);
                 let wild = open && !in_village(x, y, VILLAGE);
                 let wood = wild && 0.75 * noise(x, y, 48, 3) + 0.25 * noise(x, y, 12, 4) > 0.58;
                 let kind = if wood && y % 2 == 0 && (x + y / 2) % 2 == 0 && !h.is_multiple_of(7) {
@@ -304,7 +358,7 @@ impl Map {
                     Tuft
                 } else if h % 97 == 5 {
                     Bush
-                } else if h % 211 == 6 && !in_hunting_ground(x, y, 0) {
+                } else if h % 211 == 6 && !in_hunting_ground(self.grounds, x, y, 0) {
                     Rock
                 } else {
                     continue;
@@ -384,6 +438,78 @@ mod tests {
     use x2::proto::packet::Body;
     use x2::proto::{Map, Packet};
 
+    #[test]
+    fn earlier_spawn_file_decodes_npc_and_monster_states() {
+        // oneof 전 config/spawns.bin의 첫 NPC와 첫 몬스터 레코드.
+        let bytes: &[u8] = &[
+            0xa, 0x27, 0x15, 0x0, 0x0, 0xf6, 0x43, 0x1d, 0x0, 0x80, 0xf7, 0x43, 0x22, 0x12, 0x12,
+            0x10, 0xd, 0x0, 0x0, 0xf6, 0x43, 0x15, 0x0, 0x80, 0xf7, 0x43, 0x20, 0x9d, 0xf3, 0x87,
+            0x93, 0x1, 0x32, 0x7, 0xec, 0xa3, 0xbc, 0xeb, 0xaf, 0xbc, 0x31, 0xa, 0x10, 0x15, 0x0,
+            0x0, 0xeb, 0x43, 0x1d, 0x0, 0x0, 0xb9, 0x43, 0x22, 0x4, 0x1a, 0x2, 0x18, 0x1,
+        ];
+        let old = Spawns::decode(bytes).unwrap();
+        let states: Vec<_> = old
+            .spawns
+            .into_iter()
+            .map(|s| Player::decode(s.content).unwrap())
+            .collect();
+        assert_eq!(
+            states,
+            [
+                Player {
+                    kind: Some(Kind::Npc(Npc {
+                        home_x: 492.,
+                        home_y: 495.,
+                        ticks: 0,
+                        seed: 308410781
+                    })),
+                    ..Default::default()
+                },
+                Player {
+                    kind: Some(Kind::Monster(Monster {
+                        seed: 1,
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn adding_a_ground_updates_map_and_spawns_by_id() {
+        let added = ground(72, (140., 170., 180., 190.), MonsterSpecies::Melee, 3, 2);
+        let mut grounds = GROUNDS.to_vec();
+        grounds.insert(0, added);
+        let received =
+            MapContent::decode(generate_with(&grounds).encode_to_vec().as_slice()).unwrap();
+        assert_eq!(received.grounds.iter().find(|g| g.id == 72), Some(&added));
+        let blocked = blocked_cells(&received);
+        for y in added.y0 as usize..=added.y1 as usize {
+            for x in added.x0 as usize..=added.x1 as usize {
+                assert!(!blocked[y * received.width as usize + x]);
+            }
+        }
+        let residents: Vec<_> = spawns_for(&grounds)
+            .spawns
+            .into_iter()
+            .filter_map(|s| {
+                let p = Player::decode(s.content).unwrap();
+                match p.kind {
+                    Some(Kind::Monster(m)) if m.ground == added.id => {
+                        Some((s.x, s.y, p.sprite, m.species))
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
+        assert_eq!(residents.len(), 2);
+        for (x, y, sprite, species) in residents {
+            assert!((added.x0..=added.x1).contains(&x) && (added.y0..=added.y1).contains(&y));
+            assert_eq!((sprite, species), (added.sprite, added.species));
+        }
+    }
+
     fn at(x: i32, y: i32) -> u8 {
         MAP.tiles[(y * SIZE + x) as usize]
     }
@@ -432,7 +558,7 @@ mod tests {
 
     #[test]
     fn hunting_grounds_are_outside_villages() {
-        for (x0, y0, x1, y1) in GROUNDS {
+        for (x0, y0, x1, y1) in GROUNDS.iter().map(HuntingGround::bounds) {
             for (cx, cy) in VILLAGES {
                 let (vx0, vy0) = ((cx - VILLAGE) as f32, (cy - VILLAGE) as f32);
                 let (vx1, vy1) = ((cx + VILLAGE) as f32, (cy + VILLAGE) as f32);
@@ -514,7 +640,7 @@ mod tests {
     /// 사냥터 안에는 막힌 칸이 없다. 몬스터는 사냥터의 아무 데서나 생기고 되살아난다.
     #[test]
     fn hunting_grounds_have_no_blocked_tile() {
-        for (x0, y0, x1, y1) in GROUNDS {
+        for (x0, y0, x1, y1) in GROUNDS.iter().map(HuntingGround::bounds) {
             for y in y0 as i32..=y1 as i32 {
                 for x in x0 as i32..=x1 as i32 {
                     assert!(!blocked(x as f32, y as f32), "({x}, {y})");
@@ -562,6 +688,14 @@ mod tests {
         }
         assert_eq!(BLOCKED.iter().filter(|&&b| b).count(), blocking);
         assert!(!blocked(START.0 as f32, START.1 as f32));
+    }
+
+    #[test]
+    fn committed_spawn_list_is_generated() {
+        assert_eq!(
+            include_bytes!("../../config/spawns.bin").as_slice(),
+            spawns().encode_to_vec()
+        );
     }
 
     #[test]

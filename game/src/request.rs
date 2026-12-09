@@ -6,17 +6,24 @@ use prost::bytes::Bytes;
 use crate::combat::{self, Attack};
 use crate::map::hash;
 use crate::proto::message_content::Kind;
+use crate::proto::player::Kind as EntityKind;
 use crate::proto::{Direction, MessageContent, Move, Npc, Player, PlayerInput};
 use crate::visualizer::MAX_HP;
 
-// 두 필드는 oneof가 아니다. 한 종류인지는 다른 종류인지와 독립적으로 판독한다.
 impl Player {
     pub(crate) fn is_npc(&self) -> bool {
-        self.npc.is_some()
+        matches!(self.kind, Some(EntityKind::Npc(_)))
+    }
+
+    pub(crate) fn monster(&self) -> Option<&crate::proto::Monster> {
+        match &self.kind {
+            Some(EntityKind::Monster(m)) => Some(m),
+            _ => None,
+        }
     }
 
     pub(crate) fn is_monster(&self) -> bool {
-        self.monster.is_some()
+        self.monster().is_some()
     }
 }
 
@@ -29,12 +36,12 @@ pub(crate) fn spawn(x: f32, y: f32, content: Bytes, from_client: bool, nickname:
     } else if request.is_npc() {
         Player {
             sprite: request.sprite,
-            npc: Some(Npc {
+            kind: Some(EntityKind::Npc(Npc {
                 home_x: x,
                 home_y: y,
                 ticks: 0,
                 seed: hash(x.to_bits() as i32, y.to_bits() as i32) | 1,
-            }),
+            })),
             ..Default::default()
         }
     } else {
@@ -69,7 +76,7 @@ pub(crate) fn message(player: &mut Player, content: Bytes, from_client: bool, ti
     match kind {
         Kind::Attack(_) => combat::start(player, tick, Attack::Requested),
         Kind::Move(Move { x, y }) if from_client => {
-            if let Some(npc) = &mut player.npc {
+            if let Some(EntityKind::Npc(npc)) = &mut player.kind {
                 (npc.home_x, npc.home_y, npc.ticks) = (x, y, 0);
             }
         }
