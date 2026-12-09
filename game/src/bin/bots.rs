@@ -1,10 +1,11 @@
 //! 사용: cargo run -p x2-game --bin bots -- <gw IP:포트> <봇 수> [목적지 사냥터 id]
-use std::{env, error::Error, net::SocketAddr, process, time::Duration};
+//! 실행기의 `--stdin` 모드는 줄마다 목표 동접 수를 받고 EOF에 끝난다.
+use std::{env, error::Error, io::BufRead, net::SocketAddr, process, time::Duration};
 
 use prost::Message;
 use prost::bytes::Bytes;
 use tokio::{
-    sync::watch,
+    sync::{mpsc, oneshot},
     task::JoinSet,
     time::{Instant, MissedTickBehavior, interval},
 };
@@ -94,11 +95,14 @@ async fn bot(
     gw: SocketAddr,
     index: u16,
     destination: Option<u32>,
-    mut stop: watch::Receiver<()>,
+    mut stop: oneshot::Receiver<()>,
 ) -> Result<u64> {
     let mut session = Session::connect(gw).await?;
     let nickname = format!("b{:x}{index:02x}", process::id());
     let mut states = 0;
+    let received = metrics::counter!("bot_entity_states_received_total");
+    let mut published = 0;
+    let mut ready = false;
     let mut hunt: Option<Hunt> = None;
     let mut frame = interval(SIM_TICK);
     frame.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -114,6 +118,12 @@ async fn bot(
         let packet = tokio::select! {
             packet = session.recv() => packet?,
             _ = frame.tick() => {
+                received.increment(states - published);
+                published = states;
+                if !ready && session.player_id().is_some() && session.clock().is_some() {
+                    metrics::gauge!("bots_ready").increment(1.);
+                    ready = true;
+                }
                 if let (Some(h), Some(id)) = (&hunt, session.player_id()) && h.position.is_some() {
                     input.clear();
                     PlayerInput { direction: h.direction as i32 }.encode(&mut input)?;
@@ -126,7 +136,7 @@ async fn bot(
                 }
                 continue;
             }
-            _ = stop.changed() => break,
+            _ = &mut stop => break,
         };
         if is_entity_state(&packet) {
             states += 1;
@@ -169,30 +179,67 @@ async fn bot(
         }
     }
     session.close().await?;
+    received.increment(states - published);
+    if ready {
+        metrics::gauge!("bots_ready").decrement(1.);
+    }
     Ok(states)
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let usage = "usage: bots <gw IP:port> <count: 1..256> [destination ground id]";
+    let usage = "usage: bots <gw IP:port> <count: 1..256 | --stdin> [destination ground id]";
     let mut args = env::args().skip(1);
     let gw = args.next().ok_or(usage)?.parse()?;
-    let count: u16 = args.next().ok_or(usage)?.parse()?;
+    let mode = args.next().ok_or(usage)?;
     let destination = args.next().map(|arg| arg.parse()).transpose()?;
-    if !(1..=256).contains(&count) || args.next().is_some() {
+    if args.next().is_some() {
         return Err(usage.into());
     }
-    let (stop, stopping) = watch::channel(());
+    let managed = mode == "--stdin";
+    let (tx, mut targets) = mpsc::unbounded_channel();
+    let mut target: u16 = if managed {
+        x2::metrics::init("0.0.0.0:9120".parse()?)?;
+        metrics::gauge!("bots_ready").set(0.);
+        metrics::counter!("bot_entity_states_received_total").absolute(0);
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lock().lines() {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        0
+    } else {
+        let count = mode.parse()?;
+        if !(1..=256).contains(&count) {
+            return Err(usage.into());
+        }
+        count
+    };
+    let mut stops = Vec::new();
     let mut bots = JoinSet::new();
-    for index in 0..count {
-        bots.spawn(bot(gw, index, destination, stopping.clone()));
-    }
-    tokio::select! {
-        result = bots.join_next() => { result.unwrap()??; }
-        signal = tokio::signal::ctrl_c() => signal?,
-    }
-    drop(stop);
     let mut states = 0;
+    loop {
+        stops.truncate(target.into());
+        for index in stops.len() as u16..target {
+            let (stop, stopping) = oneshot::channel();
+            stops.push(stop);
+            bots.spawn(bot(gw, index, destination, stopping));
+        }
+        tokio::select! {
+            line = targets.recv(), if managed => {
+                let Some(line) = line else { break };
+                target = line?.parse()?;
+                if target > 256 {
+                    return Err("bot target must be 0..256".into());
+                }
+            }
+            Some(result) = bots.join_next(), if !bots.is_empty() => states += result??,
+            signal = tokio::signal::ctrl_c() => { signal?; break; }
+        }
+    }
+    drop(stops);
     while let Some(result) = bots.join_next().await {
         states += result??;
     }

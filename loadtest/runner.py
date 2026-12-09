@@ -11,8 +11,9 @@
   선택 event다. event가 있는 기준은 그 사건이 일어나지 않으면 판정 불가다. event가 없는 기준에 측정값이 없으면 실행은 실패다.
   사건은 단계의 요청(split, merge)이 일으킨 분할·병합이고, 요청 없이 구역 수가 바뀐 단계는 컨트롤러가 일으킨 분할(늘면)이나 병합(줄면)으로 적는다.
   대기 조건이 시간 제한을 넘기면 steps·threshold와 상관없이 "elapsed > limit"에 걸리고 event가 없는 첫 기준이 그 단계에서 실패한다.
-• [[steps]]의 request는 "map on", "spawn N", "split 구역", "merge 구역 구역", "load N", "load off" 가운데 하나이거나 없다.
+• [[steps]]의 request는 "map on", "spawn N", "bots N", "split 구역", "merge 구역 구역", "load N", "load off" 가운데 하나이거나 없다.
   spawn은 월드를 4×4로 나눈 칸의 중심 16곳에 나눠 한다. 한 지점에 몰면 분할 선이 무리 가운데를 지난다.
+  bots N은 호스트의 봇 발생기에서 목표 동접 수(0~256)를 맞춘다. 대기 조건에는 N개가 spawn과 시계 맞추기를 마쳤는지도 들어간다.
   load N은 부하 전용 클라이언트(호스트의 examples/gw_client)를 띄워 같은 16곳에 N개를 spawn하고, 이미 떠 있으면 더 spawn한다.
   load off는 그 클라이언트를 끝내 hub가 그 클라이언트가 spawn한 entity를 지우게 한다. Unity 클라이언트는 붙은 채다.
   wait는 "지표명 비교 값"이고 값은 수이거나 "이전 값 + N"(단계를 시작할 때의 값 기준)이다.
@@ -56,7 +57,7 @@ EVENTS = {"split": "분할", "merge": "병합"}
 READY = 60  # 환경과 클라이언트가 뜨기를 기다리는 초
 MOMENTS = ("요청", "충족")  # 자막을 거는 단계의 순간
 WAIT = re.compile(r"(.+) (=|!=|<=|>=|<|>) (이전 값 \+ )?(-?[0-9]+(?:\.[0-9]+)?)")
-REQUEST = re.compile(r"map on|spawn [1-9][0-9]*|split [0-9]+|merge [0-9]+ [0-9]+|load [1-9][0-9]*|load off")
+REQUEST = re.compile(r"map on|spawn [1-9][0-9]*|bots (?P<bots>0|[1-9][0-9]{0,2})|split [0-9]+|merge [0-9]+ [0-9]+|load [1-9][0-9]*|load off")
 GW_CLIENT = REPO / "target/release/examples/gw_client"  # load 요청의 부하 전용 클라이언트. 호스트용으로 빌드한다.
 GRAFANA = "http://127.0.0.1:3000/"
 SCREEN = "Capture screen 0"  # avfoundation이 내장 화면에 붙인 이름
@@ -303,7 +304,10 @@ def check(scenario, source):
         p = f"steps[{n}]"
         wait = WAIT.fullmatch(s["wait"])
         lt.require(wait and wait[1] in metrics, p + ".wait", '"지표명 비교 값"이 필요하다. 지표는 선언한 것이고 값은 수이거나 "이전 값 + N"이다')
-        lt.require(REQUEST.fullmatch(s.get("request", "map on")), p + ".request", "map on, spawn N, split 구역, merge 구역 구역 가운데 하나다")
+        request = REQUEST.fullmatch(s.get("request", "map on"))
+        lt.require(request, p + ".request", "map on, spawn N, bots N, split 구역, merge 구역 구역, load N, load off 가운데 하나다")
+        if request["bots"]:
+            lt.require(int(request["bots"]) <= 256, p + ".request", "봇 수는 0~256이다")
         lt.require(s["measure"] == "단계 전체", p + ".measure", "단계 전체뿐이다")
         lt.require(lt.typed(s.get("hold"), lt.NUMBER) and s["hold"] >= 0, p + ".hold", "0 이상의 초가 필요하다")
         lt.require(all(c.get("at") in MOMENTS for c in s.get("captions", [])), p + ".captions", f"자막의 at은 {' 또는 '.join(MOMENTS)}다")
@@ -339,6 +343,7 @@ def run(args):
     recording = Recording(directory) if args.record else None
     client = Client(args.client, args.control, *Screen.window)
     load = None  # 떠 있는 부하 전용 클라이언트
+    bots = None
     captures = []  # 남긴 캡처의 상대 경로
     try:
         screen.open(client)
@@ -372,6 +377,7 @@ def run(args):
             target = float(value) + (instant(metrics[name]["expr"]) if previous else 0)
             begin = time.time()
             words = (declared.get("request") or "").split()
+            bot_target = None
             if words[:1] == ["load"]:
                 if words[1] == "off":
                     load.stop()
@@ -379,12 +385,24 @@ def run(args):
                 else:
                     load = load or Load(f"{vm['address']}:9003", directory / "logs/gw_client.log")
                     load.spawn(int(words[1]))
+            elif words[:1] == ["bots"]:
+                if bots is None:
+                    with (directory / "logs/bots.log").open("w") as bot_log:
+                        bots = subprocess.Popen([REPO / "target/release/bots", f"{vm['address']}:9003", "--stdin"],
+                                                stdin=subprocess.PIPE, stdout=bot_log, stderr=subprocess.STDOUT, text=True)
+                bot_target = int(words[1])
+                bots.stdin.write(words[1] + "\n")
+                bots.stdin.flush()
             elif words:
                 client.request(words)
-            seen = None
-            while not (met := seen is not None and OPS[op](seen, target)) and time.time() - begin < declared["limit"]:
+            met = False
+            while not met and time.time() - begin < declared["limit"]:
                 time.sleep(0.5)
                 seen = instant(metrics[name]["expr"])
+                met = seen is not None and OPS[op](seen, target)
+                if met and bot_target is not None:
+                    ready = seen if metrics[name]["expr"] == "bots_ready" else instant("bots_ready")
+                    met = ready == bot_target and bots.poll() is None
             elapsed = time.time() - begin
             if recording:
                 recording.cues += [(begin if c["at"] == "요청" else begin + elapsed, c) for c in declared.get("captions", []) if met or c["at"] == "요청"]
@@ -462,6 +480,9 @@ def run(args):
             evidence.append(before)
         finished = time.time()
     finally:
+        if bots:
+            bots.stdin.close()
+            bots.wait()
         if recording:
             recording.stop()
         screen.close()
@@ -502,7 +523,7 @@ def run(args):
         "steps": steps,
         "answer": answer,
         "evidence": evidence,
-        "files": ["run.json", "steps.jsonl", "metrics.json", "logs/compose.log", *captures, *(["recording.mp4"] if recording else [])],
+        "files": ["run.json", "steps.jsonl", "metrics.json", "logs/compose.log", *(["logs/bots.log"] if bots else []), *captures, *(["recording.mp4"] if recording else [])],
         "terms": scenario["terms"],
     }
     (directory / "run.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")

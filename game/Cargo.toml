@@ -11,4 +11,5 @@ path = "src/main.rs"
 x2 = { path = ".." }
 prost = "0.14.6"
 fastrand = "2"
+metrics = "0.24.6"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal", "sync"] }

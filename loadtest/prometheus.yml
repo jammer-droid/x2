@@ -25,3 +25,7 @@ scrape_configs:
         labels: { process: node-6 }
       - targets: [node-7:9117]
         labels: { process: node-7 }
+  - job_name: bots
+    static_configs:
+      - targets: [host.docker.internal:9120]
+        labels: { process: bots }

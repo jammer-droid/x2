@@ -140,7 +140,7 @@ class Environment:
         with (
             mock.patch.object(runner, "REPO", folder),
             mock.patch.object(runner.subprocess, "run", self.command),
-            mock.patch.object(runner.subprocess, "Popen"),
+            mock.patch.object(runner.subprocess, "Popen", **{"return_value.poll.return_value": None}),
             mock.patch.object(runner, "prometheus", self.prometheus),
             mock.patch.object(runner, "Client", client),
             mock.patch.object(runner, "Screen", mock.Mock(return_value=self.screen, window=[])),
@@ -164,6 +164,15 @@ class RunTest(unittest.TestCase):
         directory, passed = self.env.run(scenario)
         lt.report(directory)
         return json.loads((directory / "run.json").read_text()), passed
+
+    def test_bots_step_waits_for_ready_sessions_as_well_as_declared_condition(self):
+        scenario = SCENARIO.replace('request = "map on"', 'request = "bots 20"').replace("limit = 30", "limit = 0.05")
+        for ready, passed in [(19, False), (20, True)]:
+            with self.subTest(ready=ready):
+                self.env.series["bots_ready"] = [ready]
+                summary, result = self.summary(scenario)
+                self.assertEqual(result, passed)
+                self.assertEqual(summary["steps"][0]["verdict"], "통과" if passed else "실패")
 
     def test_timeout_stops_the_run_whatever_the_timeout_criterion_covers(self):
         timed_out = SCENARIO + TIMEOUT_STEPS
