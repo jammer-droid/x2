@@ -41,8 +41,8 @@ docker compose -f loadtest/compose.yaml down
 
 ```sh
 cargo zigbuild --release --target aarch64-unknown-linux-gnu --bins
-python3 loadtest/lt.py run loadtest/scenarios/split-merge.toml
-python3 loadtest/lt.py run loadtest/scenarios/split-merge.toml --record   # 화면 녹화를 함께 남긴다
+python3 loadtest/lt.py run loadtest/scenarios/1-split-merge.toml
+python3 loadtest/lt.py run loadtest/scenarios/1-split-merge.toml --record   # 화면 녹화를 함께 남긴다
 python3 loadtest/lt.py report loadtest/runs/<실행 디렉터리>   # 리포트만 다시 만든다
 python3 loadtest/lt.py annotate loadtest/runs/<실행 디렉터리> # captions.toml로 annotated.mp4를 다시 만든다
 ```

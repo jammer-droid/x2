@@ -75,7 +75,7 @@ measure = "단계 전체"
 
 class CheckTest(unittest.TestCase):
     def test_scenario_1_passes(self):
-        runner.check(tomllib.loads((HERE.parent / "scenarios/split-merge.toml").read_text()), "split-merge.toml")
+        runner.check(tomllib.loads((HERE.parent / "scenarios/1-split-merge.toml").read_text()), "1-split-merge.toml")
 
     def test_wrong_declarations_are_rejected_with_where(self):
         def step(**change):
