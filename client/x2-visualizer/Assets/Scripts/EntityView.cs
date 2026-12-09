@@ -33,6 +33,10 @@ public class EntityView
         if (u.Tick < tick)
             return false;
         bool damaged = player.Hp < Hp && u.Tick > tick;
+        if (damaged)
+            view.MarkCombat(u.X, u.Y, now);
+        else if (player.HasAttackHitAt && player.AttackHitAt <= u.Tick && player.AttackHitAt > tick)
+            view.MarkCombat(u.X, u.Y, now - (u.Tick - player.AttackHitAt) * view.SimTick);
         from = tick == 0 || (Hp == 0 && player.Hp > 0) ? (u.X, u.Y) : At(now);
         to = (u.X, u.Y);
         at = now;
