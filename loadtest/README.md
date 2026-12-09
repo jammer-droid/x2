@@ -47,9 +47,9 @@ python3 loadtest/lt.py report loadtest/runs/<실행 디렉터리>   # 리포트�
 python3 loadtest/lt.py annotate loadtest/runs/<실행 디렉터리> # captions.toml로 annotated.mp4를 다시 만든다
 ```
 
-## Nomad 호스트 둘로 부하 테스트하기
+## Nomad 호스트 둘에 node 배치 확인하기
 
-Apple Silicon Colima VM 한 대에서 `a`(server 겸 client), `b`(client)를 각각 privileged 컨테이너로 실행한다. 두 client의 allocation 자리와 지표 주소는 독립적이지만 CPU와 커널은 공유한다. 이 설정은 로컬 테스트용이며 배포에는 쓰지 않는다.
+Apple Silicon Colima VM 한 대에서 `a`(server 겸 client), `b`(client)를 각각 privileged 컨테이너로 실행한다. 두 client의 allocation 자리와 지표 주소는 독립적이지만 CPU와 커널은 공유한다. 이 설정은 hub가 Nomad로 node를 띄우는지(ADR 0026) 로컬에서 확인할 때만 쓴다. 배포에 쓰지 않고, 부하 테스트(시나리오 실행)도 이 설정으로 하지 않는다. 시나리오는 위의 Docker Compose 부하 시험 환경에서만 돌린다.
 hub의 TCP 관리자용 경로는 호스트의 `127.0.0.1:19004`에서만 닿는다.
 
 repo 루트에서 Linux 바이너리와 Nomad 2.1.1을 준비한다.

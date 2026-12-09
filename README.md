@@ -38,7 +38,7 @@ flowchart LR
 | 설정 | TOML |
 | 실행·배포 | process-compose, systemd, GitHub Actions, Tailscale |
 | 관측 | tracing, metrics(Prometheus exporter), Grafana Alloy → Grafana Cloud(Loki·Prometheus) |
-| 부하 테스트 | Docker Compose, Nomad, Python(`loadtest/lt.py`) |
+| 부하 테스트 | Docker Compose, Python(`loadtest/lt.py`). Nomad는 node 배치 확인에만 쓴다 |
 
 ## 배포 전 확인
 
