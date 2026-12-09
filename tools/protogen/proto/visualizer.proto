@@ -36,6 +36,13 @@ message Npc {
   float home_y = 2;
   uint32 ticks = 3; // 지금 걸음이나 서 있기가 남은 tick 수
   uint32 seed = 4; // 다음 걸음을 고르는 난수의 상태
+  Patrol patrol = 5; // 없으면 집 둘레 NPC. 클라이언트 spawn에서는 유무만 읽는다
+}
+
+message Patrol {
+  uint32 route = 1; // 맵의 경로 번호
+  uint32 next = 2; // 다음 경유지 번호
+  bool joining = 3; // 경로 밖에서 spawn해 아직 첫 구간에 닿지 않았다
 }
 
 // 몬스터가 돌아다니고 쫓는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
@@ -168,6 +175,15 @@ message HuntingGround {
   uint32 count = 8;
 }
 
+message Waypoint {
+  float x = 1;
+  float y = 2;
+}
+
+message PatrolRoute {
+  repeated Waypoint points = 1; // 걷는 순서. 마지막 뒤에는 처음으로 돌아간다
+}
+
 // 맵. Map.content에 싣는 맵 파일의 내용이다(0017).
 // kinds에는 타일 종류마다 항목이 하나씩 있다. 맵 생성(game/src/map.rs)의 표가 원본이다.
 // tiles는 width × height 바이트이고, (x, y) 칸의 타일 종류가 y × width + x번째 바이트다.
@@ -175,6 +191,7 @@ message HuntingGround {
 // 걸음 속도와 sim tick과 공격 사이의 tick 수와 가득 찬 HP는 맵 생성이 서버 코드에서 읽어 싣는다. 클라이언트가 예측과 그림에 서버와 같은 값을 쓴다.
 message MapContent {
   repeated HuntingGround grounds = 14;
+  repeated PatrolRoute routes = 16;
   repeated TileSpec kinds = 1;
   bytes tiles = 2;
   uint32 width = 3; // 가로 칸 수

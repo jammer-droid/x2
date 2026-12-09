@@ -1,4 +1,4 @@
-//! visualizer 게임: 플레이어는 입력이 가리킨 방향으로 걷고, NPC는 집 둘레를 돌아다닌다. 몬스터는 쫓는 대상이 없을 때만 사냥터 안을 돌아다닌다. 맵의 막힌 칸으로는 걷지 못한다.
+//! visualizer 게임: 플레이어는 입력이 가리킨 방향으로 걷는다. 집 둘레 NPC는 배회하고 순회 NPC는 경유지를 따라 걷는다. 몬스터는 쫓는 대상이 없을 때만 사냥터 안을 돌아다닌다. 맵의 막힌 칸으로는 걷지 못한다.
 //! 플레이어가 몬스터를 치면 몬스터가 HP를 잃고, 죽으면 잠깐 뒤 사냥터 안에서 되살아난다. 잡은 플레이어는 경험치를 얻는다.
 
 use prost::bytes::Bytes;
@@ -243,6 +243,47 @@ mod tests {
     }
 
     #[test]
+    fn copied_patrol_continues_its_return_leg_across_the_zone_border() {
+        let request = Player {
+            kind: Some(EntityKind::Npc(Npc {
+                patrol: Some(crate::proto::Patrol {
+                    route: 999,
+                    next: 999,
+                    joining: true,
+                }),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let mut npc = (
+            690.5,
+            495.5,
+            Visualizer.spawn(
+                690.5,
+                495.5,
+                request.encode_to_vec().into(),
+                true,
+                String::new(),
+            ),
+        );
+        for tick in 0..100 {
+            step(&mut Visualizer, &mut npc, tick);
+        }
+        assert!(npc.0 < 695.5 && npc.2.direction() == Direction::Left);
+        let mut copy = (
+            npc.0,
+            npc.1,
+            Player::decode(npc.2.encode_to_vec().as_slice()).unwrap(),
+        );
+        for tick in 100..2070 {
+            step(&mut Visualizer, &mut npc, tick);
+            step(&mut Visualizer, &mut copy, tick);
+            assert_eq!(copy, npc);
+        }
+        assert!(copy.0 < 500.0 && copy.1 == 495.5);
+    }
+
+    #[test]
     fn protobuf_round_trip_and_local_step_keep_nickname_and_sprite() {
         let content = Player {
             nickname: "untrusted".into(),
@@ -307,6 +348,7 @@ mod tests {
                 home_y: 2.0,
                 ticks: 7,
                 seed: 3,
+                patrol: None,
             })),
             exp: 99,
             ..Default::default()
