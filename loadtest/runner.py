@@ -9,10 +9,12 @@
   Prometheus가 아니라 실행기가 그 단계의 대기 조건이 시간 제한을 넘겼는지(0 또는 1)를 넣는다.
 • [criteria.기준명]은 metric·op·threshold와 선택 steps(판정할 단계 번호, 없으면 실행한 모든 단계),
   선택 event다. event가 있는 기준은 그 사건이 일어나지 않으면 판정 불가다. event가 없는 기준에 측정값이 없으면 실행은 실패다.
-  사건은 단계의 요청(split, merge)이 일으킨 분할·병합이고, 요청 없이 구역 수가 는 단계는 컨트롤러가 일으킨 분할로 적는다.
+  사건은 단계의 요청(split, merge)이 일으킨 분할·병합이고, 요청 없이 구역 수가 바뀐 단계는 컨트롤러가 일으킨 분할(늘면)이나 병합(줄면)으로 적는다.
   대기 조건이 시간 제한을 넘기면 steps·threshold와 상관없이 "elapsed > limit"에 걸리고 event가 없는 첫 기준이 그 단계에서 실패한다.
-• [[steps]]의 request는 "map on", "spawn N", "split 구역", "merge 구역 구역" 가운데 하나이거나 없다.
+• [[steps]]의 request는 "map on", "spawn N", "split 구역", "merge 구역 구역", "load N", "load off" 가운데 하나이거나 없다.
   spawn은 월드를 4×4로 나눈 칸의 중심 16곳에 나눠 한다. 한 지점에 몰면 분할 선이 무리 가운데를 지난다.
+  load N은 부하 전용 클라이언트(호스트의 examples/gw_client)를 띄워 같은 16곳에 N개를 spawn하고, 이미 떠 있으면 더 spawn한다.
+  load off는 그 클라이언트를 끝내 hub가 그 클라이언트가 spawn한 entity를 지우게 한다. Unity 클라이언트는 붙은 채다.
   wait는 "지표명 비교 값"이고 값은 수이거나 "이전 값 + N"(단계를 시작할 때의 값 기준)이다.
   hold는 대기 조건이 참이 된 뒤 더 재는 초다. 분할 직후 솟는 값이 측정 구간에 들게 한다.
   measure는 "단계 전체"뿐이다. 측정 구간은 요청을 보낸 때부터 hold가 끝난 때까지다.
@@ -54,7 +56,8 @@ EVENTS = {"split": "분할", "merge": "병합"}
 READY = 60  # 환경과 클라이언트가 뜨기를 기다리는 초
 MOMENTS = ("요청", "충족")  # 자막을 거는 단계의 순간
 WAIT = re.compile(r"(.+) (=|!=|<=|>=|<|>) (이전 값 \+ )?(-?[0-9]+(?:\.[0-9]+)?)")
-REQUEST = re.compile(r"map on|spawn [1-9][0-9]*|split [0-9]+|merge [0-9]+ [0-9]+")
+REQUEST = re.compile(r"map on|spawn [1-9][0-9]*|split [0-9]+|merge [0-9]+ [0-9]+|load [1-9][0-9]*|load off")
+GW_CLIENT = REPO / "target/release/examples/gw_client"  # load 요청의 부하 전용 클라이언트. 호스트용으로 빌드한다.
 GRAFANA = "http://127.0.0.1:3000/"
 SCREEN = "Capture screen 0"  # avfoundation이 내장 화면에 붙인 이름
 # 내장 화면(1711×1106pt, 메뉴 막대 38pt)을 나눈 창 자리 (x, y, 너비, 높이). 대시보드는 FHD의 16:9 자리에 둔다.
@@ -86,6 +89,12 @@ def layout(at):
     return [{"id": z, "bounds": [b["x_min"], b["x_max"], b["y_min"], b["y_max"]], "entities": counts[z]} for z, b in sorted(bounds.items())]
 
 
+def centers(n):
+    """월드를 4×4로 나눈 칸의 중심 16곳과 곳마다 spawn할 수(n을 고르게 나눈 것)."""
+    world = instant('max(zone_bound{edge="x_max"})'), instant('max(zone_bound{edge="y_max"})')
+    return [((world[0] * (i % 4 + 0.5) / 4, world[1] * (i // 4 + 0.5) / 4), n // 16 + (i < n % 16)) for i in range(16)]
+
+
 class Client:
     def __init__(self, binary, port, *window):
         self.url = f"http://127.0.0.1:{port}"
@@ -109,14 +118,34 @@ class Client:
             case ["map", "on"]:
                 self.call("POST", "/map", on=1)
             case ["spawn", n]:
-                world = instant('max(zone_bound{edge="x_max"})'), instant('max(zone_bound{edge="y_max"})')
-                for i in range(16):
-                    x, y = (world[0] * (i % 4 + 0.5) / 4, world[1] * (i // 4 + 0.5) / 4)
-                    self.call("POST", "/spawn", x=x, y=y, n=int(n) // 16 + (i < int(n) % 16))
+                for (x, y), k in centers(int(n)):
+                    self.call("POST", "/spawn", x=x, y=y, n=k)
             case ["split", zone]:
                 self.call("POST", "/split", zone=zone)
             case ["merge", a, b]:
                 self.call("POST", "/merge", a=a, b=b)
+
+
+class Load:
+    """부하 전용 클라이언트. 끝내면 hub가 이 클라이언트가 spawn한 entity를 지운다(src/bin/hub/entities.rs)."""
+
+    def __init__(self, gw, log):
+        self.log = log.open("w")
+        # gw_client는 받은 entity 상태마다 info 로그를 낸다. warn 위만 남긴다.
+        env = {**os.environ, "RUST_LOG": "warn"}
+        self.process = subprocess.Popen([GW_CLIENT, gw], stdin=subprocess.PIPE, stdout=self.log, stderr=subprocess.STDOUT, text=True, env=env)
+
+    def spawn(self, n):
+        # gw_client는 (x, y)부터 1 간격 격자에 놓는다. 격자의 가운데가 칸의 중심에 오게 민다.
+        for (x, y), k in centers(n):
+            side = math.ceil(math.sqrt(k))
+            self.process.stdin.write(f"spawn {x - side / 2} {y - side / 2} {k}\n")
+        self.process.stdin.flush()
+
+    def stop(self):
+        self.process.send_signal(signal.SIGINT)  # Ctrl-C로 끝나야 gw에 끊김을 알린다.
+        self.process.wait()
+        self.log.close()
 
 
 def until(check, what):
@@ -269,6 +298,7 @@ def check(scenario, source):
     # 사건이 걸린 기준은 사건 전에 실패로 적을 수 없다(판정 불가).
     timeout = next((c for c, v in criteria.items() if metrics[v["metric"]]["expr"] == TIMEOUT and "event" not in v), None)
     lt.require(timeout, "criteria", f"대기 조건이 시간 제한을 넘긴 실행을 실패로 가를, 사건이 걸리지 않은 판정 기준({TIMEOUT})이 없다")
+    loading = False  # 부하 전용 클라이언트가 떠 있는가
     for n, s in enumerate(scenario["steps"], 1):
         p = f"steps[{n}]"
         wait = WAIT.fullmatch(s["wait"])
@@ -279,6 +309,11 @@ def check(scenario, source):
         lt.require(all(c.get("at") in MOMENTS for c in s.get("captions", [])), p + ".captions", f"자막의 at은 {' 또는 '.join(MOMENTS)}다")
         lt.require(isinstance(s.get("capture", []), list) and all(t in CAPTURES for t in s.get("capture", [])), p + ".capture", f"캡처 대상({', '.join(CAPTURES)})의 목록이다")
         lt.require(isinstance(s.get("charts", []), list) and all(m in metrics and metrics[m]["expr"] != TIMEOUT for m in s.get("charts", [])), p + ".charts", "Prometheus로 재는 지표명의 목록이다")
+        if s.get("request") == "load off":
+            lt.require(loading, p + ".request", "load off는 load N 뒤에 온다")
+            loading = False
+        elif s.get("request", "").startswith("load "):
+            loading = True
     lt.require(lt.typed(scenario.get("controller", False), bool), "controller", "true 또는 false다")
     return timeout
 
@@ -303,6 +338,7 @@ def run(args):
     screen = Screen(directory)
     recording = Recording(directory) if args.record else None
     client = Client(args.client, args.control, *Screen.window)
+    load = None  # 떠 있는 부하 전용 클라이언트
     captures = []  # 남긴 캡처의 상대 경로
     try:
         screen.open(client)
@@ -336,7 +372,14 @@ def run(args):
             target = float(value) + (instant(metrics[name]["expr"]) if previous else 0)
             begin = time.time()
             words = (declared.get("request") or "").split()
-            if words:
+            if words[:1] == ["load"]:
+                if words[1] == "off":
+                    load.stop()
+                    load = None
+                else:
+                    load = load or Load(f"{vm['address']}:9003", directory / "logs/gw_client.log")
+                    load.spawn(int(words[1]))
+            elif words:
                 client.request(words)
             seen = None
             while not (met := seen is not None and OPS[op](seen, target)) and time.time() - begin < declared["limit"]:
@@ -364,8 +407,8 @@ def run(args):
             zones = layout(end) if met else None
             event = EVENTS.get(words[0]) if words and met else None
             requester = "클라이언트"
-            if met and not event and drawn is not None and len(zones) > len(drawn):
-                event, requester = "분할", "컨트롤러"
+            if met and not event and drawn is not None and len(zones) != len(drawn):
+                event, requester = ("분할" if len(zones) > len(drawn) else "병합"), "컨트롤러"
             if event:
                 happened.add(event)
             verdicts = []
@@ -423,6 +466,8 @@ def run(args):
             recording.stop()
         screen.close()
         client.process.terminate()
+        if load:
+            load.stop()
         logs.terminate()
         log.close()
 

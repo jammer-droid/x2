@@ -89,6 +89,7 @@ class CheckTest(unittest.TestCase):
             ("steps[1].limit", lambda d: d["steps"][0].pop("limit")),
             ("steps[1].measure", step(measure="요청 뒤 5초")),
             ("steps[1].request", step(request="spawn many")),
+            ("steps[1].request", step(request="load off")),
             ("steps[1].captions", step(captions=[{"at": "끝", "text": "자막"}])),
             ("steps[1].capture", step(capture=["게임"])),
             ("steps[1].capture", step(capture="화면")),

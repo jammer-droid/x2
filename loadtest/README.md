@@ -41,6 +41,7 @@ docker compose -f loadtest/compose.yaml down
 
 ```sh
 cargo zigbuild --release --target aarch64-unknown-linux-gnu --bins
+cargo build --release --example gw_client   # load 요청이 띄우는 부하 전용 클라이언트(호스트용)
 python3 loadtest/lt.py run loadtest/scenarios/1-1-split-merge.toml
 python3 loadtest/lt.py run loadtest/scenarios/1-1-split-merge.toml --record   # 화면 녹화를 함께 남긴다
 python3 loadtest/lt.py report loadtest/runs/<실행 디렉터리>   # 리포트만 다시 만든다
