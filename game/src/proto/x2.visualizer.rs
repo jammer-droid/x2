@@ -28,7 +28,7 @@ pub struct Player {
     #[prost(uint64, optional, tag = "10")]
     pub attack_hit_at: ::core::option::Option<u64>,
     /// 비었으면 플레이어다
-    #[prost(oneof = "player::Kind", tags = "2, 3")]
+    #[prost(oneof = "player::Kind", tags = "2, 3, 13")]
     pub kind: ::core::option::Option<player::Kind>,
 }
 /// Nested message and enum types in `Player`.
@@ -40,6 +40,8 @@ pub mod player {
         Npc(super::Npc),
         #[prost(message, tag = "3")]
         Monster(super::Monster),
+        #[prost(message, tag = "13")]
+        Item(super::Item),
     }
 }
 /// NPC가 돌아다니는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
@@ -82,6 +84,12 @@ pub struct Monster {
     #[prost(enumeration = "Direction", tag = "6")]
     pub knockback: i32,
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Item {
+    /// 떨어진 뒤 아무도 줍지 않은 tick 수
+    #[prost(uint32, tag = "1")]
+    pub age: u32,
+}
 /// 플레이어 입력의 내용 하나. Input.contents에 싣는다. 클라이언트가 그 tick에 누르고 있던 방향이다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PlayerInput {
@@ -91,7 +99,7 @@ pub struct PlayerInput {
 /// entity 메시지의 내용. EntityMessage.content에 싣는다(0023).
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct MessageContent {
-    #[prost(oneof = "message_content::Kind", tags = "1, 2, 3, 4")]
+    #[prost(oneof = "message_content::Kind", tags = "1, 2, 3, 4, 5")]
     pub kind: ::core::option::Option<message_content::Kind>,
 }
 /// Nested message and enum types in `MessageContent`.
@@ -110,11 +118,16 @@ pub mod message_content {
         /// 클라이언트가 자기가 spawn한 NPC에게 보낸다
         #[prost(message, tag = "4")]
         Move(super::Move),
+        /// 주운 아이템이 플레이어에게 보낸다
+        #[prost(message, tag = "5")]
+        Heal(super::Heal),
     }
 }
 /// 공격 키
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Attack {}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Heal {}
 /// 피해 하나. 받는 entity가 자기 HP를 깎는다.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Damage {
