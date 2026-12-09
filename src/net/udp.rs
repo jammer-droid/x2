@@ -9,6 +9,7 @@ mod fragment;
 mod large;
 mod packet;
 mod peer;
+mod rcvbuf;
 
 use crate::error::{Error, Result};
 use crate::net::{Channel, DisconnectReason, Event, PeerId, PeerSender};
@@ -16,6 +17,7 @@ use bytes::{Bytes, BytesMut};
 use metrics::{Counter, counter};
 use packet::{Control, MAX_MSGS_PER_PACKET, Packet};
 use peer::{Peer, PeerTable, Retransmits};
+use rcvbuf::Rcvbuf;
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
@@ -48,6 +50,7 @@ struct Socket {
     sent: Counter,
     received: Counter,
     disconnects: Disconnects,
+    rcvbuf: Rcvbuf,
 }
 
 impl Socket {
@@ -57,13 +60,20 @@ impl Socket {
             sent: counter!("datagrams_sent_total", "link" => peer_kind),
             received: counter!("datagrams_received_total", "link" => peer_kind),
             disconnects: Disconnects::new(peer_kind),
+            rcvbuf: Rcvbuf::new(peer_kind),
         }
     }
 
     async fn recv(&self, buf: &mut BytesMut) -> std::io::Result<(usize, SocketAddr)> {
         let received = self.inner.recv_buf_from(buf).await?;
         self.received.increment(1);
+        self.rcvbuf.observe(&self.inner);
         Ok(received)
+    }
+
+    /// 받는 datagram이 없어도 수신 버퍼의 지표가 지난 초의 값에 머물지 않도록 net tick마다 부른다.
+    fn observe_rcvbuf(&self) {
+        self.rcvbuf.observe(&self.inner);
     }
 
     async fn send_to(&self, packet: &[u8], addr: SocketAddr) -> std::io::Result<()> {
@@ -338,6 +348,7 @@ pub async fn serve<F: Future>(
                 }
             }
             _ = interval.tick() => {
+                socket.observe_rcvbuf();
                 let now = Instant::now();
                 for (addr, token) in table.remove_expired(now) {
                     socket.send_disconnect(addr, token).await;
@@ -539,6 +550,7 @@ pub async fn connect<F: Future>(
                 }
             }
             _ = interval.tick() => {
+                socket.observe_rcvbuf();
                 let now = Instant::now();
                 if peer.is_expired(now, timeout) {
                     break DisconnectReason::Timeout;
