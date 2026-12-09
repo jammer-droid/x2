@@ -2,6 +2,7 @@
 
 mod combat;
 pub mod map;
+mod movement;
 pub mod visualizer;
 
 /// tools/protogen이 생성한다. 손으로 고치지 않는다.
