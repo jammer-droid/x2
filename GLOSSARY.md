@@ -191,7 +191,7 @@ node가 시뮬레이션을 한 걸음 진행하는 주기. 그 끝에 바뀐 상
 _Avoid_: game tick, frame
 
 **로직 tick**:
-클라이언트가 렌더 frame과 따로 sim tick 간격으로 도는 주기. 그때마다 입력을 보내고 내 플레이어의 한 걸음을 예측한다. 번호는 tick 번호이고 서버보다 몇 tick 앞선다.
+렌더 frame과 따로 sim tick 간격으로 도는 주기. 클라이언트 세션은 서버보다 몇 tick 앞선 입력 tick 번호를 정하고 최근 3 tick의 입력을 묶어 보낸다. Unity는 그 번호에 맞춰 내 플레이어의 한 걸음을 예측한다.
 _Avoid_: 클라이언트 tick, frame
 
 **tick 번호**:

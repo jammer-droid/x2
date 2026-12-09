@@ -1,27 +1,20 @@
 using System;
-using System.Collections.Generic;
-using Google.Protobuf;
 using X2.Visualizer;
 
-/// 내 플레이어의 클라이언트 예측. 시계 표본과 누른 방향으로 로직 tick을 돌아 보낼 입력을 내고, 서버의 게임 상태로 조정해 그릴 위치를 낸다.
+/// 세션이 보낸 입력의 tick마다 한 걸음 예측하고, 서버의 게임 상태로 조정해 그릴 위치를 낸다.
 /// Unity를 모르게 두어 서버와 화면 없이 테스트한다. 키를 읽고 입력을 보내고 그리는 것은 X2Client가 한다.
 public class Prediction
 {
-    // 입력에 겹쳐 싣는 최근 tick 수. 사라진 입력의 내용을 다음 입력이 메운다(docs/adr/0018).
-    const int Overlap = 3;
     // 걷는 중에는 예측이 서버 위치와 이만큼(칸) 이상 어긋날 때만 고친다.
     const float Tolerance = 0.5f;
     // 예측 기록의 칸 수. 서버 답이 돌아오는 동안 도는 로직 tick 수보다 넉넉하다.
     const int History = 64;
 
     readonly MapView view;
-    readonly uint id; // 내 entity id
     readonly Action<string> log;
-    readonly List<X2.Input> inputs = new(); // Run이 이번에 낸 입력. 다음 Run에 비운다.
     // 받은 게임 상태 가운데 tick이 가장 큰 것의 tick, 방향, 위치, HP. Unreliable이라 순서가 바뀌어 온다.
     (ulong tick, Direction direction, (float x, float y) at, uint hp)? received;
     ulong? logicTick; // 마지막으로 돈 로직 tick의 번호(T). 로직 tick을 시작하기 전에는 null이다.
-    ulong ranAt; // T를 돈 hub tick
     ulong confirmed; // 조정에 쓴 가장 늦은 서버 tick. 그 이하의 게임 상태는 쓰지 않는다.
     float progress; // 지금 hub tick 안에서 지난 비율
     ulong? attackHitAt; // 플레이어는 공격을 누른 로직 tick에 바로 친다.
@@ -31,12 +24,13 @@ public class Prediction
     // History보다 멀리 앞선 것은 두지 않는다. 두면 먼저 닿을 tick의 칸을 덮는다.
     readonly (ulong tick, Direction direction, (float x, float y) at)[] ahead = new (ulong, Direction, (float, float))[History];
 
-    public Prediction(MapView view, uint id, Action<string> log)
+    public Prediction(MapView view, Action<string> log)
     {
         this.view = view;
-        this.id = id;
         this.log = log;
     }
+
+    public bool Ready => received.HasValue;
 
     /// 로직 tick을 시작했다. 그 전에는 내 플레이어도 받은 게임 상태로 그린다.
     public bool Running => logicTick != null;
@@ -92,62 +86,33 @@ public class Prediction
         return true;
     }
 
-    /// hub tick now에서 progress만큼 지난 때에 hub tick 경계에 맞춰 로직 tick을 돌고, 그동안 보낼 입력을 낸다.
-    /// 로직 tick의 번호는 hub tick보다 앞서고 되돌아가지 않는다. 밀렸으면 연달아 돌고, 뒤로 가야 하면 hub tick이 따라올 때까지 쉰다.
-    /// 첫 게임 상태를 받은 뒤에 시작한다. 예측은 받은 tick부터 T까지 받은 방향으로 걸은 자리에서 시작한다.
-    /// 서버는 새 입력이 없는 tick에도 직전 방향으로 걷기 때문이다(docs/adr/0018).
-    /// 기록 칸 수보다 많이 밀렸으면(frame이 오래 멈췄다 돌아오면) 밀린 tick을 돌지 않고 같은 방법으로 다시 시작한다.
-    /// 따라잡아도 조정에 쓸 기록이 남지 않는다. 건너뛴 tick의 입력은 node가 버릴 것이라 내지 않는다.
-    public List<X2.Input> Run(ulong now, float progress, float rtt, Direction pressed)
+    /// 세션이 건너뛴 tick은 예측하지 않는다. 새 범위의 바로 전 위치는 최신 서버 상태로 추정한다.
+    public void Run(ulong first, ulong last, float progress, Direction pressed)
     {
-        inputs.Clear();
         this.progress = progress;
-        // 입력이 그 tick 전에 권한 node에 닿도록 편도(RTT/2)에 sim tick 하나를 여유로 더한 만큼 앞선다.
-        var target = now + (ulong)Math.Ceiling((rtt / 2 + view.SimTick) / view.SimTick);
-        // 앞서는 tick 수가 줄면 target이 T보다 작을 수 있어 뺄셈 대신 덧셈으로 비교한다.
-        if (logicTick == null || target > logicTick + History)
+        if (logicTick == null || first != logicTick + 1)
         {
-            if (received is not { } r)
-                return inputs;
-            if (logicTick is ulong last)
-                log($"restarted prediction tick={target} skipped={target - 1 - last}");
+            var r = received.Value;
+            if (logicTick is ulong previous)
+                log($"restarted prediction tick={first} skipped={first - 1 - previous}");
             // 다시 시작하기 전의 기록과 둔 서버 상태는 조정에 쓰지 않는다. 남겨 두면 늦게 온 게임 상태의 tick이 옛 칸과 맞아 조정에 쓰인다.
             Array.Clear(history, 0, History);
             Array.Clear(ahead, 0, History);
-            logicTick = target - 1;
-            history[(target - 1) % History] = (target - 1, r.direction, view.Walk(r.at.x, r.at.y, r.direction, r.tick, target - 1));
+            logicTick = first - 1;
+            history[(first - 1) % History] = (first - 1, r.direction, view.Walk(r.at.x, r.at.y, r.direction, r.tick, first - 1));
         }
-        var from = logicTick.Value;
-        while (logicTick < target)
+        for (var t = first; t <= last; t++)
         {
-            logicTick++;
-            LogicTick(logicTick.Value, pressed);
-            ranAt = now;
+            logicTick = t;
+            history[t % History] = (t, pressed, Step(history[(t - 1) % History].at, pressed));
         }
         // 이번에 돈 tick으로 온 서버 상태 가운데 tick이 가장 큰 하나를 조정에 쓴다. 그 상태가 앞 tick들의 결과를 담고 있다.
-        for (var n = logicTick.Value; n > from; n--)
+        for (var n = last; n >= first; n--)
             if (ahead[n % History] is var s && s.tick == n)
             {
                 Reconcile(n, s.at, s.direction);
                 break;
             }
-        // 이 hub tick에 돈 로직 tick이 없으면(앞서는 tick 수가 줄어 쉬는 동안) 기록[T]에 서 있는다.
-        // 지난 비율로 이어 그리면 기록[T−1]로 되돌아간다.
-        if (ranAt != now)
-            this.progress = 1;
-        return inputs;
-    }
-
-    /// 로직 tick t: 누른 방향으로 입력을 내고, 한 걸음 예측해 기록에 남긴다.
-    /// 입력에는 최근 Overlap tick의 방향을 오래된 것부터 싣는다. 시작 전 tick은 기록에 없어 싣지 않는다.
-    void LogicTick(ulong t, Direction direction)
-    {
-        history[t % History] = (t, direction, Step(history[(t - 1) % History].at, direction));
-        var input = new X2.Input { Id = id, Tick = t };
-        for (var k = t >= Overlap ? t - Overlap + 1 : 0; k <= t; k++)
-            if (history[k % History].tick == k)
-                input.Contents.Add(new PlayerInput { Direction = history[k % History].direction }.ToByteString());
-        inputs.Add(input);
     }
 
     (float x, float y) Step((float x, float y) p, Direction direction) => view.Step(p.x, p.y, direction);
