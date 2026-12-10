@@ -890,7 +890,7 @@ mod tests {
                 String::new(),
             ),
         );
-        let mut prey = (501.0, 400.0, monster(&mut game));
+        let mut prey = (501.25, 400.0, monster(&mut game));
         for tick in 1..60 {
             let seen = [
                 (2, npc.0, npc.1, npc.2.clone()),
@@ -1077,7 +1077,7 @@ mod tests {
             (
                 5,
                 500.,
-                401.,
+                401.5,
                 Player {
                     kind: Some(EntityKind::Npc(Npc::default())),
                     ..alive
@@ -1608,7 +1608,7 @@ mod tests {
         };
         let mut others = vec![
             (1, 507.0, 400.0, player.clone()),
-            (2, 499.0, 400.0, npc),
+            (2, 498.5, 400.0, npc),
             (4, 501.0, 400.0, Player::default()),
             (5, 500.0, 401.0, monster(&mut game)),
         ];
