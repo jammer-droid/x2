@@ -1,6 +1,7 @@
-# 시나리오 2-1: 구역 하나와 소유 node 하나에서 봇 10개가 붙은 동안 NPC를 단계마다 더 spawn해, 판정 기준을 처음 어기기 직전의 전체 entity 수를 잰다.
+# 시나리오 2-1: 구역 하나와 소유 node 하나에서 봇 10개가 붙은 동안 entity를 단계마다 더 spawn해, 판정 기준을 처음 어기기 직전의 전체 entity 수를 잰다.
 # 판정 기준은 자리마다 하나다: node는 예산을 넘긴 tick, hub와 gw는 수신 버퍼 넘침, 클라이언트는 봇 동접. 처음 어긴 기준이 먼저 한계에 닿은 자리다.
 # 봇은 10개다. gw는 클라이언트마다 관심 범위 안의 상태만 보내, 보내는 양이 클라이언트 수 × 관심 범위 안의 entity 수로 는다(ADR 0031).
+# spawn은 부하 전용 클라이언트(load N)가 한다. Unity에 시키면 entity 15,000개 안팎에서 Unity가 서버보다 5~10초 뒤처져 spawn 요청에 10초 안에 답하지 못했다(X2-255).
 name = "시나리오 2-1: node 하나의 최대 수량"
 question = "봇 10개가 붙은 동안 node 하나의 최대 수량은 얼마이고, 어느 자리가 먼저 한계에 닿는가?"
 kind = "capacity"
@@ -9,7 +10,7 @@ terms = ["최대 수량", "봇", "봇 발생기", "spawn", "전체 entity 수", 
 [run]
 limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB, hub·gw·node와 호스트의 봇 발생기·Unity의 UDP 수신 버퍼 4 MiB. 봇 발생기는 호스트에서 돈다"
 initial = "구역 하나, 소유 node 하나, 대기 node 둘. 컨트롤러 끔. spawn 목록(spawns.bin)의 NPC와 몬스터"
-spawn = "봇 발생기가 봇 10개를 붙인 뒤, 단계마다 NPC 1000을 16곳에 나눠 spawn 요청"
+spawn = "봇 발생기가 봇 10개를 붙인 뒤, 부하 전용 클라이언트가 단계마다 entity 1000개를 16곳에 나눠 spawn 요청"
 
 [metrics."구역 수"]
 # hub가 정한 구역 배치의 구역 수. 은퇴한 node의 시계열이 Prometheus에 남아도 더 세지 않는다(X2-255).
@@ -281,7 +282,7 @@ measure = "단계 전체"
 # 게임은 새 캐릭터를 다른 몸과 겹치지 않는 칸에 놓아, spawn 자리가 붐비면 놓이는 데 오래 걸린다. 15,000개를 넘으면 700개에 30초를 넘겨 limit을 90초로 둔다(X2-255).
 # hold는 측정 구간에서 spawn 순간이 차지하는 몫을 줄여 값이 덜 흔들리게 한다.
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -289,7 +290,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -297,7 +298,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -305,7 +306,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -313,7 +314,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -321,7 +322,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -329,7 +330,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -337,7 +338,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -345,7 +346,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -353,7 +354,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -361,7 +362,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -369,7 +370,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -377,7 +378,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -385,7 +386,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -393,7 +394,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -401,7 +402,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -409,7 +410,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -417,7 +418,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -425,7 +426,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -433,7 +434,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -441,7 +442,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -449,7 +450,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -457,7 +458,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -465,7 +466,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -473,7 +474,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -481,7 +482,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -489,7 +490,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
@@ -497,7 +498,7 @@ measure = "단계 전체"
 capture = ["화면"]
 
 [[steps]]
-request = "spawn 1000"
+request = "load 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
 limit = 90
 hold = 30
