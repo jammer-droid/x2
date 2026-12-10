@@ -11,6 +11,7 @@
   answer={verdict, reasons:[{criterion,step}]}는 답을 가른 기준과 실제 실행한 단계를 가리킨다.
   capacity는 last_pass, first_failure(없으면 null)를 더해 첫 실패와 미확정을 구별한다.
   두 경계가 있으면 바로 이웃하며, 그 단계의 quantity는 run.quantity가 가리키는 지표의 값이다(생략하면 전체 entity 수). 판정과 경계는 다시 계산하지 않는다.
+  실패 단계에서 수량을 측정하지 못하면 quantity는 null이다.
 • steps: 순서대로 선언을 싣고 request가 없으면 null. elapsed는 실제 대기 시간, window는
   이 단계의 모든 값에 공통인 [시작,끝]이다. 실행 안 됨이면 elapsed/window=null, values={}다.
   빈 측정과 0을 구별한다. 실행·단계·기준의 verdict는 통과/실패/판정 불가/실행 안 됨이다.
@@ -169,8 +170,8 @@ def validate(d, definitions):
             n = answer[key]
             if n is not None:
                 s = step_ref(n, "answer." + key)
-                fields(s, f"steps[{n}]", quantity=int)
-                require(s["quantity"] >= 0 and s["verdict"] == verdict, "answer." + key, "단계의 수량 또는 판정이 맞지 않는다")
+                fields(s, f"steps[{n}]", quantity=(int, NULL) if key == "first_failure" else int)
+                require((s["quantity"] is None or s["quantity"] >= 0) and s["verdict"] == verdict, "answer." + key, "단계의 수량 또는 판정이 맞지 않는다")
         last, first = answer["last_pass"], answer["first_failure"]
         require(last is not None or first is not None, "answer", "수량 탐색의 경계 단계가 없다")
         require(last is None or first is None or first == last + 1, "answer.first_failure", "마지막 통과 바로 다음 단계여야 한다")
@@ -525,8 +526,12 @@ def render(d, directory, definitions, events):
         else:
             measured = ["<br>".join(result(int(n)) for n in c["results"])]
         rows.append([h(name), description, *measured, badge(c["verdict"])])
-    columns = [f"{n}단계 · {title}<br>{num(steps[n - 1]['quantity'])}개" for n, title in boundary] or ["측정값"]
-    body += "<h2>판정</h2>" + table("판정 기준", ["판정 기준", "대상과 기준값", *columns, "기준 판정"], rows) + evidence
+    columns = []
+    for n, title in boundary:
+        count = steps[n - 1]["quantity"]
+        measured = "수량 미측정" if count is None else f"{num(count)}개"
+        columns.append(f"{n}단계 · {title}<br>{measured}")
+    body += "<h2>판정</h2>" + table("판정 기준", ["판정 기준", "대상과 기준값", *(columns or ["측정값"]), "기준 판정"], rows) + evidence
     judged = {(int(n), c["metric"]) for c in criteria.values() for n in c["results"]}
     observed = {(n, m) for n, s in enumerate(steps, 1) for m in s["values"] if (n, m) not in judged}
     if boundary:

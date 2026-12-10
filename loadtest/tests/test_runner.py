@@ -1,3 +1,4 @@
+import io
 import json
 from pathlib import Path
 import sys
@@ -7,6 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 from urllib.parse import quote
+from urllib.error import HTTPError
 
 
 HERE = Path(__file__).resolve().parent
@@ -185,6 +187,19 @@ class RunTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.env = Environment(Path(tmp.name), series={"zones": [1]})
 
+    def test_small_spawn_requests_only_populated_centers(self):
+        self.env.series.update({f'max(zone_bound{{edge="{axis}_max"}})': [1000] for axis in "xy"})
+        self.summary(ONE_STEP.replace("map on", "spawn 3"))
+        self.assertEqual([q["n"] for _, path, q in self.env.calls if path == "/spawn"], [1, 1, 1])
+
+    def test_unity_permanent_error_returns_its_body_without_retry(self):
+        client = runner.Client.__new__(runner.Client)
+        client.url = "http://localhost"
+        message = "봇 실행 파일이 없음"
+        error = HTTPError(client.url, 500, "Internal Server Error", {}, io.BytesIO(message.encode()))
+        with mock.patch.object(runner, "urlopen", side_effect=[error]), self.assertRaisesRegex(ValueError, message):
+            client.call("POST", "/bots", total=0)
+
     def test_wrong_scenario_leaves_environment_alone(self):
         with self.assertRaises(ValueError):
             self.env.run(SCENARIO.replace("구역 수 = 1", "구역 수 == 1"))
@@ -306,6 +321,26 @@ class RunTest(unittest.TestCase):
         self.env.series.update(entities=[224], bots_ready=[25])
         summary, _ = self.summary(scenario)
         self.assertEqual(summary["steps"][0]["quantity"], 25)
+
+    def test_capacity_keeps_failed_boundary_when_generator_sample_disappears(self):
+        scenario = ONE_STEP.replace('kind = "verify"', 'kind = "capacity"').replace("[run]", '[run]\nquantity = "봇 동접"')
+        scenario += '\n[metrics."봇 동접"]\nexpr = "bots_ready"\nunit = "개"\naggregation = "마지막"\ntarget = "봇 발생기"\n'
+        scenario += '\n[[steps]]\nrequest = "bots 2"\nwait = "봇 동접 = 2"\nlimit = 1\nhold = 0\nmeasure = "단계 전체"\n'
+        query = self.env.prometheus
+
+        def prometheus(path, **params):
+            if params["query"] == "bots_ready" and path == "query" and not any(p == "/bots" for _, p, _ in self.env.calls):
+                return [{"value": [self.env.now, "1"]}]
+            return query(path, **params)
+
+        with mock.patch.object(self.env, "prometheus", prometheus):
+            directory, passed = self.env.run(scenario)
+        self.assertFalse(passed)
+        lt.report(directory)
+        summary = json.loads((directory / "run.json").read_text())
+        self.assertEqual((summary["answer"]["last_pass"], summary["answer"]["first_failure"]), (1, 2))
+        self.assertIsNone(summary["steps"][1]["quantity"])
+        self.assertIn("첫 위반<br>수량 미측정", (directory / "report.html").read_text())
 
     def test_capacity_run_puts_the_boundary_around_the_first_violation(self):
         self.env.series["entities"] = [224]

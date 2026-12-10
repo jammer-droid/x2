@@ -109,9 +109,9 @@ def layout(at):
 
 
 def centers(n):
-    """월드를 4×4로 나눈 칸의 중심 16곳과 곳마다 spawn할 수(n을 고르게 나눈 것)."""
+    """월드를 4×4로 나누고, n을 배정받은 칸의 중심과 spawn할 수를 돌려준다."""
     world = instant('max(zone_bound{edge="x_max"})'), instant('max(zone_bound{edge="y_max"})')
-    return [((world[0] * (i % 4 + 0.5) / 4, world[1] * (i // 4 + 0.5) / 4), n // 16 + (i < n % 16)) for i in range(16)]
+    return [((world[0] * (i % 4 + 0.5) / 4, world[1] * (i // 4 + 0.5) / 4), n // 16 + (i < n % 16)) for i in range(min(n, 16))]
 
 
 class Client:
@@ -121,17 +121,21 @@ class Client:
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def call(self, method, path, **query):
-        """200이 올 때까지 다시 보낸다. 입구가 열리기 전과 맵을 받는 중에는 거절된다."""
+        """연결과 맵·플레이어 준비를 기다린다. 다른 HTTP 오류는 Unity가 준 이유로 실패한다."""
         request = Request(f"{self.url}{path}?{urlencode(query)}", data=b"" if method == "POST" else None, method=method)
         deadline = time.time() + READY
         while True:
             try:
                 with urlopen(request, timeout=10) as r:
                     return r.read().decode()
-            except (HTTPError, URLError, ConnectionError) as e:
+            except HTTPError as e:
+                with e:
+                    if e.code not in (409, 503) or time.time() > deadline:
+                        raise ValueError(f"클라이언트 {method} {path}: {e.code} {e.read().decode()}") from None
+            except (URLError, ConnectionError) as e:
                 if time.time() > deadline:
                     raise ValueError(f"클라이언트 {method} {path}: {e}") from None
-                time.sleep(0.5)
+            time.sleep(0.5)
 
     def request(self, words):
         match words:
@@ -453,11 +457,6 @@ def run(args):
             step.update(elapsed=round(elapsed, 1), window=[at(begin), at(end)], values=values)
             if declared.get("charts"):
                 step["series"] = {m: [[at(t), v] for t, v in chart(metrics[m]["expr"], begin, end) if math.isfinite(v)] for m in declared["charts"]}
-            if scenario["kind"] == "capacity":
-                quantity = scenario["run"].get("quantity")
-                count = values.get(quantity) if quantity else instant("entities", end)
-                lt.require(count is not None and count >= 0 and count.is_integer(), f"steps[{n}].quantity", f"{quantity or 'entities'}의 측정값은 0 이상의 정수여야 한다")
-                step["quantity"] = int(count)
             zones = layout(end) if met else None
             event = EVENTS.get(words[0]) if words and met else None
             requester = "클라이언트"
@@ -482,6 +481,14 @@ def run(args):
                 if (timeout, n) not in failed:
                     failed.append((timeout, n))
             step["verdict"] = "통과" if met and all(verdicts) else "실패"
+            if scenario["kind"] == "capacity":
+                quantity = scenario["run"].get("quantity")
+                count = values.get(quantity) if quantity else instant("entities", end)
+                if count is None and step["verdict"] == "실패":
+                    step["quantity"] = None
+                else:
+                    lt.require(count is not None and count >= 0 and count.is_integer(), f"steps[{n}].quantity", f"{quantity or 'entities'}의 측정값은 0 이상의 정수여야 한다")
+                    step["quantity"] = int(count)
             cites = next((c for c in criteria if n in criteria[c].get("steps", [])), next(iter(criteria)))  # 근거가 받치는 기준
             if not met:
                 since = datetime.fromtimestamp(begin).astimezone().isoformat()
