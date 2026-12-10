@@ -75,6 +75,9 @@ public partial class X2Client
                 else if (Login(q["gw"] ?? "", LoginNickname(q["nickname"] ?? ""), sprite)) Reply(c, 200, "ok");
                 else Reply(c, 400, "주소를 읽지 못함");
                 break;
+            case ("POST", "/spawn" or "/attack") when mine != null && client == IntPtr.Zero:
+                Reply(c, 409, "gw 연결 끊김");
+                break;
             case ("POST", "/map" or "/spawn" or "/bots") when view == null:
                 Reply(c, 503, "맵을 받는 중");
                 break;
