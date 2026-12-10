@@ -13,7 +13,7 @@ use tokio::{
 };
 use x2::{
     SIM_TICK,
-    client::{Session, is_entity_state, player_update},
+    client::Session,
     proto::{Packet, Update, packet::Body},
 };
 use x2_game::proto::{
@@ -37,6 +37,8 @@ struct Hunt {
     player_size: f32,
     npc_size: f32,
     monsters: Vec<MonsterSpec>,
+    ground_monsters: HashMap<u32, (u64, bool)>,
+    retreating: bool,
     max_separation: f32,
     overlaps: HashMap<u32, u64>,
 }
@@ -60,12 +62,23 @@ impl Hunt {
             player_size: map.player_body_size,
             npc_size: map.npc_body_size,
             monsters: map.monsters,
+            ground_monsters: HashMap::new(),
+            retreating: false,
             max_separation: (map.player_body_size + largest) * 0.5,
             overlaps: HashMap::new(),
         }
     }
 
     fn observe_other(&mut self, u: Update) -> Result<()> {
+        let p = Player::decode(u.state)?;
+        if let Some(Kind::Monster(m)) = &p.kind
+            && m.ground == self.ground.id
+        {
+            let seen = self.ground_monsters.entry(u.id).or_default();
+            if u.tick >= seen.0 {
+                *seen = (u.tick, p.hp > 0);
+            }
+        }
         let Some((x, y)) = self.position else {
             return Ok(());
         };
@@ -76,7 +89,6 @@ impl Hunt {
         }
         let gap = (u.x - x).abs().max((u.y - y).abs());
         if gap < self.max_separation {
-            let p = Player::decode(u.state)?;
             let size = match p.kind {
                 None => self.player_size,
                 Some(Kind::Npc(_)) => self.npc_size,
@@ -96,25 +108,52 @@ impl Hunt {
         self.last_tick = Some(tick);
         let g = self.ground;
         self.inside = (g.x0..=g.x1).contains(&x) && (g.y0..=g.y1).contains(&y);
+        let retreat = !self.ground_monsters.is_empty()
+            && self.ground_monsters.values().all(|&(_, alive)| !alive);
+        if retreat != self.retreating {
+            self.retreating = retreat;
+            self.detour_until = tick;
+            self.moved_at = tick;
+        }
         if self.position.replace((x, y)) != Some((x, y)) {
             self.moved_at = tick;
             self.overlaps.clear();
-        } else if tick - self.moved_at >= STALL_TICKS {
+        } else if self.direction != Direction::None && tick - self.moved_at >= STALL_TICKS {
             let overlaps = self.overlaps.values().any(|&seen| seen >= tick - 1);
-            self.detour_until =
-                if overlaps || x2_game::map::terrain_blocks_player_step(x, y, self.direction) {
-                    self.direction = match (self.direction, fastrand::bool()) {
-                        (Direction::Left | Direction::Right, true) => Direction::Up,
-                        (Direction::Left | Direction::Right, false) => Direction::Down,
-                        (_, true) => Direction::Right,
-                        (_, false) => Direction::Left,
-                    };
-                    tick + fastrand::u64(20..100)
-                } else {
-                    tick
+            self.detour_until = if retreat
+                || overlaps
+                || x2_game::map::terrain_blocks_player_step(x, y, self.direction)
+            {
+                self.direction = match (self.direction, fastrand::bool()) {
+                    (Direction::Left | Direction::Right, true) => Direction::Up,
+                    (Direction::Left | Direction::Right, false) => Direction::Down,
+                    (_, true) => Direction::Right,
+                    (_, false) => Direction::Left,
                 };
+                tick + fastrand::u64(20..100)
+            } else {
+                tick
+            };
             self.moved_at = tick;
             self.overlaps.clear();
+        }
+        if retreat {
+            let (distance, outward) = [
+                (x - g.x0, Direction::Left),
+                (g.x1 - x, Direction::Right),
+                (y - g.y0, Direction::Down),
+                (g.y1 - y, Direction::Up),
+            ]
+            .into_iter()
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .unwrap();
+            if distance <= -2. {
+                self.direction = Direction::None;
+                self.detour_until = tick;
+            } else if tick >= self.detour_until {
+                self.direction = outward;
+            }
+            return;
         }
         if tick < self.detour_until {
             return;
@@ -233,19 +272,14 @@ async fn bot(
                 }
                 _ = &mut stop => break,
             };
-            if is_entity_state(&packet) {
-                states += 1;
-                if let (Some(h), Some(id)) = (&mut hunt, session.player_id()) {
-                    // 제자리 판단 직전에만 이웃 상태를 읽는다. 보통은 자기 id만 푼다.
-                    let update = if h.last_tick.is_some_and(|t| t - h.moved_at >= STALL_TICKS - 2) {
-                        let Some(Body::EntityState(state)) = Packet::decode(packet)?.body else {
-                            continue;
-                        };
-                        state.update
-                    } else {
-                        player_update(packet, id)
+            match Packet::decode(packet)?.body {
+                Some(Body::EntityState(state)) => {
+                    states += 1;
+                    let (Some(h), Some(id), Some(u)) =
+                        (&mut hunt, session.player_id(), state.update)
+                    else {
+                        continue;
                     };
-                    let Some(u) = update else { continue };
                     if u.id != id {
                         h.observe_other(u)?;
                         continue;
@@ -260,9 +294,6 @@ async fn bot(
                         println!("{nickname} exp={exp}");
                     }
                 }
-                continue;
-            }
-            match Packet::decode(packet)?.body {
                 Some(Body::Map(map)) => {
                     let map = MapContent::decode(map.content)?;
                     let (x, y) = position.unwrap_or_else(|| default_spawn(&map, index));
@@ -386,6 +417,81 @@ async fn main() -> Result<()> {
 mod tests {
     use super::*;
 
+    fn hunting() -> Hunt {
+        Hunt::new(
+            HuntingGround {
+                id: 7,
+                x0: 500.,
+                x1: 506.,
+                y0: 502.,
+                y1: 504.,
+                ..Default::default()
+            },
+            MapContent::default(),
+        )
+    }
+
+    fn monster(id: u32, tick: u64, ground: u32, hp: u32) -> Update {
+        Update {
+            id,
+            tick,
+            state: Player {
+                hp,
+                kind: Some(Kind::Monster(x2_game::proto::Monster {
+                    ground,
+                    ..Default::default()
+                })),
+                ..Default::default()
+            }
+            .encode_to_vec()
+            .into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn hunt_retreats_and_waits_when_all_seen_ground_monsters_are_dead() {
+        let mut hunt = hunting();
+        hunt.observe_other(monster(10, 1, 7, 5)).unwrap();
+        hunt.observe_other(monster(11, 1, 7, 0)).unwrap();
+        hunt.observe(2, 495., 503.);
+        assert_eq!(hunt.direction, Direction::Right);
+        hunt.observe_other(monster(10, 2, 7, 0)).unwrap();
+        hunt.observe_other(monster(12, 2, 8, 5)).unwrap();
+        for (tick, x) in [(3, 500.), (4, 499.), (5, 498.25)] {
+            hunt.observe(tick, x, 503.);
+            assert_eq!(hunt.direction, Direction::Left);
+        }
+        for tick in 6..30 {
+            hunt.observe(tick, 498., 503.);
+            assert_eq!(hunt.direction, Direction::None);
+        }
+    }
+
+    #[test]
+    fn a_living_ground_monster_sends_a_retreating_hunt_back_to_the_ground() {
+        let mut hunt = hunting();
+        hunt.observe_other(monster(10, 1, 7, 0)).unwrap();
+        hunt.observe(1, 498.5, 503.);
+        assert_eq!(hunt.direction, Direction::Left);
+        hunt.observe(1 + STALL_TICKS, 498.5, 503.);
+        assert!(matches!(hunt.direction, Direction::Up | Direction::Down));
+        hunt.observe_other(monster(10, 15, 7, 5)).unwrap();
+        hunt.observe_other(monster(10, 14, 7, 0)).unwrap();
+        hunt.observe(16, 498.5, 503.);
+        assert_eq!(hunt.direction, Direction::Right);
+    }
+
+    #[test]
+    fn hunt_approaches_until_it_sees_a_monster_from_its_ground() {
+        let mut hunt = hunting();
+        hunt.observe(1, 495., 503.);
+        assert_eq!(hunt.direction, Direction::Right);
+        hunt.observe_other(monster(10, 2, 8, 0)).unwrap();
+        hunt.observe(2, 496., 503.);
+        assert_eq!(hunt.direction, Direction::Right);
+    }
+
     #[test]
     fn a_hunt_stalled_on_open_terrain_keeps_facing_its_target() {
         let mut hunt = Hunt::new(
@@ -408,6 +514,7 @@ mod tests {
     fn a_stalled_hunt_detours_only_when_inside_a_living_monsters_body() {
         for (dx, hp, detour) in [(1.25, 30, true), (1.5, 30, false), (1.25, 0, false)] {
             let ground = HuntingGround {
+                id: 7,
                 x0: 510.,
                 x1: 510.,
                 y0: 495.,
