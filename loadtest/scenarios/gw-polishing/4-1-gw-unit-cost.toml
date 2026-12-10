@@ -1,0 +1,261 @@
+# 시나리오 4-1: gw를 고치기 전과 뒤에 같은 부하로 돌려 gw의 단위 비용을 견준다.
+# 부하는 3-2의 마지막 단계(봇 255개를 사냥터 7에 모음)와 같다. 상한을 찾지 않고 그 부하 하나를 60초 동안 잰다.
+# 맵은 켜지 않는다. 관측용 Unity가 월드 전체를 받지 않아 gw 부하가 봇으로만 생긴다.
+name = "시나리오 4-1: gw 단위 비용"
+question = "봇 255개를 사냥터 하나에 모아 60초 동안 유지할 때 서버가 판정 기준을 지키는가? 그때 gw가 datagram 하나와 봇이 받은 상태 하나에 쓰는 CPU는 얼마인가?"
+kind = "verify"
+terms = ["봇", "봇 발생기", "사냥터", "NPC", "구역", "판정 기준", "대기 조건", "측정 구간", "예산을 넘긴 tick", "sim tick 처리 시간"]
+
+[run]
+spawns = "spawns-crowd.bin"
+bots_at = [495, 463]
+bots_ground = 7
+limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB. UDP 수신 버퍼 4 MiB. 봇 발생기는 호스트에서 돈다"
+initial = "구역 하나, 소유 node 하나, 대기 node 둘. 컨트롤러 끔. 마을마다 NPC 100개. 맵 끔"
+spawn = "Unity가 사냥터 7(시작 마을 북쪽의 월드 보스, 6×6) 둘레 반경 40에 봇을 놓고, 모든 봇이 사냥터 7로 간다. 목표 동접 수를 25씩 250까지, 그다음 255까지 늘린 뒤 255개를 60초 동안 잰다"
+
+[metrics."봇 동접"]
+expr = "bots_ready"
+unit = "개"
+aggregation = "마지막"
+target = "봇 발생기"
+
+[metrics."전체 entity 수"]
+expr = "entities"
+unit = "개"
+aggregation = "마지막"
+target = "월드"
+
+[metrics."대기 조건 초과"]
+expr = "elapsed > limit"
+unit = "회"
+aggregation = "합계"
+target = "단계"
+
+[metrics."예산을 넘긴 tick"]
+expr = 'max(1 - sum by (zone) (rate(sim_tick_duration_seconds_bucket{le="0.05"}[$window])) / sum by (zone) (rate(sim_tick_duration_seconds_count[$window]))) * 100'
+unit = "%"
+aggregation = "평균"
+target = "구역별 최댓값"
+
+[metrics."hub 수신 버퍼가 넘쳐 버린 datagram"]
+expr = 'increase(rcvbuf_drops_total{process="hub",link="node"}[$window])'
+unit = "개"
+aggregation = "합계"
+target = "node → hub"
+
+[metrics."gw 수신 버퍼가 넘쳐 버린 datagram"]
+expr = 'increase(rcvbuf_drops_total{process="gw",link="hub"}[$window])'
+unit = "개"
+aggregation = "합계"
+target = "hub → gw"
+
+[metrics."봇 하나가 받은 상태"]
+expr = "rate(bot_entity_states_received_total[$window]) / (avg_over_time(bots_ready[$window]) > 0)"
+unit = "개/초"
+aggregation = "평균"
+target = "봇 발생기"
+
+[metrics."gw 송신"]
+expr = 'sum(rate(data_packet_bytes_sent_total{process="gw",link="client"}[$window])) * 8 / 1e6'
+unit = "Mbps"
+aggregation = "평균"
+target = "gw → 클라이언트"
+
+[metrics."gw가 클라이언트로 보낸 datagram"]
+expr = 'sum(rate(datagrams_sent_total{process="gw",link="client"}[$window]))'
+unit = "개/초"
+aggregation = "평균"
+target = "gw → 클라이언트"
+
+# Data 패킷이 아닌 datagram이다. ack 전용 패킷과 Large(맵) 조각이 든다. 측정 단계에는 맵 전송이 끝나 거의 ack 전용이다.
+[metrics."gw가 보낸 ack 전용·Large datagram"]
+expr = 'sum(rate(datagrams_sent_total{process="gw",link="client"}[$window])) - sum(rate(data_packets_sent_total{process="gw",link="client"}[$window]))'
+unit = "개/초"
+aggregation = "평균"
+target = "gw → 클라이언트"
+
+[metrics."gw CPU"]
+expr = 'rate(process_cpu_seconds_total{process="gw"}[$window]) * 100'
+unit = "%"
+aggregation = "평균"
+target = "gw"
+
+# gw 프로세스 전체의 CPU를 산출량으로 나눈 값이다. 고치기 전과 뒤를 이 두 값으로 견준다. 산출이 0이면 값을 내지 않는다.
+[metrics."gw CPU / datagram"]
+expr = 'sum(rate(process_cpu_seconds_total{process="gw"}[$window])) * 1e6 / (sum(rate(datagrams_sent_total{process="gw",link="client"}[$window])) > 0)'
+unit = "µs"
+aggregation = "평균"
+target = "gw"
+
+[metrics."gw CPU / 봇이 받은 상태"]
+expr = 'sum(rate(process_cpu_seconds_total{process="gw"}[$window])) * 1e6 / (sum(rate(bot_entity_states_received_total[$window])) > 0)'
+unit = "µs"
+aggregation = "평균"
+target = "gw"
+
+[metrics."gw 메모리"]
+expr = 'max_over_time(process_resident_memory_bytes{process="gw"}[$window]) / 2^20'
+unit = "MiB"
+aggregation = "최대"
+target = "gw"
+
+[metrics."gw 송신 큐"]
+expr = 'max_over_time(send_queue_len{process="gw",link="client"}[$window])'
+unit = "개"
+aggregation = "최대"
+target = "gw 앱 → 클라이언트 링크"
+
+[metrics."hub CPU"]
+expr = 'rate(process_cpu_seconds_total{process="hub"}[$window]) * 100'
+unit = "%"
+aggregation = "평균"
+target = "hub"
+
+[metrics."node CPU"]
+# 대기 node도 값을 낸다. 가장 큰 값이 구역을 맡은 소유 node의 것이다.
+expr = 'max(rate(process_cpu_seconds_total{process=~"node-.*"}[$window])) * 100'
+unit = "%"
+aggregation = "평균"
+target = "node별 최댓값"
+
+[metrics."sim tick 처리 시간"]
+expr = "histogram_quantile(0.99, sum by (le) (rate(sim_tick_duration_seconds_bucket[$window]))) * 1000"
+unit = "ms"
+aggregation = "p99"
+target = "모든 구역"
+
+[metrics."봇 발생기 CPU"]
+expr = 'rate(process_cpu_seconds_total{process="bots"}[$window]) * 100'
+unit = "%"
+aggregation = "평균"
+target = "봇 발생기"
+
+# 측정 단계에는 요청이 없으니 측정 구간 전체가 유지 구간이다. 그동안 봇 동접이 최댓값 아래로 떨어지면 실패다.
+[metrics."유지 중 부족한 봇 수"]
+expr = "max_over_time(bots_ready[$window]) - min_over_time(bots_ready[$window])"
+unit = "개"
+aggregation = "최대"
+target = "봇 발생기"
+
+[criteria."시간 제한"]
+metric = "대기 조건 초과"
+op = "="
+threshold = 0
+
+[criteria."예산 초과 비율"]
+metric = "예산을 넘긴 tick"
+op = "="
+threshold = 0
+steps = [12]
+
+[criteria."hub 수신 버퍼 넘침"]
+metric = "hub 수신 버퍼가 넘쳐 버린 datagram"
+op = "="
+threshold = 0
+steps = [12]
+
+[criteria."gw 수신 버퍼 넘침"]
+metric = "gw 수신 버퍼가 넘쳐 버린 datagram"
+op = "="
+threshold = 0
+steps = [12]
+
+[criteria."봇 동접 유지"]
+metric = "유지 중 부족한 봇 수"
+op = "="
+threshold = 0
+steps = [12]
+
+# 커밋 09a4a6c를 세 번 돌린 값이 10.74~11.41 µs였다. 가장 큰 값에 약 5%를 더했다. gw를 고친 뒤 이 값을 넘으면 나빠진 것이다.
+[criteria."gw 단위 비용"]
+metric = "gw CPU / datagram"
+op = "<="
+threshold = 12
+steps = [12]
+
+# 1~11단계는 봇을 25개씩 채우는 준비다. 125개를 한 번에 붙이면 모든 봇이 시간 초과로 끊겼다(261210_1804).
+[[steps]]
+request = "bots 25"
+wait = "봇 동접 = 25"
+limit = 60
+hold = 5
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 50"
+wait = "봇 동접 = 50"
+limit = 60
+hold = 5
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 75"
+wait = "봇 동접 = 75"
+limit = 60
+hold = 5
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 100"
+wait = "봇 동접 = 100"
+limit = 60
+hold = 5
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 125"
+wait = "봇 동접 = 125"
+limit = 60
+hold = 5
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 150"
+wait = "봇 동접 = 150"
+limit = 60
+hold = 5
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 175"
+wait = "봇 동접 = 175"
+limit = 60
+hold = 5
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 200"
+wait = "봇 동접 = 200"
+limit = 60
+hold = 5
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 225"
+wait = "봇 동접 = 225"
+limit = 60
+hold = 5
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 250"
+wait = "봇 동접 = 250"
+limit = 60
+hold = 5
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 255"
+wait = "봇 동접 = 255"
+limit = 60
+hold = 30
+measure = "단계 전체"
+
+# 12단계가 측정이다. 봇이 사냥터 7에 모이고 맵 전송이 끝난 뒤의 60초다.
+[[steps]]
+wait = "봇 동접 = 255"
+limit = 10
+hold = 60
+measure = "단계 전체"
+charts = ["gw 송신 큐"]
