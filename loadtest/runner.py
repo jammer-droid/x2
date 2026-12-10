@@ -3,7 +3,8 @@
 시나리오 파일의 꼴 · 예는 scenarios/*.toml이다. 실행기는 부하 시험 환경을 건드리기 전에 이 꼴을 검사한다(check).
 • name, question, kind, terms, [run]의 limits·spawn은 실행 요약에 그대로 싣는다.
   [run]의 선택 spawns는 config 아래 파일 이름(기본 spawns.bin)이다. 실행 요약의 initial에는 이 이름을 덧붙인다.
-• kind가 capacity면 실행한 단계마다 quantity(단계가 끝난 때의 전체 entity 수)를, answer에 last_pass와 first_failure를 더한다.
+• kind가 capacity면 실행한 단계마다 quantity를, answer에 last_pass와 first_failure를 더한다.
+  [run]의 선택 quantity는 수량으로 기록할 지표명이다. 생략하면 단계가 끝난 때의 전체 entity 수다.
   실행은 처음 어긴 단계에서 멈추니 그 단계가 첫 위반이고 바로 앞 단계가 마지막 통과다.
 • [metrics.지표명]의 expr은 시계열 하나를 내는 PromQL이다. 대기 조건은 expr을 그때의 값으로 읽고, 측정값은
   $window를 측정 구간의 길이(요청 직전의 표본이 들도록 2초 더한 값)로 바꿔 구간의 끝에서 읽는다. expr이 "elapsed > limit"이면
@@ -14,7 +15,7 @@
   대기 조건이 시간 제한을 넘기면 steps·threshold와 상관없이 "elapsed > limit"에 걸리고 event가 없는 첫 기준이 그 단계에서 실패한다.
 • [[steps]]의 request는 "map on", "spawn N", "bots N", "split 구역", "merge 구역 구역", "load N", "load off" 가운데 하나이거나 없다.
   spawn은 월드를 4×4로 나눈 칸의 중심 16곳에 나눠 한다. 한 지점에 몰면 분할 선이 무리 가운데를 지난다.
-  bots N은 호스트의 봇 발생기에서 목표 동접 수(0~255)를 맞춘다. 대기 조건에는 N개가 spawn과 시계 맞추기를 마쳤는지도 들어간다.
+  bots N은 Unity에 균등 봇의 목표 동접 수(0~255)를 요청한다. 대기 조건에는 N개가 spawn과 시계 맞추기를 마쳤는지도 들어간다.
   load N은 부하 전용 클라이언트(호스트의 examples/gw_client)를 띄워 같은 16곳에 N개를 spawn하고, 이미 떠 있으면 더 spawn한다.
   load off는 그 클라이언트를 끝내 hub가 그 클라이언트가 spawn한 entity를 지우게 한다. Unity 클라이언트는 붙은 채다.
   wait는 "지표명 비교 값"이고 값은 수이거나 "이전 값 + N"(단계를 시작할 때의 값 기준)이다.
@@ -114,9 +115,10 @@ def centers(n):
 
 
 class Client:
-    def __init__(self, binary, port, *window):
+    def __init__(self, binary, port, bot_log, *window):
         self.url = f"http://127.0.0.1:{port}"
-        self.process = subprocess.Popen([binary, "-control", str(port), *window], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.process = subprocess.Popen([binary, "-control", str(port), "-bots", REPO / "target/release/bots", "-bots-log", bot_log, *window],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def call(self, method, path, **query):
         """200이 올 때까지 다시 보낸다. 입구가 열리기 전과 맵을 받는 중에는 거절된다."""
@@ -320,6 +322,9 @@ def check(scenario, source):
         lt.require(isinstance(name, str) and Path(name).name == name and (REPO / "config" / name).is_file(),
                    "run.spawns", "config 아래에 있는 파일 이름이 필요하다")
     metrics, criteria = scenario["metrics"], scenario["criteria"]
+    if "quantity" in scenario["run"]:
+        lt.fields(scenario["run"], "run", quantity=str)
+        lt.require(scenario["kind"] == "capacity" and scenario["run"]["quantity"] in metrics, "run.quantity", "capacity에 선언한 수량 지표명이 필요하다")
     # 사건이 걸린 기준은 사건 전에 실패로 적을 수 없다(판정 불가).
     timeout = next((c for c, v in criteria.items() if metrics[v["metric"]]["expr"] == TIMEOUT and "event" not in v), None)
     lt.require(timeout, "criteria", f"대기 조건이 시간 제한을 넘긴 실행을 실패로 가를, 사건이 걸리지 않은 판정 기준({TIMEOUT})이 없다")
@@ -366,9 +371,9 @@ def run(args):
     vm = next(v for v in map(json.loads, vm) if v["name"] == "default")
     screen = Screen(directory)
     recording = Recording(directory) if args.record else None
-    client = Client(args.client, args.control, *Screen.window)
+    bot_log = directory / "logs/bots.log"
+    client = Client(args.client, args.control, bot_log, *Screen.window)
     load = None  # 떠 있는 부하 전용 클라이언트
-    bots = None
     captures = []  # 남긴 캡처의 상대 경로
     try:
         screen.open(client)
@@ -414,13 +419,8 @@ def run(args):
                     load = load or Load(f"{vm['address']}:9003", directory / "logs/gw_client.log")
                     load.spawn(int(words[1]))
             elif words[:1] == ["bots"]:
-                if bots is None:
-                    with (directory / "logs/bots.log").open("w") as bot_log:
-                        bots = subprocess.Popen([REPO / "target/release/bots", f"{vm['address']}:9003", "--stdin"],
-                                                stdin=subprocess.PIPE, stdout=bot_log, stderr=subprocess.STDOUT, text=True)
+                client.call("POST", "/bots", total=words[1])
                 bot_target = int(words[1])
-                bots.stdin.write(words[1] + "\n")
-                bots.stdin.flush()
             elif words:
                 client.request(words)
             met = False
@@ -432,7 +432,7 @@ def run(args):
                     ready = seen
                     if metrics[name]["expr"] != "bots_ready":
                         fulfilled, ready = sample("bots_ready")
-                    met = ready == bot_target and bots.poll() is None
+                    met = ready == bot_target
             elapsed = time.time() - requested
             if met:
                 time.sleep(declared["hold"])
@@ -454,7 +454,10 @@ def run(args):
             if declared.get("charts"):
                 step["series"] = {m: [[at(t), v] for t, v in chart(metrics[m]["expr"], begin, end) if math.isfinite(v)] for m in declared["charts"]}
             if scenario["kind"] == "capacity":
-                step["quantity"] = int(instant("entities", end))
+                quantity = scenario["run"].get("quantity")
+                count = values.get(quantity) if quantity else instant("entities", end)
+                lt.require(count is not None and count >= 0 and count.is_integer(), f"steps[{n}].quantity", f"{quantity or 'entities'}의 측정값은 0 이상의 정수여야 한다")
+                step["quantity"] = int(count)
             zones = layout(end) if met else None
             event = EVENTS.get(words[0]) if words and met else None
             requester = "클라이언트"
@@ -513,9 +516,6 @@ def run(args):
             evidence.append(before)
         finished = time.time() + offsets[-1]
     finally:
-        if bots:
-            bots.stdin.close()
-            bots.wait()
         if recording:
             recording.stop()
         screen.close()
@@ -558,7 +558,7 @@ def run(args):
         "steps": steps,
         "answer": answer,
         "evidence": evidence,
-        "files": ["run.json", "steps.jsonl", "metrics.json", "logs/compose.log", *(["logs/bots.log"] if bots else []), *captures, *(["recording.mp4"] if recording else [])],
+        "files": ["run.json", "steps.jsonl", "metrics.json", "logs/compose.log", *(["logs/bots.log"] if bot_log.is_file() else []), *captures, *(["recording.mp4"] if recording else [])],
         "terms": scenario["terms"],
     }
     (directory / "run.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")

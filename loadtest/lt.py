@@ -10,7 +10,7 @@
   둔다. results가 가리키는 단계의 해당 지표만 판정값이고 나머지는 참고 관측이다.
   answer={verdict, reasons:[{criterion,step}]}는 답을 가른 기준과 실제 실행한 단계를 가리킨다.
   capacity는 last_pass, first_failure(없으면 null)를 더해 첫 실패와 미확정을 구별한다.
-  두 경계가 있으면 바로 이웃하며, 그 단계의 quantity는 전체 entity 수다. 판정과 경계는 다시 계산하지 않는다.
+  두 경계가 있으면 바로 이웃하며, 그 단계의 quantity는 run.quantity가 가리키는 지표의 값이다(생략하면 전체 entity 수). 판정과 경계는 다시 계산하지 않는다.
 • steps: 순서대로 선언을 싣고 request가 없으면 null. elapsed는 실제 대기 시간, window는
   이 단계의 모든 값에 공통인 [시작,끝]이다. 실행 안 됨이면 elapsed/window=null, values={}다.
   빈 측정과 0을 구별한다. 실행·단계·기준의 verdict는 통과/실패/판정 불가/실행 안 됨이다.
