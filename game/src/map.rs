@@ -18,7 +18,7 @@ use crate::visualizer::{EXP_SEGMENT, MAX_HP};
 
 /// 맵 한 변의 타일 수
 const SIZE: i32 = WORLD_MAX as i32;
-/// 시작 지점. 맵 파일에 실려 가고 클라이언트가 그 자리에 spawn한다. 죽은 플레이어도 여기서 되살아난다. 이곳을 지나는 가로세로 길이 월드를 가로지른다.
+/// 시작 지점. 맵 파일에 실려 가고 클라이언트가 그 자리에 spawn한다. 이곳을 지나는 가로세로 길이 월드를 가로지른다.
 pub(crate) const START: (i32, i32) = (495, 495);
 /// 마을 사이의 거리. 마을은 시작 지점과, 거기서 길을 따라 이 거리마다 있다.
 const VILLAGE_GAP: i32 = 200;
