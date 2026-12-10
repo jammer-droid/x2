@@ -73,19 +73,7 @@ impl Game for Visualizer {
         let start = (*x, *y);
         let skip = combat::step(id, x, y, player, view, out);
         if player.placing && (*x, *y) == start && (player.hp > 0 || player.is_monster()) {
-            let bounds = player.monster().map_or(crate::movement::WORLD, |m| {
-                crate::map::ground_bounds(m.ground)
-            });
-            if let Some(at) = crate::movement::place(id, start, player, bounds, view) {
-                (*x, *y) = at;
-                player.placing = at != start;
-                if !player.placing && player.hp == 0 {
-                    player.hp = player.max_hp();
-                }
-            } else {
-                // 죽은 몬스터는 다음 tick에 사냥터 안의 다른 자리에서 다시 놓는다.
-                player.placing = false;
-            }
+            combat::settle(id, x, y, player, view);
         }
         if skip {
             return;
@@ -503,6 +491,43 @@ mod tests {
         assert_eq!(monster.2.hp, MAX_HP);
         assert!((x0..=x1).contains(&monster.0) && (y0..=y1).contains(&monster.1));
         assert_eq!(monster.2.monster().unwrap().target, None);
+    }
+
+    #[test]
+    fn monster_reviving_during_knockback_stays_clear_of_the_landing() {
+        let (x, y, _, _) = ground_bounds(0);
+        let mut reviving = monster(&mut Visualizer);
+        reviving.hp = 0;
+        let mut knocked = monster(&mut Visualizer);
+        knocked.placing = false;
+        knocked.attack_hit_at = Some(110);
+        Visualizer.message(&mut knocked, damage(7, Direction::Left), false, 109);
+
+        let mut pair = [(x, y, reviving), (x + 1.5, y, knocked)];
+        step_pair(&mut pair, 109);
+        assert_eq!(pair[1].0, x + 0.5);
+        for tick in 109..=111 {
+            if pair[0].2.hp > 0 {
+                break;
+            }
+            step_pair(&mut pair, tick + 1);
+        }
+        let [(rx, ry, revived), (kx, ky, _)] = pair;
+        assert_eq!(revived.hp, MAX_HP);
+        assert!((rx - kx).abs().max((ry - ky).abs()) >= 1.);
+    }
+
+    #[test]
+    fn departing_corpse_leaves_its_spot_free_for_revival() {
+        let (x, y, _, _) = ground_bounds(0);
+        let mut reviving = monster(&mut Visualizer);
+        reviving.hp = 0;
+        let mut departing = reviving.clone();
+        departing.placing = false;
+        let mut pair = [(x + 1., y, departing), (x + 1., y, reviving)];
+        step_pair(&mut pair, 109);
+        assert_ne!((pair[0].0, pair[0].1), (x + 1., y));
+        assert_eq!((pair[1].0, pair[1].1, pair[1].2.hp), (x + 1., y, MAX_HP));
     }
 
     #[test]

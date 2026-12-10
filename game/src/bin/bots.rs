@@ -147,7 +147,7 @@ impl Hunt {
             .into_iter()
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .unwrap();
-            if distance <= -2. {
+            if distance <= -self.monsters[g.species() as usize].body_size {
                 self.direction = Direction::None;
                 self.detour_until = tick;
             } else if tick >= self.detour_until {
@@ -425,9 +425,19 @@ mod tests {
                 x1: 506.,
                 y0: 502.,
                 y1: 504.,
+                species: x2_game::proto::MonsterSpecies::Ranged as i32,
                 ..Default::default()
             },
-            MapContent::default(),
+            MapContent {
+                monsters: vec![
+                    MonsterSpec::default(),
+                    MonsterSpec {
+                        body_size: 2.5,
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
         )
     }
 
@@ -458,12 +468,12 @@ mod tests {
         assert_eq!(hunt.direction, Direction::Right);
         hunt.observe_other(monster(10, 2, 7, 0)).unwrap();
         hunt.observe_other(monster(12, 2, 8, 5)).unwrap();
-        for (tick, x) in [(3, 500.), (4, 499.), (5, 498.25)] {
+        for (tick, x) in [(3, 500.), (4, 499.), (5, 497.75)] {
             hunt.observe(tick, x, 503.);
             assert_eq!(hunt.direction, Direction::Left);
         }
         for tick in 6..30 {
-            hunt.observe(tick, 498., 503.);
+            hunt.observe(tick, 497.5, 503.);
             assert_eq!(hunt.direction, Direction::None);
         }
     }

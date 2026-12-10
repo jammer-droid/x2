@@ -2,9 +2,8 @@ use prost::Message;
 use prost::bytes::Bytes;
 use x2::world::{StepOutput, View, WORLD_MAX};
 
-use crate::map::ground_bounds;
-use crate::map::{START, blocked};
-use crate::movement::{BODY_SIZE, BOSS_BODY_SIZE, free_at, toward};
+use crate::map::{START, VILLAGE, blocked, ground_bounds};
+use crate::movement::{BODY_SIZE, BOSS_BODY_SIZE, PLACE_RANGE, WORLD, free_at, place, toward};
 use crate::proto::message_content::Kind;
 use crate::proto::player::Kind as EntityKind;
 use crate::proto::{
@@ -14,7 +13,7 @@ use crate::visualizer::{MAX_HP, NPC_ROAM, xorshift};
 
 /// 플레이어와 NPC의 공격이 닿는 반경. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다(docs/adr/0022).
 pub(crate) const REACH: f32 = 2.0;
-const KNOCKBACK_DISTANCE: f32 = 1.0;
+pub(crate) const KNOCKBACK_DISTANCE: f32 = 1.0;
 /// 몬스터 한 마리를 잡은 플레이어가 얻는 경험치
 pub(crate) const KILL_EXP: u32 = 10;
 
@@ -22,7 +21,7 @@ pub(crate) const KILL_EXP: u32 = 10;
 pub(crate) const DAMAGE: u32 = 10;
 /// 맞은 플레이어가 다시 피해를 받기까지의 tick 수
 const INVULNERABLE_TICKS: u64 = 20;
-/// 죽은 뒤 되살아날 때까지의 tick 수
+/// 죽은 뒤 되살아날 수 있을 때까지의 최소 tick 수
 pub(crate) const RESPAWN_TICKS: u64 = 60;
 /// 공격이 이어지는 tick 수. 맵 파일에 실어 클라이언트도 이 동안 그린다.
 pub(crate) const ATTACK_TICKS: u64 = 8;
@@ -199,6 +198,21 @@ fn respawn_if_due(player: &mut Player, tick: u64) -> bool {
     true
 }
 
+pub(crate) fn settle(id: u32, x: &mut f32, y: &mut f32, player: &mut Player, view: &View<Player>) {
+    let start = (*x, *y);
+    let bounds = player.monster().map_or(WORLD, |m| ground_bounds(m.ground));
+    if let Some(at) = place(id, start, player, bounds, view) {
+        (*x, *y) = at;
+        player.placing = at != start;
+        if !player.placing && player.hp == 0 {
+            player.hp = player.max_hp();
+        }
+    } else {
+        // 죽은 몬스터는 다음 tick에 사냥터 안의 다른 자리에서 다시 놓는다.
+        player.placing = false;
+    }
+}
+
 /// 죽음·넉백·공격 순으로 처리한다. 이번 tick에 행동과 걸음을 건너뛰면 true.
 pub(crate) fn step(
     id: u32,
@@ -244,7 +258,7 @@ pub(crate) fn step(
                     }
                 }
             } else {
-                const RADIUS: i32 = 18; // 시작 마을 반폭 26칸에서 놓기 범위 8칸을 남긴다.
+                const RADIUS: i32 = VILLAGE - PLACE_RANGE as i32;
                 const SIDE: u32 = (2 * RADIUS + 1) as u32;
                 let mut seed = id ^ tick as u32;
                 xorshift(&mut seed);

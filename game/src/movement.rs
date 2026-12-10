@@ -4,7 +4,7 @@ use crate::map::blocked;
 use crate::proto::{Direction, Player, player::Kind};
 
 /// 캐릭터를 놓을 자리를 찾는 칸 수. 몸까지 포함한 조회 범위가 halo보다 좁아야 한다(docs/adr/0022).
-const PLACE_RANGE: u32 = 8;
+pub(crate) const PLACE_RANGE: u32 = 8;
 
 /// 걷는 속도. 1초에 가는 타일 수다. 맵 파일에 실어 클라이언트도 이 값으로 예측한다.
 pub(crate) const SPEED: f32 = 5.0;
@@ -102,7 +102,7 @@ pub(crate) fn free_at(
             .any(|(other, ox, oy, p)| {
                 occupant(other, p).is_some_and(|(other_size, speed)| {
                     let mut margin = speed * stride_time;
-                    if p.monster().is_some() {
+                    if p.hp > 0 && p.is_monster() {
                         margin = margin.max(knockback);
                     }
                     let separation = (size + other_size) * 0.5 + margin;
@@ -123,13 +123,19 @@ pub(crate) fn place(
     let size = player
         .monster()
         .map_or(BODY_SIZE, |m| m.species().spec().body_size);
+    let knockback = if player.hp == 0 {
+        crate::combat::KNOCKBACK_DISTANCE
+    } else {
+        0.
+    };
     let free = |at| {
-        free_at(at, size, 0., view, |other, p| {
+        free_at(at, size, knockback, view, |other, p| {
             if other == id || (player.hp > 0 && p.placing && other > id) {
                 return None;
             }
             // 같은 tick에 되살아나려는 몬스터끼리는 작은 id가 먼저 선다.
-            if player.hp == 0 && p.hp == 0 && other < id && view.tick() >= p.respawn_at {
+            if player.hp == 0 && p.placing && p.hp == 0 && other < id && view.tick() >= p.respawn_at
+            {
                 return p.monster().map(|m| (m.species().spec().body_size, 0.));
             }
             body(p)

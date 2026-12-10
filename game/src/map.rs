@@ -38,7 +38,7 @@ const VILLAGES: [(i32, i32); 9] = {
     ]
 };
 /// 마을 한가운데에서 마을 끝까지의 칸 수. 이 안에는 물과 숲이 없다.
-const VILLAGE: i32 = 26;
+pub(crate) const VILLAGE: i32 = 26;
 /// 마을 한가운데에서 광장 끝까지의 칸 수
 const PLAZA: i32 = 6;
 pub(crate) static ROUTES: LazyLock<Vec<PatrolRoute>> = LazyLock::new(|| {
@@ -364,7 +364,7 @@ pub(crate) fn blocked(x: f32, y: f32) -> bool {
     BLOCKED[(cell(y) * SIZE + cell(x)) as usize]
 }
 
-/// 몸 때문에 막힌 봇은 기다리고, 지형이 다음 걸음을 막을 때만 돌아간다.
+/// 지형이 플레이어의 다음 걸음을 막는지 본다.
 pub fn terrain_blocks_player_step(x: f32, y: f32, direction: crate::proto::Direction) -> bool {
     let (dx, dy) = crate::movement::toward(direction);
     let stride = SPEED * SIM_TICK.as_secs_f32();

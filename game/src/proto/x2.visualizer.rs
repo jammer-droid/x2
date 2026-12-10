@@ -12,10 +12,10 @@ pub struct Player {
     /// 보는 쪽. 마지막으로 걸은 쪽이고 쫓는 몬스터는 대상 쪽이다. 플레이어는 걷기 전에 아래다. 공격은 이쪽 앞을 친다
     #[prost(enumeration = "Direction", tag = "4")]
     pub facing: i32,
-    /// 0이면 죽어 있다. 죽은 entity는 움직이지 않고 맞지 않는다
+    /// 0이면 죽어 있어 피해를 받지 않는다
     #[prost(uint32, tag = "6")]
     pub hp: u32,
-    /// 죽었으면 되살아나는 tick 번호
+    /// 죽은 캐릭터가 되살아날 수 있는 가장 이른 tick 번호
     #[prost(uint64, tag = "7")]
     pub respawn_at: u64,
     /// 플레이어가 몬스터를 잡아 모은 경험치. 게임 상태에만 있어 클라이언트가 끊기면 사라진다
@@ -30,7 +30,7 @@ pub struct Player {
     /// 이번 tick의 피해를 모두 받은 뒤 살아 있으면 더할 HP
     #[prost(uint32, tag = "15")]
     pub pending_heal: u32,
-    /// spawn했거나 되살아난 캐릭터가 자기 자리에서 놓기를 끝내기를 기다린다
+    /// spawn 또는 되살아나기 위해 자리를 잡는 중이다. 죽은 몬스터는 옮긴 자리에서 놓기를 끝내야 되살아난다
     #[prost(bool, tag = "16")]
     pub placing: bool,
     /// 비었으면 플레이어다
