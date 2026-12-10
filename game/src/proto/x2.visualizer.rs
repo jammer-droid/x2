@@ -222,6 +222,9 @@ pub struct MonsterSpec {
     pub max_hp: u32,
     #[prost(uint64, tag = "6")]
     pub respawn_ticks: u64,
+    /// 몸 한 변의 길이(칸)
+    #[prost(float, tag = "7")]
+    pub body_size: f32,
 }
 /// 양 끝을 포함하는 사냥터와 그 안에 사는 몬스터.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -297,9 +300,10 @@ pub struct MapContent {
     /// 경험치 막대가 다시 비기까지의 구간
     #[prost(uint32, tag = "11")]
     pub exp_segment: u32,
-    /// NPC와 겹칠 걸음을 막는 거리(칸)
     #[prost(float, tag = "12")]
-    pub npc_spacing: f32,
+    pub player_body_size: f32,
+    #[prost(float, tag = "17")]
+    pub npc_body_size: f32,
     /// MonsterSpecies 번호 순서
     #[prost(message, repeated, tag = "15")]
     pub monsters: ::prost::alloc::vec::Vec<MonsterSpec>,

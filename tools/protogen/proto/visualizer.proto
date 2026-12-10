@@ -163,6 +163,7 @@ message MonsterSpec {
   uint32 damage = 4;
   uint32 max_hp = 5;
   uint64 respawn_ticks = 6;
+  float body_size = 7; // 몸 한 변의 길이(칸)
 }
 
 // 양 끝을 포함하는 사냥터와 그 안에 사는 몬스터.
@@ -205,6 +206,7 @@ message MapContent {
   uint32 attack_ticks = 9; // 공격이 닿은 뒤 이어지는 tick 수
   uint32 max_hp = 10; // 가득 찬 HP. HP 막대가 이것에 대한 비율이다
   uint32 exp_segment = 11; // 경험치 막대가 다시 비기까지의 구간
-  float npc_spacing = 12; // NPC와 겹칠 걸음을 막는 거리(칸)
+  float player_body_size = 12;
+  float npc_body_size = 17;
   repeated MonsterSpec monsters = 15; // MonsterSpecies 번호 순서
 }

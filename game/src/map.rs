@@ -8,7 +8,7 @@ use x2::proto::{Spawn, Spawns};
 use x2::world::WORLD_MAX;
 
 use crate::combat::ATTACK_TICKS;
-use crate::movement::{NPC_SPACING, SPEED};
+use crate::movement::{BODY_SIZE, SPEED};
 use crate::proto::TileKind::{self, *};
 use crate::proto::{
     HuntingGround, MapContent, Monster, MonsterSpecies, Npc, Patrol, PatrolRoute, Player, TileSpec,
@@ -192,7 +192,8 @@ fn generate_with(grounds: &[HuntingGround]) -> MapContent {
             .collect(),
         max_hp: MAX_HP,
         exp_segment: EXP_SEGMENT,
-        npc_spacing: NPC_SPACING,
+        player_body_size: BODY_SIZE,
+        npc_body_size: BODY_SIZE,
     }
 }
 

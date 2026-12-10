@@ -57,7 +57,8 @@ public class MapView
         Width = (int)content.Width;
         Height = (int)content.Height;
         Start = ((int)content.StartX, (int)content.StartY);
-        npcSpacingSquared = content.NpcSpacing * content.NpcSpacing;
+        float spacing = (content.PlayerBodySize + content.NpcBodySize) * 0.5f;
+        npcSpacingSquared = spacing * spacing;
         speed = content.Speed;
         SimTick = content.SimTick;
         AttackTicks = content.AttackTicks;
