@@ -173,6 +173,9 @@ async fn only_operator_requests_change_layout_and_notify_observers() {
             let last_tick = l.zones.iter().map(|z| z.from_tick).max().unwrap();
             tokio::time::sleep(SIM_TICK * (last_tick as u32 + 1)).await;
             assert_client_requests_leave_layout_unchanged(gw, l).await;
+            // 끊긴 gw의 클라이언트가 spawn한 entity의 Despawn은 운영자에게도 간다.
+            assert!(matches!(receive(&mut reader).await, Body::Despawn(_)));
+            assert!(matches!(receive(&mut observer).await, Body::Despawn(_)));
         }
     }
     writer

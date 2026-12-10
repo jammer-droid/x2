@@ -58,12 +58,19 @@ impl<W: AsyncWrite + Unpin> FrameWriter<W> {
         }
     }
     pub async fn write_frame(&mut self, payload: &[u8]) -> Result<()> {
+        self.write_frames([payload]).await
+    }
+
+    /// frame 여러 개를 버퍼에 이어 쓰고 한 번에 보낸다.
+    pub async fn write_frames<P: AsRef<[u8]>>(
+        &mut self,
+        payloads: impl IntoIterator<Item = P>,
+    ) -> Result<()> {
         self.buf.clear();
-
-        frame::encode(payload, &mut self.buf)?;
-
+        for payload in payloads {
+            frame::encode(payload.as_ref(), &mut self.buf)?;
+        }
         self.inner.write_all(&self.buf).await?;
-
         Ok(())
     }
 }
@@ -131,8 +138,10 @@ async fn connection(
         let _done = writer_done;
         // sender가 하나도 남지 않으면 채널이 닫힌 상태가 된다.
         // recv()는 그 결과를 None으로 알려준다.(큐에 메시지가 있다면, 그것을 먼저 다 꺼내고 나서)
-        while let Some(msg) = rx.recv().await {
-            if writer.write_frame(&msg).await.is_err() {
+        // 그동안 쌓인 메시지를 한 번에 쓴다. 운영자는 모든 EntityState를 받아, frame마다 쓰면 write가 sim tick마다 entity 수만큼 든다.
+        while let Some(first) = rx.recv().await {
+            let queued = std::iter::once(first).chain(std::iter::from_fn(|| rx.try_recv().ok()));
+            if writer.write_frames(queued).await.is_err() {
                 break;
             }
         }

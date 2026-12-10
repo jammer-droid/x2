@@ -136,4 +136,15 @@ public class EntityViewTests
         entity.Receive(State(21, 5, 5), new Player(), 2.1f);
         Assert.IsFalse(entity.Stale(2.15f));
     }
+
+    /// 같은 EntityState가 gw와 운영자 입구 두 길로 늦게 다시 와도, 그리던 자리에서 받은 위치로 가는 길을 처음부터 다시 그리지 않는다.
+    [Test]
+    public void AStateOfTheSameTickArrivingTwiceKeepsTheDrawnPath()
+    {
+        var entity = new EntityView(TestMap.Create()); // sim tick 0.1초
+        entity.Receive(State(10, 5, 5), new Player(), 1);
+        entity.Receive(State(11, 6, 5), new Player(), 1.1f);
+        entity.Receive(State(11, 6, 5), new Player(), 1.15f);
+        Assert.AreEqual(6f, entity.At(1.2f).x, 1e-4f);
+    }
 }

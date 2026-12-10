@@ -1,5 +1,6 @@
 # 시나리오 6: 봇을 모두 사냥터 하나에 모은다. 관심 범위(ADR 0031)로도 송신이 줄지 않는 경우라, X2-108 전과 뒤에 같은 파일로 돌려 견준다.
 # 사냥터 7(월드 보스, 6×6)은 시작 마을 바로 북쪽이고, 관심 범위의 절반 폭 20보다 작아 봇마다 다른 봇을 모두 받는다.
+# 관측용 Unity는 운영자 입구로 월드 전체를 받는다(X2-246). 맵을 켜 두고 단계마다 클라이언트를 찍어 봇이 사냥터 7에 모였는지 보고, 구역 줄의 entity 수를 `구역 entity 수`와 견준다.
 name = "시나리오 6: 한곳에 모인 봇"
 question = "마을마다 NPC 100개가 있는 구역 하나에서 봇을 모두 한곳에 모으면, 봇을 몇 개까지 유지하며, 단계마다 봇 하나가 받은 상태, gw 송신, gw CPU는 얼마인가?"
 kind = "capacity"
@@ -23,6 +24,12 @@ target = "봇 발생기"
 
 [metrics."전체 entity 수"]
 expr = "entities"
+unit = "개"
+aggregation = "마지막"
+target = "월드"
+
+[metrics."구역 entity 수"]
+expr = "sum(zone_entities)"
 unit = "개"
 aggregation = "마지막"
 target = "월드"
@@ -148,11 +155,19 @@ op = "="
 threshold = 0
 
 [[steps]]
+request = "map on"
+wait = "봇 동접 = 0"
+limit = 30
+hold = 5
+measure = "단계 전체"
+
+[[steps]]
 request = "bots 25"
 wait = "봇 동접 = 25"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 50"
@@ -160,6 +175,7 @@ wait = "봇 동접 = 50"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 75"
@@ -167,6 +183,7 @@ wait = "봇 동접 = 75"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 100"
@@ -174,6 +191,7 @@ wait = "봇 동접 = 100"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 125"
@@ -181,6 +199,7 @@ wait = "봇 동접 = 125"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 150"
@@ -188,6 +207,7 @@ wait = "봇 동접 = 150"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 175"
@@ -195,6 +215,7 @@ wait = "봇 동접 = 175"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 200"
@@ -202,6 +223,7 @@ wait = "봇 동접 = 200"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 225"
@@ -209,6 +231,7 @@ wait = "봇 동접 = 225"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 250"
@@ -216,6 +239,7 @@ wait = "봇 동접 = 250"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 255"
@@ -223,3 +247,4 @@ wait = "봇 동접 = 255"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]

@@ -238,6 +238,7 @@ fn zone_owner_changed(
             entities.owner_changed(zones, *zone, (*to, nodes[to].id)),
             nodes,
             gws,
+            operators,
         );
     }
     send_layout(zones, now_tick, nodes, gws, operators);
@@ -248,6 +249,7 @@ fn send(
     outs: impl IntoIterator<Item = Out>,
     nodes: &HashMap<PeerId, Node>,
     gws: &HashMap<PeerId, PeerSender>,
+    operators: &HashMap<PeerId, PeerSender>,
 ) {
     for Out {
         to,
@@ -267,12 +269,20 @@ fn send(
                     warn!(?peer, error = %e, "send to gw failed");
                 }
             }
+            To::Operators => {
+                for (peer, tx) in operators {
+                    if let Err(e) = tx.send_with_head(channel, head.clone(), body.clone()) {
+                        warn!(?peer, error = %e, "send to operator failed");
+                    }
+                }
+            }
             To::All => {
                 for (peer, tx) in nodes
                     .iter()
                     .filter(|(_, n)| n.assigned)
                     .map(|(peer, n)| (peer, &n.tx))
                     .chain(gws)
+                    .chain(operators)
                 {
                     if let Err(e) = tx.send_with_head(channel, head.clone(), body.clone()) {
                         warn!(?peer, error = %e, "send despawn failed");
@@ -360,21 +370,21 @@ async fn run(
                             body: Some(Body::Update(u)),
                         }) => {
                             if let Ok(outs) = entities.update(&zones, peer, payload, u, now_tick()) {
-                                send(outs, &nodes, &gws);
+                                send(outs, &nodes, &gws, &operators);
                             }
                         }
                         Ok(Packet { body: Some(Body::Spawn(request)) }) => {
                             let zone = zones.zone_of(request.x, request.y);
                             let owner = zones.owner(zone).map(|p| (p, nodes[&p].id));
-                            send(entities.node_spawn(request, zone, owner), &nodes, &gws);
+                            send(entities.node_spawn(request, zone, owner), &nodes, &gws, &operators);
                         }
                         Ok(Packet { body: Some(Body::Despawn(d)) }) => {
-                            send(entities.node_despawn(&zones, d, payload, now_tick()), &nodes, &gws);
+                            send(entities.node_despawn(&zones, d, payload, now_tick()), &nodes, &gws, &operators);
                         }
                         Ok(Packet {
                             body: Some(Body::EntityMessage(EntityMessage { id, .. })),
                         }) => {
-                            send(entities.node_message(&zones, id, now_tick(), payload), &nodes, &gws);
+                            send(entities.node_message(&zones, id, now_tick(), payload), &nodes, &gws, &operators);
                         }
                         Ok(packet) => warn!(?peer, ?packet, "unexpected packet"),
                         Err(e) => warn!(?peer, error = %e, "bad packet"),
@@ -412,18 +422,18 @@ async fn run(
                                 let zone = zones.zone_of(request.x, request.y);
                                 let owner = zones.owner(zone).map(|p| (p, nodes[&p].id));
                                 let outs = entities.spawn((peer, client), request, zone, owner, || layout_packet(&zones, now_tick(), &nodes));
-                                send(outs, &nodes, &gws);
+                                send(outs, &nodes, &gws, &operators);
                             }
                             Ok(Packet { body: Some(Body::Split(_) | Body::Merge(_) | Body::Replace(_)) }) => {}
                             Ok(Packet {
                                 body: Some(Body::Input(Input { id, tick, .. })),
                             }) => {
-                                send(entities.input(&zones, (peer, client), id, tick, payload), &nodes, &gws);
+                                send(entities.input(&zones, (peer, client), id, tick, payload), &nodes, &gws, &operators);
                             }
                             Ok(Packet {
                                 body: Some(Body::EntityMessage(m)),
                             }) => {
-                                send(entities.client_message(&zones, (peer, client), m, now_tick()), &nodes, &gws);
+                                send(entities.client_message(&zones, (peer, client), m, now_tick()), &nodes, &gws, &operators);
                             }
                             // 클라이언트도 node처럼 hub 시계에 맞춘다(docs/adr/0019). 받는 즉시 시각을 적고 그 클라이언트에 보낸다.
                             Ok(Packet {
@@ -442,7 +452,7 @@ async fn run(
                             body: Some(Body::ClientLeft(ClientLeft { client })),
                         }) => {
                             info!(?peer, client, "client left");
-                            send(entities.client_left(peer, client), &nodes, &gws);
+                            send(entities.client_left(peer, client), &nodes, &gws, &operators);
                         }
                         Ok(packet) => warn!(?peer, ?packet, "unexpected packet"),
                         Err(e) => warn!(?peer, error = %e, "bad packet"),
@@ -450,7 +460,7 @@ async fn run(
                     Event::Disconnected { peer, reason } => {
                         gws.remove(&peer);
                         info!(?peer, ?reason, total = gws.len(), "gw disconnected");
-                        send(entities.gw_disconnected(peer), &nodes, &gws);
+                        send(entities.gw_disconnected(peer), &nodes, &gws, &operators);
                     }
                 }
             },

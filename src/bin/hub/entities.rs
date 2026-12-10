@@ -40,7 +40,9 @@ struct SpawnRequest {
 pub enum To {
     Node(PeerId),
     Gw(PeerId),
-    /// 모든 node와 gw. Despawn을 보낸다.
+    /// 모든 운영자. 관측용 Unity가 월드 전체를 그리도록 모든 EntityState를 보낸다(docs/adr/0031).
+    Operators,
+    /// 모든 node와 gw와 운영자. Despawn을 보낸다.
     All,
 }
 
@@ -295,7 +297,7 @@ impl Entities {
     }
 
     /// node peer가 보낸 Update u를 받는다. payload는 u를 담아 받은 Packet 바이트다. 버리면 그 이유(`updates_dropped_total`의 `reason` 라벨 값)를 돌려준다.
-    /// 받아들이면 받을 node에 넘기고, EntityState는 관심 범위가 새 위치를 담는 플레이어의 클라이언트와 그 entity를 spawn한 클라이언트에 넘긴다(docs/adr/0031).
+    /// 받아들이면 받을 node에 넘기고, EntityState는 관심 범위가 새 위치를 담는 플레이어의 클라이언트와 그 entity를 spawn한 클라이언트, 모든 운영자에 넘긴다(docs/adr/0031).
     pub fn update(
         &mut self,
         zones: &Zones,
@@ -409,31 +411,35 @@ impl Entities {
                 .filter(|(px, py, _)| (px - x).abs() <= r && (py - y).abs() <= r)
                 .map(|&(_, _, client)| client),
         );
-        if !clients.is_empty() {
-            EntityState {
-                update: None,
-                zone: to,
-            }
-            .encode_head(update.len(), &mut self.heads);
-            let state = self.heads.split().freeze();
-            // gw마다 그 gw의 클라이언트를 모아 ToClients 하나로 넘긴다. payload는 EntityState 머리 뒤에 받은 Update 바이트를 이은 것이다.
-            while let Some(&(gw, _)) = clients.first() {
-                let ids = &mut self.to_clients.clients;
-                ids.clear();
-                ids.extend(clients.extract_if(.., |c| c.0 == gw).map(|c| c.1));
-                ids.sort_unstable();
-                ids.dedup();
-                self.to_clients
-                    .encode_head(state.len() + update.len(), &mut self.heads);
-                self.heads.extend_from_slice(&state);
-                self.out.push(Out {
-                    to: To::Gw(gw),
-                    channel: Channel::Unreliable,
-                    head: self.heads.split().freeze(),
-                    body: update.clone(),
-                });
-            }
+        EntityState {
+            update: None,
+            zone: to,
         }
+        .encode_head(update.len(), &mut self.heads);
+        let state = self.heads.split().freeze();
+        // gw마다 그 gw의 클라이언트를 모아 ToClients 하나로 넘긴다. payload는 EntityState 머리 뒤에 받은 Update 바이트를 이은 것이다.
+        while let Some(&(gw, _)) = clients.first() {
+            let ids = &mut self.to_clients.clients;
+            ids.clear();
+            ids.extend(clients.extract_if(.., |c| c.0 == gw).map(|c| c.1));
+            ids.sort_unstable();
+            ids.dedup();
+            self.to_clients
+                .encode_head(state.len() + update.len(), &mut self.heads);
+            self.heads.extend_from_slice(&state);
+            self.out.push(Out {
+                to: To::Gw(gw),
+                channel: Channel::Unreliable,
+                head: self.heads.split().freeze(),
+                body: update.clone(),
+            });
+        }
+        self.out.push(Out {
+            to: To::Operators,
+            channel: Channel::Unreliable,
+            head: state,
+            body: update,
+        });
         if to != from {
             info!(id = u.id, from, to, tick = u.tick, "zone crossed");
         }
@@ -1318,7 +1324,10 @@ mod tests {
         };
         assert_eq!(
             update(authority, u.clone(), payload(&u)),
-            Ok(vec![(To::Gw(peer(100)), Body::ToClients(to_spawner))])
+            Ok(vec![
+                (To::Gw(peer(100)), Body::ToClients(to_spawner)),
+                (To::Operators, state.body.unwrap()),
+            ])
         );
         assert_eq!(
             update(authority, u.clone(), payload(&u)),
@@ -1327,7 +1336,7 @@ mod tests {
     }
 
     /// 권한 node peer(1)이 hub tick tick에 보낸, entity id를 (x, y)로 옮긴 tick + 1의 Update를 받는다.
-    /// gw마다 받을 클라이언트를 돌려주고, 실린 것이 그 Update의 EntityState인지 본다.
+    /// gw마다 받을 클라이언트를 돌려주고, 실린 것이 그 Update의 EntityState인지, 운영자도 그것을 받는지 본다.
     fn update_to(
         entities: &mut Entities,
         zones: &Zones,
@@ -1342,20 +1351,28 @@ mod tests {
             y,
             ..Default::default()
         };
-        entities
+        let mut operators = 0;
+        let gws = entities
             .update(zones, peer(1), payload(&u), u.clone(), tick)
             .unwrap()
-            .map(|out| {
-                let (to, Body::ToClients(c)) = sent(out) else {
-                    panic!("not ToClients")
-                };
-                let state = Packet::decode(c.payload).unwrap().body;
-                assert!(
-                    matches!(state, Some(Body::EntityState(s)) if s.update.as_ref() == Some(&u))
-                );
-                (to, c.clients)
+            .filter_map(|out| match sent(out) {
+                (To::Operators, Body::EntityState(s)) => {
+                    assert_eq!(s.update.as_ref(), Some(&u));
+                    operators += 1;
+                    None
+                }
+                (to, Body::ToClients(c)) => {
+                    let state = Packet::decode(c.payload).unwrap().body;
+                    assert!(
+                        matches!(state, Some(Body::EntityState(s)) if s.update.as_ref() == Some(&u))
+                    );
+                    Some((to, c.clients))
+                }
+                other => panic!("not an EntityState: {other:?}"),
             })
-            .collect()
+            .collect();
+        assert_eq!(operators, 1);
+        gws
     }
 
     /// EntityState는 관심 범위가 새 위치를 담는 플레이어의 클라이언트와 그 entity를 spawn한 클라이언트에만, gw마다 ToClients 하나로 간다.

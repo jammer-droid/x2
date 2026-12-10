@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -143,6 +144,8 @@ public partial class X2Client : MonoBehaviour
     readonly byte[] buf = new byte[1024 * 1024];
     readonly Dictionary<uint, EntityPictures.Picture> entities = new();
     readonly HashSet<uint> despawned = new(); // 같은 세션에서는 hub가 id를 다시 쓰지 않는다.
+    // 운영자 연결의 받기 thread가 읽은 것. packet이 null이면 그 연결이 끊긴 것이다.
+    readonly ConcurrentQueue<(TcpClient from, Packet packet)> operatorPackets = new();
     readonly List<uint> stale = new(); // 이번 frame에 지울, 관심 범위를 벗어난 entity의 id
     readonly List<Direction> held = new(); // 눌려 있는 방향 키. 누른 순서대로다.
     readonly HashSet<Vector2Int> filled = new(); // 타일을 채운 조각의 번호
@@ -315,6 +318,7 @@ public partial class X2Client : MonoBehaviour
             if (client == IntPtr.Zero) return false;
             gwAddress = address.text = gw;
             address.interactable = false;
+            Request();
         }
         nickname.SetTextWithoutNotify(name);
         requestedNickname = name;
@@ -549,6 +553,8 @@ public partial class X2Client : MonoBehaviour
     void Update()
     {
         if (control?.IsListening == true) RecordFrame();
+        while (operatorPackets.TryDequeue(out var received))
+            FromOperator(received.from, received.packet);
         if (client == IntPtr.Zero)
             return;
         int n;
@@ -774,22 +780,23 @@ public partial class X2Client : MonoBehaviour
             Request(new Packet { Merge = new Merge { A = mergeZone, B = zone } });
     }
 
-    /// 첫 요청 때 운영자 입구에 붙는다. 동시에 누른 요청의 frame이 섞이지 않게 쓴다.
-    async void Request(Packet packet)
+    /// 운영자 입구에 붙어 있지 않으면 붙고, packet이 있으면 보낸다. 동시에 누른 요청의 frame이 섞이지 않게 쓴다.
+    /// 로그인할 때 붙어 월드 전체의 EntityState를 받는다(docs/adr/0031). 입구에 닿지 않는 클라이언트는 gw로 관심 범위의 것만 받는다.
+    async void Request(Packet packet = null)
     {
         await operatorWrite.WaitAsync();
         try
         {
             if (!this) return;
-            NetworkStream stream;
             if (operatorClient == null)
             {
                 operatorClient = new TcpClient();
                 await operatorClient.ConnectAsync(operatorHost, operatorPort);
-                stream = operatorClient.GetStream();
-                _ = ReadOperator(operatorClient, stream);
+                var connection = operatorClient;
+                new Thread(() => ReadOperator(connection)) { IsBackground = true, Name = "operator" }.Start();
             }
-            else stream = operatorClient.GetStream();
+            if (packet == null) return;
+            var stream = operatorClient.GetStream();
             var size = packet.CalculateSize();
             var frame = new byte[4 + size];
             BinaryPrimitives.WriteInt32BigEndian(frame, size);
@@ -805,41 +812,64 @@ public partial class X2Client : MonoBehaviour
         finally { operatorWrite.Release(); }
     }
 
-    // 구역 그림은 gw에서 받은 배치를 쓴다. 운영자 연결에서는 거절 이유만 표시한다.
-    async Task ReadOperator(TcpClient connection, NetworkStream stream)
+    /// 운영자 연결의 frame을 읽어 Update에 넘기고, 끝나면 끊김을 넘긴다.
+    /// 월드 전체의 EntityState가 오므로 thread에서 묶어 읽는다. await로 읽으면 frame 하나마다 Unity의 다음 frame을 기다린다.
+    void ReadOperator(TcpClient connection)
     {
         try
         {
+            var stream = new BufferedStream(connection.GetStream(), 64 * 1024);
             var header = new byte[4];
+            var body = new byte[1024 * 1024];
             while (true)
             {
-                await ReadFully(stream, header);
+                ReadFully(stream, header, header.Length);
                 int size = BinaryPrimitives.ReadInt32BigEndian(header);
-                if (size < 0 || size > 1024 * 1024) throw new IOException("운영자 frame 길이 오류");
-                var body = new byte[size];
-                await ReadFully(stream, body);
-                var reply = Packet.Parser.ParseFrom(body).RequestRejected;
-                if (reply != null) Debug.LogWarning($"요청 거절: {reply.Reason}");
+                if (size < 0 || size > body.Length) throw new IOException("운영자 frame 길이 오류");
+                ReadFully(stream, body, size);
+                operatorPackets.Enqueue((connection, Packet.Parser.ParseFrom(body, 0, size)));
             }
         }
         catch (Exception e) when (e is IOException || e is SocketException || e is ObjectDisposedException)
         {
-            if (this) Debug.LogWarning($"운영자 연결 종료: {e.Message}");
+            Debug.LogWarning($"운영자 연결 종료: {e.Message}");
         }
         finally
         {
             connection.Dispose();
-            if (operatorClient == connection) operatorClient = null;
+            operatorPackets.Enqueue((connection, null));
         }
     }
 
-    static async Task ReadFully(NetworkStream stream, byte[] bytes)
+    static void ReadFully(Stream stream, byte[] bytes, int count)
     {
-        for (int offset = 0; offset < bytes.Length;)
+        for (int offset = 0; offset < count;)
         {
-            int n = await stream.ReadAsync(bytes, offset, bytes.Length - offset);
+            int n = stream.Read(bytes, offset, count - offset);
             if (n == 0) throw new EndOfStreamException();
             offset += n;
+        }
+    }
+
+    /// 운영자 연결로 받은 EntityState와 Despawn을 gw로 온 것과 같이 받는다. 두 길로 겹쳐 온 상태는 EntityView가 걸러 낸다.
+    /// 구역 배치는 gw로 온 것만 쓴다. 두 길의 배치가 엇갈려 와 옛 배치로 돌아가지 않게 한다.
+    void FromOperator(TcpClient from, Packet packet)
+    {
+        switch (packet?.BodyCase)
+        {
+            case null:
+                if (operatorClient == from) operatorClient = null;
+                break;
+            case Packet.BodyOneofCase.EntityState when view != null:
+                Receive(packet.EntityState);
+                break;
+            case Packet.BodyOneofCase.Despawn:
+                despawned.Add(packet.Despawn.Id);
+                Forget(packet.Despawn.Id);
+                break;
+            case Packet.BodyOneofCase.RequestRejected:
+                Debug.LogWarning($"요청 거절: {packet.RequestRejected.Reason}");
+                break;
         }
     }
 

@@ -3,20 +3,21 @@ use std::{collections::HashSet, net::SocketAddr, time::Duration};
 use prost::Message;
 use tempfile::{TempDir, tempdir};
 use tokio::{
-    net::UdpSocket,
+    net::{TcpStream, UdpSocket},
     process::{Child, Command},
     sync::mpsc,
     time::{Instant, timeout},
 };
 use x2::{
     client::Session,
-    net::{Event, udp},
+    net::{Event, tcp::FrameReader, udp},
     proto::{Packet, packet::Body},
 };
 
 /// hub와 gw 프로세스, 월드 전체인 구역 하나를 맡은 node. drop하면 프로세스를 죽인다.
 struct World {
     gw: SocketAddr,
+    operator: SocketAddr, // hub의 운영자 입구
     _processes: (TempDir, Child, Child),
 }
 
@@ -24,9 +25,11 @@ async fn start() -> World {
     let dir = tempdir().unwrap();
     let port = || std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let (nodes, hubs, clients) = (port(), port(), port());
+    let operators = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let node = nodes.local_addr().unwrap();
     let hub = hubs.local_addr().unwrap();
     let gw = clients.local_addr().unwrap();
+    let operator = operators.local_addr().unwrap();
     let launch = |bin: &str, name: &str, config: String| {
         let path = dir.path().join(name);
         std::fs::write(&path, config).unwrap();
@@ -37,11 +40,11 @@ async fn start() -> World {
             .spawn()
             .unwrap()
     };
-    drop((nodes, hubs));
+    drop((nodes, hubs, operators));
     let hub_process = launch(
         env!("CARGO_BIN_EXE_hub"),
         "hub.toml",
-        format!("node_addr='{node}'\ngw_addr='{hub}'\noperator_addr='127.0.0.1:0'"),
+        format!("node_addr='{node}'\ngw_addr='{hub}'\noperator_addr='{operator}'"),
     );
     drop(clients);
     let gw_process = launch(
@@ -74,6 +77,7 @@ async fn start() -> World {
     });
     World {
         gw,
+        operator,
         _processes: (dir, hub_process, gw_process),
     }
 }
@@ -146,4 +150,32 @@ async fn a_client_gets_the_states_of_players_in_its_interest_range_only() {
     })
     .await
     .expect("the client did not keep receiving its own player");
+}
+
+/// 운영자 입구에 붙은 연결은 관심 범위와 상관없이 모든 플레이어의 EntityState와 Despawn을 받는다.
+#[tokio::test]
+async fn an_operator_gets_the_states_of_every_player() {
+    let world = start().await;
+    let gw = world.gw;
+    timeout(Duration::from_secs(8), async {
+        let ((_a, near), (c, far)) =
+            tokio::join!(login(gw, "a", (500., 500.)), login(gw, "c", (540., 500.)));
+        let mut operator = FrameReader::new(TcpStream::connect(world.operator).await.unwrap());
+        let mut body = async || {
+            Packet::decode(operator.read_frame().await.unwrap().unwrap())
+                .unwrap()
+                .body
+        };
+        let mut seen = HashSet::new();
+        while seen.len() < 2 {
+            if let Some(Body::EntityState(s)) = body().await {
+                seen.insert(s.update.unwrap().id);
+            }
+        }
+        assert_eq!(seen, HashSet::from([near, far]));
+        c.close().await.unwrap();
+        while !matches!(body().await, Some(Body::Despawn(d)) if d.id == far) {}
+    })
+    .await
+    .expect("the operator did not get every player's states and the despawn");
 }
