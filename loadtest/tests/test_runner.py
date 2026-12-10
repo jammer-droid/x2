@@ -175,6 +175,12 @@ class RunTest(unittest.TestCase):
             self.env.run(SCENARIO.replace("구역 수 = 1", "구역 수 == 1"))
         self.assertEqual(self.env.commands, [])
 
+    def test_spawn_list_must_be_a_config_filename_not_a_path(self):
+        scenario = tomllib.loads(SCENARIO)
+        scenario["run"]["spawns"] = "../config/spawns.bin"
+        with self.assertRaisesRegex(ValueError, "run.spawns"):
+            runner.check(scenario, "시험.toml")
+
     def summary(self, scenario):
         directory, passed = self.env.run(scenario)
         lt.report(directory)

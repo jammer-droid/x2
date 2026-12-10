@@ -24,7 +24,7 @@ services:
     volumes:
       - ../target/aarch64-unknown-linux-gnu/release:/x2:ro
       - ./config:/config:ro
-      - ../config/spawns.bin:/spawns.bin:ro
+      - ${SPAWNS:-../config/spawns.bin}:/spawns.bin:ro
       - /var/run/docker.sock:/var/run/docker.sock
 
   controller:

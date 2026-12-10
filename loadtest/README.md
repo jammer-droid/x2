@@ -7,7 +7,7 @@ hub, gw, node, 컨트롤러를 프로세스마다 Linux 컨테이너로 실행�
 - 같은 compose에서 Prometheus(`loadtest/prometheus.yml`)와 Grafana가 뜬다. 주소는 로컬 지표와 같다(`docs/guide/monitoring.md`). `monitoring/compose.yaml`과 포트가 겹쳐 하나씩 띄운다.
 - 호스트의 Unity 클라이언트와 봇 발생기는 `<VM 주소>:9003`으로 연결된다. VM 주소는 `colima start --network-address`로 띄운 VM의 `colima list` ADDRESS다.
 - [분할]과 [병합]은 게임 주소 대신 hub의 TCP 관리자용 경로를 쓴다. [병합]은 합칠 두 구역의 줄에서 차례로 누른다. compose는 이 포트를 루프백에만 열며, Unity의 Operator Host와 Operator Port 기본값은 `127.0.0.1`, `9004`다.
-- gw는 로컬 실행과 같은 맵(`config/map.bin`)을 보내고, hub는 같은 spawn 목록(`config/spawns.bin`)을 읽는다. `batch_check`가 세는 EntityState에는 그 NPC와 몬스터의 것도 들어간다.
+- gw는 로컬 실행과 같은 맵(`config/map.bin`)을 보낸다. hub는 기본으로 `config/spawns.bin`을 읽는다. `batch_check`가 세는 EntityState에는 그 NPC와 몬스터의 것도 들어간다.
 - hub는 Docker 소켓으로 미리 만든 node-0~7 가운데 멈춘 것을 시작한다. 처음에는 구역 하나의 소유 node와 대기 node 둘을 띄우고, 분할/병합 뒤에도 이 여덟 안에서 대기 node를 채운다(docs/adr/0025).
 - 서버(hub, gw, node)는 UDP 수신 버퍼를 4 MiB로 잡으려 2 MiB를 요청하고, 커널은 그 요청을 `net.core.rmem_max`로 깎은 뒤 두 배로 잡는다. 배포 호스트(x2, x2-gw)는 4,194,304다. colima VM의 기본값은 212,992라 손으로 띄울 때는 먼저 `colima ssh -- sudo sysctl -w net.core.rmem_max=4194304`를 넣는다. 실행기는 실행마다 `--rmem-max`(기본 4,194,304)를 넣는다. 깎였으면 서버가 시작할 때 `UDP receive buffer capped by net.core.rmem_max`를 남긴다.
 - 맥북의 봇 발생기와 Unity도 소켓마다 UDP 수신 버퍼를 4 MiB로 잡는다. macOS는 요청대로 잡고, 한도는 `kern.ipc.maxsockbuf`(기본 8,388,608)에서 정해진다. 한도가 모자라면 연결이 소켓을 열 때 실패한다.
@@ -36,6 +36,7 @@ docker compose -f loadtest/compose.yaml down
 - VM은 6 CPU, 2 GiB로 띄운다(`colima start --cpu 6 --memory 2 --network-address`). hub, gw, node는 각각 CPU 1로 제한한다. 6은 hub 1, gw 1, 부하를 받는 node 2에 Prometheus와 Grafana의 여유 2를 더한 수다.
 - VM 시계는 실행 도중에도 맥북 시계와 어긋난다. 실행기는 단계의 시작과 끝마다 두 시계의 차이를 재서 Prometheus 시각으로 지표를 읽고, 그 차이의 최소·최대(초)를 `run.json`의 `run.prometheus_offset_s`에 남긴다. 대시보드는 맥북 브라우저의 시계를 쓰고 1초마다 다시 그리므로, 녹화의 "충족" 자막에만 이 차이와 1초를 더한다.
 - 클라이언트는 Unity Editor를 연 채로 `unity command build run --output-path Build/x2.app --confirm`으로 빌드한다. 다른 자리의 빌드는 `--client`로 가리킨다.
+- 시나리오의 `[run]`에 `spawns = "spawns-crowd.bin"`을 적으면 hub가 마을마다 NPC 100개인 목록으로 시작한다. `spawns`에는 `config/` 아래 파일 이름을 적고, 생략하면 `spawns.bin`을 쓴다. 실행기는 `run.json`의 `run.initial`에 파일 이름을 남긴다.
 - `spawn N`은 Unity 하나가 NPC N개를 더한다. `bots N`은 호스트의 봇 발생기가 목표 동접 수 N(0~255)에 맞춰 봇을 붙이거나 끊는다. gw의 256자리 중 하나는 관측용 Unity가 쓴다. 실행기는 `wait`뿐 아니라 spawn과 시계 맞추기를 마친 봇 수(`bots_ready`)가 N인지 확인한다.
 - 부하 테스트의 Prometheus는 호스트의 봇 발생기(`host.docker.internal:9120`)를 매초 읽는다. 시나리오의 지표 식에서 `rate(process_cpu_seconds_total{process="bots"}[$window]) * 100`으로 CPU 사용률을, `bot_entity_states_received_total`로 받은 `EntityState` 누계를 읽는다.
 - 실행기는 환경을 내렸다가 다시 띄우며 시작하고, 끝난 뒤에는 띄워 둔다.
