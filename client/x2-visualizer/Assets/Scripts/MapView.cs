@@ -28,7 +28,7 @@ public class MapView
     readonly TileSpec[] specs; // 타일 종류마다 그림이 덮는 칸 수와 그 밑에 깔린 바닥, 걸음을 막는지. TileKind 순서다.
     readonly bool[] blocked; // 막힌 칸. (x, y) 칸이 y × Width + x번째다.
     readonly int reach; // 그림이 가장 큰 타일 종류의 한 변(타일)
-    readonly float speed; // 맵에 실려 온 서버의 걸음 속도(1초에 가는 칸 수)
+    readonly float speed, npcSpeed, monsterSpeed;
     public IReadOnlyList<HuntingGround> Grounds { get; }
     readonly float[] fightingUntil;
     readonly float playerSize, npcSize;
@@ -61,6 +61,8 @@ public class MapView
         playerSize = content.PlayerBodySize;
         npcSize = content.NpcBodySize;
         speed = content.Speed;
+        npcSpeed = content.NpcSpeed;
+        monsterSpeed = content.MonsterSpeed;
         SimTick = content.SimTick;
         AttackTicks = content.AttackTicks;
         Monsters = content.Monsters;
@@ -111,12 +113,11 @@ public class MapView
     internal void Track(uint id, EntityView entity, Player player)
     {
         if (id == Mine) return;
-        // NPC_SPEED와 MONSTER_SPEED는 game/src/movement.rs의 초당 속도다.
         (float size, float pace) = player.KindCase switch
         {
             Player.KindOneofCase.None => (playerSize, speed),
-            Player.KindOneofCase.Npc => (npcSize, 2f),
-            Player.KindOneofCase.Monster => (Monsters[(int)player.Monster.Species].BodySize, 1.5f),
+            Player.KindOneofCase.Npc => (npcSize, npcSpeed),
+            Player.KindOneofCase.Monster => (Monsters[(int)player.Monster.Species].BodySize, monsterSpeed),
             _ => default,
         };
         if (size > 0)

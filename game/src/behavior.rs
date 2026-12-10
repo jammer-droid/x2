@@ -91,6 +91,7 @@ pub(crate) fn decide(
         }
     }
     let mut attack_if_stopped = false;
+    let mut sidestep = None;
     if let Some(EntityKind::Monster(monster)) = &mut player.kind {
         movement.size = monster.species().spec().body_size;
         stride = MONSTER_SPEED * dt;
@@ -116,6 +117,9 @@ pub(crate) fn decide(
                 } else {
                     (0., dy)
                 };
+                if dx.abs().max(dy.abs()) < (movement.size + BODY_SIZE) * 0.5 + SPEED * dt {
+                    sidestep = Some(heading(ax - dx, ay - dy));
+                }
                 player.direction = heading(ax, ay) as i32;
                 stride.min(ax.abs() + ay.abs())
             } else {
@@ -139,10 +143,17 @@ pub(crate) fn decide(
             }
         }
     }
+    let mut to = try_step(from, player.direction(), stride, movement, view);
+    if to.is_none()
+        && let Some(direction) = sidestep
+    {
+        player.direction = direction as i32;
+        to = try_step(from, direction, MONSTER_SPEED * dt, movement, view);
+    }
     if player.direction != Direction::None as i32 {
         player.facing = player.direction;
     }
-    let to = try_step(from, player.direction(), stride, movement, view).unwrap_or(from);
+    let to = to.unwrap_or(from);
     if to == from && attack_if_stopped {
         player.direction = Direction::None as i32;
         return Action::PrepareStrike;

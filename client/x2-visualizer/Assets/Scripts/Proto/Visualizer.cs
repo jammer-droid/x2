@@ -67,32 +67,33 @@ namespace X2.Visualizer {
             "GAUgASgCEi4KB3NwZWNpZXMYBiABKA4yHS54Mi52aXN1YWxpemVyLk1vbnN0",
             "ZXJTcGVjaWVzEg4KBnNwcml0ZRgHIAEoDRINCgVjb3VudBgIIAEoDSIgCghX",
             "YXlwb2ludBIJCgF4GAEgASgCEgkKAXkYAiABKAIiNgoLUGF0cm9sUm91dGUS",
-            "JwoGcG9pbnRzGAEgAygLMhcueDIudmlzdWFsaXplci5XYXlwb2ludCKaAwoK",
+            "JwoGcG9pbnRzGAEgAygLMhcueDIudmlzdWFsaXplci5XYXlwb2ludCLEAwoK",
             "TWFwQ29udGVudBItCgdncm91bmRzGA4gAygLMhwueDIudmlzdWFsaXplci5I",
             "dW50aW5nR3JvdW5kEioKBnJvdXRlcxgQIAMoCzIaLngyLnZpc3VhbGl6ZXIu",
             "UGF0cm9sUm91dGUSJgoFa2luZHMYASADKAsyFy54Mi52aXN1YWxpemVyLlRp",
             "bGVTcGVjEg0KBXRpbGVzGAIgASgMEg0KBXdpZHRoGAMgASgNEg4KBmhlaWdo",
             "dBgEIAEoDRIPCgdzdGFydF94GAUgASgNEg8KB3N0YXJ0X3kYBiABKA0SDQoF",
-            "c3BlZWQYByABKAISEAoIc2ltX3RpY2sYCCABKAISFAoMYXR0YWNrX3RpY2tz",
-            "GAkgASgNEg4KBm1heF9ocBgKIAEoDRITCgtleHBfc2VnbWVudBgLIAEoDRIY",
-            "ChBwbGF5ZXJfYm9keV9zaXplGAwgASgCEhUKDW5wY19ib2R5X3NpemUYESAB",
-            "KAISLAoIbW9uc3RlcnMYDyADKAsyGi54Mi52aXN1YWxpemVyLk1vbnN0ZXJT",
-            "cGVjKm4KCURpcmVjdGlvbhISCg5ESVJFQ1RJT05fTk9ORRAAEhAKDERJUkVD",
-            "VElPTl9VUBABEhIKDkRJUkVDVElPTl9ET1dOEAISEgoORElSRUNUSU9OX0xF",
-            "RlQQAxITCg9ESVJFQ1RJT05fUklHSFQQBCrYAgoIVGlsZUtpbmQSEwoPVElM",
-            "RV9LSU5EX0dSQVNTEAASEgoOVElMRV9LSU5EX1JPQUQQARITCg9USUxFX0tJ",
-            "TkRfV0FURVIQAhIUChBUSUxFX0tJTkRfRkxPV0VSEAMSEgoOVElMRV9LSU5E",
-            "X1RVRlQQBBISCg5USUxFX0tJTkRfQlVTSBAFEhIKDlRJTEVfS0lORF9ST0NL",
-            "EAYSEgoOVElMRV9LSU5EX1RSRUUQBxIWChJUSUxFX0tJTkRfQklHX1RSRUUQ",
-            "CBITCg9USUxFX0tJTkRfSE9VU0UQCRISCg5USUxFX0tJTkRfU0hPUBAKEhMK",
-            "D1RJTEVfS0lORF9TVEFMTBALEhQKEFRJTEVfS0lORF9CQVJSRUwQDBISCg5U",
-            "SUxFX0tJTkRfRkxBRxANEhQKEFRJTEVfS0lORF9TVEFUVUUQDhISCg5USUxF",
-            "X0tJTkRfR0FURRAPKoEBCg5Nb25zdGVyU3BlY2llcxIZChVNT05TVEVSX1NQ",
-            "RUNJRVNfTUVMRUUQABIaChZNT05TVEVSX1NQRUNJRVNfUkFOR0VEEAESGAoU",
-            "TU9OU1RFUl9TUEVDSUVTX0FSRUEQAhIeChpNT05TVEVSX1NQRUNJRVNfV09S",
-            "TERfQk9TUxADKl0KDU1vbnN0ZXJBdHRhY2sSGAoUTU9OU1RFUl9BVFRBQ0tf",
-            "TUVMRUUQABIZChVNT05TVEVSX0FUVEFDS19SQU5HRUQQARIXChNNT05TVEVS",
-            "X0FUVEFDS19BUkVBEAJiBnByb3RvMw=="));
+            "c3BlZWQYByABKAISEQoJbnBjX3NwZWVkGBIgASgCEhUKDW1vbnN0ZXJfc3Bl",
+            "ZWQYEyABKAISEAoIc2ltX3RpY2sYCCABKAISFAoMYXR0YWNrX3RpY2tzGAkg",
+            "ASgNEg4KBm1heF9ocBgKIAEoDRITCgtleHBfc2VnbWVudBgLIAEoDRIYChBw",
+            "bGF5ZXJfYm9keV9zaXplGAwgASgCEhUKDW5wY19ib2R5X3NpemUYESABKAIS",
+            "LAoIbW9uc3RlcnMYDyADKAsyGi54Mi52aXN1YWxpemVyLk1vbnN0ZXJTcGVj",
+            "Km4KCURpcmVjdGlvbhISCg5ESVJFQ1RJT05fTk9ORRAAEhAKDERJUkVDVElP",
+            "Tl9VUBABEhIKDkRJUkVDVElPTl9ET1dOEAISEgoORElSRUNUSU9OX0xFRlQQ",
+            "AxITCg9ESVJFQ1RJT05fUklHSFQQBCrYAgoIVGlsZUtpbmQSEwoPVElMRV9L",
+            "SU5EX0dSQVNTEAASEgoOVElMRV9LSU5EX1JPQUQQARITCg9USUxFX0tJTkRf",
+            "V0FURVIQAhIUChBUSUxFX0tJTkRfRkxPV0VSEAMSEgoOVElMRV9LSU5EX1RV",
+            "RlQQBBISCg5USUxFX0tJTkRfQlVTSBAFEhIKDlRJTEVfS0lORF9ST0NLEAYS",
+            "EgoOVElMRV9LSU5EX1RSRUUQBxIWChJUSUxFX0tJTkRfQklHX1RSRUUQCBIT",
+            "Cg9USUxFX0tJTkRfSE9VU0UQCRISCg5USUxFX0tJTkRfU0hPUBAKEhMKD1RJ",
+            "TEVfS0lORF9TVEFMTBALEhQKEFRJTEVfS0lORF9CQVJSRUwQDBISCg5USUxF",
+            "X0tJTkRfRkxBRxANEhQKEFRJTEVfS0lORF9TVEFUVUUQDhISCg5USUxFX0tJ",
+            "TkRfR0FURRAPKoEBCg5Nb25zdGVyU3BlY2llcxIZChVNT05TVEVSX1NQRUNJ",
+            "RVNfTUVMRUUQABIaChZNT05TVEVSX1NQRUNJRVNfUkFOR0VEEAESGAoUTU9O",
+            "U1RFUl9TUEVDSUVTX0FSRUEQAhIeChpNT05TVEVSX1NQRUNJRVNfV09STERf",
+            "Qk9TUxADKl0KDU1vbnN0ZXJBdHRhY2sSGAoUTU9OU1RFUl9BVFRBQ0tfTUVM",
+            "RUUQABIZChVNT05TVEVSX0FUVEFDS19SQU5HRUQQARIXChNNT05TVEVSX0FU",
+            "VEFDS19BUkVBEAJiBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::X2.Visualizer.Direction), typeof(global::X2.Visualizer.TileKind), typeof(global::X2.Visualizer.MonsterSpecies), typeof(global::X2.Visualizer.MonsterAttack), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -114,7 +115,7 @@ namespace X2.Visualizer {
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.HuntingGround), global::X2.Visualizer.HuntingGround.Parser, new[]{ "Id", "X0", "Y0", "X1", "Y1", "Species", "Sprite", "Count" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Waypoint), global::X2.Visualizer.Waypoint.Parser, new[]{ "X", "Y" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.PatrolRoute), global::X2.Visualizer.PatrolRoute.Parser, new[]{ "Points" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.MapContent), global::X2.Visualizer.MapContent.Parser, new[]{ "Grounds", "Routes", "Kinds", "Tiles", "Width", "Height", "StartX", "StartY", "Speed", "SimTick", "AttackTicks", "MaxHp", "ExpSegment", "PlayerBodySize", "NpcBodySize", "Monsters" }, null, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.MapContent), global::X2.Visualizer.MapContent.Parser, new[]{ "Grounds", "Routes", "Kinds", "Tiles", "Width", "Height", "StartX", "StartY", "Speed", "NpcSpeed", "MonsterSpeed", "SimTick", "AttackTicks", "MaxHp", "ExpSegment", "PlayerBodySize", "NpcBodySize", "Monsters" }, null, null, null, null)
           }));
     }
     #endregion
@@ -6104,6 +6105,8 @@ namespace X2.Visualizer {
       startX_ = other.startX_;
       startY_ = other.startY_;
       speed_ = other.speed_;
+      npcSpeed_ = other.npcSpeed_;
+      monsterSpeed_ = other.monsterSpeed_;
       simTick_ = other.simTick_;
       attackTicks_ = other.attackTicks_;
       maxHp_ = other.maxHp_;
@@ -6237,6 +6240,30 @@ namespace X2.Visualizer {
       }
     }
 
+    /// <summary>Field number for the "npc_speed" field.</summary>
+    public const int NpcSpeedFieldNumber = 18;
+    private float npcSpeed_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public float NpcSpeed {
+      get { return npcSpeed_; }
+      set {
+        npcSpeed_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "monster_speed" field.</summary>
+    public const int MonsterSpeedFieldNumber = 19;
+    private float monsterSpeed_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public float MonsterSpeed {
+      get { return monsterSpeed_; }
+      set {
+        monsterSpeed_ = value;
+      }
+    }
+
     /// <summary>Field number for the "sim_tick" field.</summary>
     public const int SimTickFieldNumber = 8;
     private float simTick_;
@@ -6359,6 +6386,8 @@ namespace X2.Visualizer {
       if (StartX != other.StartX) return false;
       if (StartY != other.StartY) return false;
       if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(Speed, other.Speed)) return false;
+      if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(NpcSpeed, other.NpcSpeed)) return false;
+      if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(MonsterSpeed, other.MonsterSpeed)) return false;
       if (!pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.Equals(SimTick, other.SimTick)) return false;
       if (AttackTicks != other.AttackTicks) return false;
       if (MaxHp != other.MaxHp) return false;
@@ -6382,6 +6411,8 @@ namespace X2.Visualizer {
       if (StartX != 0) hash ^= StartX.GetHashCode();
       if (StartY != 0) hash ^= StartY.GetHashCode();
       if (Speed != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(Speed);
+      if (NpcSpeed != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(NpcSpeed);
+      if (MonsterSpeed != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(MonsterSpeed);
       if (SimTick != 0F) hash ^= pbc::ProtobufEqualityComparers.BitwiseSingleEqualityComparer.GetHashCode(SimTick);
       if (AttackTicks != 0) hash ^= AttackTicks.GetHashCode();
       if (MaxHp != 0) hash ^= MaxHp.GetHashCode();
@@ -6459,6 +6490,14 @@ namespace X2.Visualizer {
         output.WriteRawTag(141, 1);
         output.WriteFloat(NpcBodySize);
       }
+      if (NpcSpeed != 0F) {
+        output.WriteRawTag(149, 1);
+        output.WriteFloat(NpcSpeed);
+      }
+      if (MonsterSpeed != 0F) {
+        output.WriteRawTag(157, 1);
+        output.WriteFloat(MonsterSpeed);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -6521,6 +6560,14 @@ namespace X2.Visualizer {
         output.WriteRawTag(141, 1);
         output.WriteFloat(NpcBodySize);
       }
+      if (NpcSpeed != 0F) {
+        output.WriteRawTag(149, 1);
+        output.WriteFloat(NpcSpeed);
+      }
+      if (MonsterSpeed != 0F) {
+        output.WriteRawTag(157, 1);
+        output.WriteFloat(MonsterSpeed);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -6551,6 +6598,12 @@ namespace X2.Visualizer {
       }
       if (Speed != 0F) {
         size += 1 + 4;
+      }
+      if (NpcSpeed != 0F) {
+        size += 2 + 4;
+      }
+      if (MonsterSpeed != 0F) {
+        size += 2 + 4;
       }
       if (SimTick != 0F) {
         size += 1 + 4;
@@ -6603,6 +6656,12 @@ namespace X2.Visualizer {
       }
       if (other.Speed != 0F) {
         Speed = other.Speed;
+      }
+      if (other.NpcSpeed != 0F) {
+        NpcSpeed = other.NpcSpeed;
+      }
+      if (other.MonsterSpeed != 0F) {
+        MonsterSpeed = other.MonsterSpeed;
       }
       if (other.SimTick != 0F) {
         SimTick = other.SimTick;
@@ -6706,6 +6765,14 @@ namespace X2.Visualizer {
             NpcBodySize = input.ReadFloat();
             break;
           }
+          case 149: {
+            NpcSpeed = input.ReadFloat();
+            break;
+          }
+          case 157: {
+            MonsterSpeed = input.ReadFloat();
+            break;
+          }
         }
       }
     #endif
@@ -6787,6 +6854,14 @@ namespace X2.Visualizer {
           }
           case 141: {
             NpcBodySize = input.ReadFloat();
+            break;
+          }
+          case 149: {
+            NpcSpeed = input.ReadFloat();
+            break;
+          }
+          case 157: {
+            MonsterSpeed = input.ReadFloat();
             break;
           }
         }
