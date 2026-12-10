@@ -58,6 +58,45 @@ unit = "%"
 aggregation = "평균"
 target = "봇 발생기"
 
+# 아래는 판정하지 않는다. 봇을 늘리면 gw가 보내는 양이 봇 수 × 전체 entity 수로 늘어, 어느 자리가 먼저 차는지 가른다.
+[metrics."gw CPU"]
+expr = 'rate(process_cpu_seconds_total{process="gw"}[$window]) * 100'
+unit = "%"
+aggregation = "평균"
+target = "gw"
+
+# gw가 보내는 속도를 따라가지 못하면 보낼 것이 쌓여 메모리가 는다.
+[metrics."gw 메모리"]
+expr = 'max_over_time(process_resident_memory_bytes{process="gw"}[$window]) / 2^20'
+unit = "MiB"
+aggregation = "최대"
+target = "gw"
+
+[metrics."gw가 클라이언트로 보낸 datagram"]
+expr = 'sum(rate(datagrams_sent_total{process="gw",link="client"}[$window]))'
+unit = "개/초"
+aggregation = "평균"
+target = "gw → 클라이언트"
+
+[metrics."hub CPU"]
+expr = 'rate(process_cpu_seconds_total{process="hub"}[$window]) * 100'
+unit = "%"
+aggregation = "평균"
+target = "hub"
+
+[metrics."node CPU"]
+# 대기 node도 값을 낸다. 가장 큰 값이 구역을 맡은 소유 node의 것이다.
+expr = 'max(rate(process_cpu_seconds_total{process=~"node-.*"}[$window])) * 100'
+unit = "%"
+aggregation = "평균"
+target = "node별 최댓값"
+
+[metrics."sim tick 처리 시간"]
+expr = "histogram_quantile(0.99, sum by (le) (rate(sim_tick_duration_seconds_bucket[$window]))) * 1000"
+unit = "ms"
+aggregation = "p99"
+target = "모든 구역"
+
 # 목표에 닿기 전의 증원 구간은 최저값에서 뺀다. hold 30초 동안 봇 동접이 단계의 최댓값(목표) 아래로 떨어지면 실패다.
 [metrics."유지 중 부족한 봇 수"]
 expr = "max_over_time(bots_ready[$window]) - min_over_time(bots_ready[30s])"
