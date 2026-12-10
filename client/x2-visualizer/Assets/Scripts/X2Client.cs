@@ -178,7 +178,7 @@ public partial class X2Client : MonoBehaviour
     Process bots;
     TextWriter botsLog;
     int botTotal;
-    const int MaxBots = 255;
+    const int MaxBots = 1023;
     readonly ZoneView zones = new(); // 받은 구역 배치
     // 그리고 있는 구역과 이번 frame에 그릴 구역. 구역 번호 순이다.
     List<(ZoneInfo info, bool pending)> drawnZones = new(), shownZones = new();

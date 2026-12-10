@@ -335,8 +335,8 @@ fn apply_target(
 ) -> Result<u16> {
     let mut words = line.split_whitespace();
     let target = words.next().ok_or("missing bot target")?.parse()?;
-    if target > 256 {
-        return Err("bot target must be 0..256".into());
+    if target > 1024 {
+        return Err("bot target must be 0..1024".into());
     }
     for index in current..target {
         let position = match words.next() {
@@ -350,7 +350,7 @@ fn apply_target(
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let usage = "usage: bots <gw IP:port> <count: 1..256 | --stdin> [destination ground id]";
+    let usage = "usage: bots <gw IP:port> <count: 1..1024 | --stdin> [destination ground id]";
     let mut args = env::args().skip(1);
     let gw = args.next().ok_or(usage)?.parse()?;
     let mode = args.next().ok_or(usage)?;
@@ -374,7 +374,7 @@ async fn main() -> Result<()> {
         });
     } else {
         let count: u16 = mode.parse()?;
-        if !(1..=256).contains(&count) {
+        if !(1..=1024).contains(&count) {
             return Err(usage.into());
         }
         tx.send(Ok(mode))?;

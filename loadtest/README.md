@@ -37,9 +37,9 @@ docker compose -f loadtest/compose.yaml down
 - VM 시계는 실행 도중에도 맥북 시계와 어긋난다. 실행기는 단계의 시작과 끝마다 두 시계의 차이를 재서 Prometheus 시각으로 지표를 읽고, 그 차이의 최소·최대(초)를 `run.json`의 `run.prometheus_offset_s`에 남긴다. 대시보드는 맥북 브라우저의 시계를 쓰고 1초마다 다시 그리므로, 녹화의 "충족" 자막에만 이 차이와 1초를 더한다.
 - 클라이언트는 Unity Editor를 연 채로 `unity command build run --output-path Build/x2.app --confirm`으로 빌드한다. 다른 자리의 빌드는 `--client`로 가리킨다.
 - 시나리오의 `[run]`에 `spawns = "spawns-crowd.bin"`을 적으면 hub가 마을마다 NPC 100개인 목록으로 시작한다. `spawns`에는 `config/` 아래 파일 이름을 적고, 생략하면 `spawns.bin`을 쓴다. 실행기는 `run.json`의 `run.initial`에 파일 이름을 남긴다.
-- `spawn N`은 Unity 하나가 NPC N개를 더한다. `bots N`은 실행기가 Unity에 `POST /bots?total=N`을 보내 목표 동접 수(0~255)를 맞춘다. Unity는 새 봇을 맵 전체에 고르게 놓고 호스트의 봇 발생기를 관리한다. 실행기는 `-bots`로 발생기 경로를, `-bots-log`로 실행 디렉터리의 `logs/bots.log` 경로를 넘긴다. 실행기는 `wait`뿐 아니라 spawn과 시계 맞추기를 마친 봇 수(`bots_ready`)가 N인지 확인한다.
+- `spawn N`은 Unity 하나가 NPC N개를 더한다. `bots N`은 실행기가 Unity에 `POST /bots?total=N`을 보내 목표 동접 수(0~1023)를 맞춘다. Unity는 새 봇을 맵 전체에 고르게 놓고 호스트의 봇 발생기를 관리한다. 실행기는 `-bots`로 발생기 경로를, `-bots-log`로 실행 디렉터리의 `logs/bots.log` 경로를 넘긴다. 실행기는 `wait`뿐 아니라 spawn과 시계 맞추기를 마친 봇 수(`bots_ready`)가 N인지 확인한다.
 - 시나리오의 `[run]`에 `bots_at = [x, y]`를 적으면 Unity가 새 봇을 그 자리 둘레 반경 40에 놓는다. `bots_ground = 사냥터 id`를 적으면 실행기가 Unity에 `-bots-ground`로 넘기고, 모든 봇이 그 사냥터로 간다. `3-2-bots-gathered.toml`은 이 둘로 봇을 사냥터 7에 모은다.
-- 수량 탐색(`kind = "capacity"`)에서 `[run]`의 `quantity`는 최대 수량으로 기록할 지표명이다. 생략하면 전체 entity 수를 기록한다. `3-1-bots-spread.toml`은 마을마다 NPC 100개가 있는 구역 하나에서 봇을 25개씩 늘리고, 250개 다음에는 255개를 시험한다. gw의 256자리 중 하나는 관측용 Unity가 쓴다.
+- 수량 탐색(`kind = "capacity"`)에서 `[run]`의 `quantity`는 최대 수량으로 기록할 지표명이다. 생략하면 전체 entity 수를 기록한다. `3-1-bots-spread.toml`은 마을마다 NPC 100개가 있는 구역 하나에서 봇을 25개씩 늘리고, 250개 다음에는 255개를 시험한다. gw의 1024자리 중 하나는 관측용 Unity가 쓴다.
 - 부하 테스트의 Prometheus는 호스트의 봇 발생기(`host.docker.internal:9120`)를 매초 읽는다. 시나리오의 지표 식에서 `rate(process_cpu_seconds_total{process="bots"}[$window]) * 100`으로 CPU 사용률을, `bot_entity_states_received_total`로 받은 `EntityState` 누계를 읽는다.
 - 실행기는 환경을 내렸다가 다시 띄우며 시작하고, 끝난 뒤에는 띄워 둔다.
 - 실행기는 클라이언트, Grafana 키오스크, `logs/compose.log`를 따라가는 Terminal을 맥북 내장 화면에 나눠 놓고(실행 화면) 실행이 끝나면 닫는다. 실행하는 동안 내장 화면은 시험이 차지한다. 실행기를 띄우는 터미널 앱에 손쉬운 사용과 화면 기록 권한을 한 번 준다.
