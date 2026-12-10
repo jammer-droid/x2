@@ -54,7 +54,7 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 5,
+        "w": 4,
         "h": 4
       },
       "datasource": {
@@ -115,9 +115,9 @@
       "type": "stat",
       "title": "받아들인 Update의 비율",
       "gridPos": {
-        "x": 5,
+        "x": 4,
         "y": 0,
-        "w": 5,
+        "w": 4,
         "h": 4
       },
       "datasource": {
@@ -178,9 +178,9 @@
       "type": "stat",
       "title": "tick 공백",
       "gridPos": {
-        "x": 10,
+        "x": 8,
         "y": 0,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "datasource": {
@@ -240,9 +240,9 @@
       "type": "stat",
       "title": "gw 송신",
       "gridPos": {
-        "x": 14,
+        "x": 11,
         "y": 0,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "datasource": {
@@ -257,12 +257,8 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
-              },
-              {
-                "color": "red",
-                "value": 50
               }
             ]
           }
@@ -278,7 +274,70 @@
           },
           "expr": "sum(rate(data_packet_bytes_sent_total{job=\"x2\", process=\"gw\", link=\"client\"}[15s])) * 8 / 1e6",
           "instant": true,
-          "legendFormat": "최근 15초 · 기준 50 Mbps 미만"
+          "legendFormat": "최근 15초"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "wideLayout": false,
+        "text": {
+          "titleSize": 14,
+          "valueSize": 32
+        }
+      },
+      "description": "gw가 클라이언트 쪽 링크로 보낸 Data 패킷의 바이트. ack만 담은 패킷과 IP·UDP 헤더는 빠진다."
+    },
+    {
+      "id": 19,
+      "type": "stat",
+      "title": "수신 버퍼 넘침",
+      "gridPos": {
+        "x": 14,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:개",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (process) (increase(rcvbuf_drops_total{job=\"x2\", process=~\"hub|gw\"}[5m]))",
+          "instant": true,
+          "legendFormat": "{{process}}"
         }
       ],
       "options": {
@@ -296,7 +355,7 @@
           "valueSize": 44
         }
       },
-      "description": "gw가 클라이언트 쪽 링크로 보낸 Data 패킷의 바이트. ack만 담은 패킷과 IP·UDP 헤더는 빠진다. 50 Mbps는 Micro의 대역폭(ADR 0007)이다."
+      "description": "hub와 gw의 UDP 수신 버퍼가 차서 커널이 버린 datagram의 수(최근 5분). 0이 아니면 그 프로세스가 받는 속도를 따라가지 못해 이미 잃고 있다."
     },
     {
       "id": 5,
