@@ -76,7 +76,10 @@ impl Game for Visualizer {
             && (*x, *y) == start
             && let Some((size, _)) = crate::movement::body(player)
         {
-            ((*x, *y), player.placing) = crate::movement::place(id, start, size, view);
+            let bounds = player.monster().map_or(crate::movement::WORLD, |m| {
+                crate::map::ground_bounds(m.ground)
+            });
+            ((*x, *y), player.placing) = crate::movement::place(id, start, size, bounds, view);
         }
         if skip {
             return;
@@ -1896,6 +1899,47 @@ mod tests {
             assert!(distance >= if dead.2.is_monster() { 1.5 } else { 1. });
             assert!(!dead.2.placing);
         }
+    }
+
+    #[test]
+    fn monster_reviving_at_an_occupied_corner_settles_inside_its_ground() {
+        let (x, y, xmax, ymax) = ground_bounds(0);
+        let mut monster = (
+            x,
+            y,
+            Player {
+                kind: Some(EntityKind::Monster(Monster::default())),
+                ..Default::default()
+            },
+        );
+        let others = [(
+            7,
+            x,
+            y,
+            Player {
+                hp: MAX_HP,
+                ..Default::default()
+            },
+        )];
+        for tick in 1..=2 {
+            step_among(&mut Visualizer, 0, &mut monster, &others, tick);
+        }
+        assert!((x..=xmax).contains(&monster.0) && (y..=ymax).contains(&monster.1));
+        assert!((monster.0 - x).max(monster.1 - y) >= 1.);
+        assert!(!monster.2.placing);
+    }
+
+    #[test]
+    fn reviving_in_place_leaves_room_for_an_approaching_player() {
+        let (x, y) = (START.0 as f32, START.1 as f32);
+        let walker = Player {
+            hp: MAX_HP,
+            direction: Direction::Left as i32,
+            ..Default::default()
+        };
+        let mut pair = [(x, y, Player::default()), (x + 1.125, y, walker)];
+        step_pair(&mut pair, 1);
+        assert!((pair[0].0 - pair[1].0).abs().max((pair[0].1 - y).abs()) >= 1.);
     }
 
     /// 시작 지점에 다른 플레이어가 서 있으면, 같은 tick에 되살아나는 두 플레이어는 그 플레이어와도 서로와도 겹치지 않는 자리에 선다.

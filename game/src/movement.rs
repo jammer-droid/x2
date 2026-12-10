@@ -87,11 +87,11 @@ pub(crate) fn try_step(
 pub(crate) fn free_at(
     (x, y): (f32, f32),
     size: f32,
-    stride_time: f32,
     knockback: f32,
     view: &View<Player>,
     ignore: impl Fn(u32, &Player) -> bool,
 ) -> bool {
+    let stride_time = x2::SIM_TICK.as_secs_f32();
     !blocked(x, y)
         && !view
             .near(
@@ -119,10 +119,11 @@ pub(crate) fn place(
     id: u32,
     (x, y): (f32, f32),
     size: f32,
+    (x0, y0, x1, y1): (f32, f32, f32, f32),
     view: &View<Player>,
 ) -> ((f32, f32), bool) {
     let free = |at| {
-        free_at(at, size, 0., 0., view, |other, p| {
+        free_at(at, size, 0., view, |other, p| {
             other == id || (p.placing && other > id)
         })
     };
@@ -130,11 +131,8 @@ pub(crate) fn place(
         let ring = (8 * d).max(1);
         for k in 0..ring {
             let (dx, dy) = ring_cell(d, (id % ring + k) % ring);
-            let at = (
-                (x + dx as f32).clamp(0.0, WORLD_MAX),
-                (y + dy as f32).clamp(0.0, WORLD_MAX),
-            );
-            if free(at) {
+            let at = (x + dx as f32, y + dy as f32);
+            if (x0..=x1).contains(&at.0) && (y0..=y1).contains(&at.1) && free(at) {
                 return (at, d != 0);
             }
         }
