@@ -34,6 +34,8 @@ const DISCONNECT_REPEAT: usize = 10;
 /// sendmmsg 한 번에 넘기는 datagram 수 상한. 호출마다 주소와 헤더 배열을 스택에 이만큼 만든다.
 #[cfg(target_os = "linux")]
 const SENDMMSG_BATCH: usize = 64;
+#[cfg(target_os = "linux")]
+const RECVMMSG_BATCH: usize = 64;
 
 /// 앱이 PeerSender로 net에 넘기는 것. 메시지와 flush가 한 채널로 와서 순서가 지켜진다.
 pub(crate) enum Out {
@@ -99,6 +101,49 @@ impl Socket {
         self.received.increment(1);
         self.rcvbuf.received(&self.inner);
         Ok(received)
+    }
+
+    /// 송신 중 쌓인 datagram을 수신 차례마다 묶어서 꺼낸다. 500~550봇에서 초당 약 2.7만 개를
+    /// 하나씩 읽을 때 4 MiB 수신 큐에서도 유실이 있어, Linux에서는 시스템 호출을 묶음당 한 번만 한다.
+    #[cfg(target_os = "linux")]
+    async fn recv_batch(
+        &self,
+        buf: &mut BytesMut,
+        batch: &mut Vec<(SocketAddr, Bytes)>,
+    ) -> std::io::Result<()> {
+        use std::os::fd::AsRawFd;
+        let fd = self.inner.as_raw_fd();
+        let count = self
+            .inner
+            .async_io(tokio::io::Interest::READABLE, || recvmmsg(fd, buf, batch))
+            .await?;
+        self.received.increment(count as u64);
+        self.rcvbuf.received(&self.inner);
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    async fn recv_batch(
+        &self,
+        buf: &mut BytesMut,
+        batch: &mut Vec<(SocketAddr, Bytes)>,
+    ) -> std::io::Result<()> {
+        use bytes::BufMut;
+        // 한 바이트 더 받아 슬롯을 꽉 채운 패킷과 잘린 패킷을 구별한다.
+        buf.reserve(MAX_PACKET_SIZE + 1);
+        let (len, addr) = self
+            .inner
+            .recv_buf_from(&mut buf.limit(MAX_PACKET_SIZE + 1))
+            .await?;
+        self.received.increment(1);
+        self.rcvbuf.received(&self.inner);
+        if len > MAX_PACKET_SIZE {
+            warn!(peer = %addr, "oversized datagram");
+            buf.clear();
+        } else {
+            batch.push((addr, buf.split_to(len).freeze()));
+        }
+        Ok(())
     }
 
     /// net tick마다 수신 버퍼의 지표를 낸다.
@@ -210,6 +255,88 @@ impl Disconnects {
             DisconnectReason::Shutdown => &self.shutdown,
             DisconnectReason::Error => &self.error,
         }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn recvmmsg(
+    fd: std::os::fd::RawFd,
+    buf: &mut BytesMut,
+    batch: &mut Vec<(SocketAddr, Bytes)>,
+) -> std::io::Result<usize> {
+    buf.reserve(RECVMMSG_BATCH * MAX_PACKET_SIZE);
+    // SAFETY: 셋 다 모든 바이트가 0이어도 유효한 C 구조체다.
+    let mut addrs: [libc::sockaddr_storage; RECVMMSG_BATCH] = unsafe { std::mem::zeroed() };
+    let mut iovs: [libc::iovec; RECVMMSG_BATCH] = unsafe { std::mem::zeroed() };
+    let mut msgs: [libc::mmsghdr; RECVMMSG_BATCH] = unsafe { std::mem::zeroed() };
+    for (i, slot) in buf
+        .spare_capacity_mut()
+        .chunks_exact_mut(MAX_PACKET_SIZE)
+        .take(RECVMMSG_BATCH)
+        .enumerate()
+    {
+        iovs[i].iov_base = slot.as_mut_ptr().cast();
+        iovs[i].iov_len = MAX_PACKET_SIZE;
+        let hdr = &mut msgs[i].msg_hdr;
+        hdr.msg_name = (&raw mut addrs[i]).cast();
+        hdr.msg_namelen = size_of::<libc::sockaddr_storage>() as libc::socklen_t;
+        hdr.msg_iov = &raw mut iovs[i];
+        hdr.msg_iovlen = 1;
+    }
+    // SAFETY: 각 헤더가 가리키는 주소와 겹치지 않는 쓰기 슬롯은 호출이 끝날 때까지 유효하다.
+    let count = unsafe {
+        libc::recvmmsg(
+            fd,
+            msgs.as_mut_ptr(),
+            RECVMMSG_BATCH as _,
+            0,
+            std::ptr::null_mut(),
+        )
+    };
+    if count < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let count = count as usize;
+    for (addr, msg) in addrs.iter().zip(&msgs).take(count) {
+        let addr = read_sockaddr(addr);
+        // split_off는 capacity를 기준으로 자르므로 커널이 채우지 않은 슬롯 뒷부분을 초기화할 필요가 없다.
+        let tail = buf.split_off(MAX_PACKET_SIZE);
+        let mut slot = std::mem::replace(buf, tail);
+        if msg.msg_hdr.msg_flags & libc::MSG_TRUNC != 0 {
+            warn!(peer = %addr, "oversized datagram");
+            continue;
+        }
+        // SAFETY: 잘리지 않은 datagram이므로 슬롯의 처음 msg_len 바이트를 커널이 썼다.
+        unsafe { slot.set_len(msg.msg_len as usize) };
+        batch.push((addr, slot.freeze()));
+    }
+    Ok(count)
+}
+
+#[cfg(target_os = "linux")]
+fn read_sockaddr(storage: &libc::sockaddr_storage) -> SocketAddr {
+    let ptr = std::ptr::from_ref(storage);
+    match storage.ss_family as i32 {
+        libc::AF_INET => {
+            // SAFETY: 커널이 AF_INET으로 채운 sockaddr_storage는 sockaddr_in의 크기와 정렬을 만족한다.
+            let addr = unsafe { &*ptr.cast::<libc::sockaddr_in>() };
+            SocketAddr::from((
+                addr.sin_addr.s_addr.to_ne_bytes(),
+                u16::from_be(addr.sin_port),
+            ))
+        }
+        libc::AF_INET6 => {
+            // SAFETY: 커널이 AF_INET6으로 채운 sockaddr_storage는 sockaddr_in6의 크기와 정렬을 만족한다.
+            let addr = unsafe { &*ptr.cast::<libc::sockaddr_in6>() };
+            std::net::SocketAddrV6::new(
+                addr.sin6_addr.s6_addr.into(),
+                u16::from_be(addr.sin6_port),
+                addr.sin6_flowinfo,
+                addr.sin6_scope_id,
+            )
+            .into()
+        }
+        _ => unreachable!("UDP socket has an IPv4 or IPv6 peer"),
     }
 }
 
@@ -347,6 +474,7 @@ pub async fn serve<F: Future>(
     // 앱이 넘겼지만 serve가 아직 꺼내지 못한 송신 항목 수. Data tick마다 낸다.
     let send_queue = gauge!("send_queue_len", "link" => peer_kind);
     let mut recv_buf = BytesMut::with_capacity(CHUNK);
+    let mut received = Vec::new();
     let mut send_buf = BytesMut::with_capacity(CHUNK);
     // peer를 하나씩 처리하므로 작업용 Vec은 루프에 한 벌만 두고 peer들이 같이 쓴다. 쓸 때마다 비운다.
     let mut msgs = Vec::with_capacity(MAX_MSGS_PER_PACKET); // 받은 패킷의 메시지
@@ -362,108 +490,108 @@ pub async fn serve<F: Future>(
 
     // events가 닫혔으면 앱이 끝난 것이므로 같이 끝낸다.
     loop {
-        // recv_buf_from은 남은 공간에만 쓴다.
-        recv_buf.reserve(MAX_PACKET_SIZE);
         tokio::select! {
-            res = socket.recv(&mut recv_buf) => {
-                let (len, addr) = res?;
-                let packet = match Packet::decode(recv_buf.split_to(len).freeze(), &mut msgs) {
-                    Ok(packet) => packet,
-                    Err(e) => {
-                        warn!(peer = %addr, error = %e, "malformed packet");
-                        continue;
-                    }
-                };
-                let now = Instant::now();
-                match packet {
-                    // 1. Client: Request -> Server: Challenge
-                    // 상태를 남기지 않고 challenge로 답만 한다. 같은 epoch 안에서는 같은 request에 같은 challenge가 간다.
-                    Packet::Control(Control::Request { client_salt }) => {
-                        let epoch = challenge_epoch(started, now);
-                        let challenge = Control::Challenge { client_salt, server_salt: server_salt(&secret, epoch, addr, client_salt) };
-                        socket.send(addr, [challenge.encode()]).await;
-                    }
-                    // 2. Client: Response -> Server: Connected
-                    Packet::Control(Control::Response { client_salt, server_salt: echoed }) => {
-                        // 이 주소로 보낸 challenge를 받은 상대만 맞는 server_salt를 싣는다.
-                        if !server_salt_matches(&secret, challenge_epoch(started, now), addr, client_salt, echoed) {
+            res = socket.recv_batch(&mut recv_buf, &mut received) => {
+                res?;
+                for (addr, datagram) in received.drain(..) {
+                    let packet = match Packet::decode(datagram, &mut msgs) {
+                        Ok(packet) => packet,
+                        Err(e) => {
+                            warn!(peer = %addr, error = %e, "malformed packet");
                             continue;
                         }
-                        let token = client_salt ^ echoed;   // 서버 <-> 클라이언트 사이 서명용 토큰
-                        match table.peers.get(&addr) {
-                            // accept가 유실돼 같은 response가 다시 왔다. accept만 다시 보낸다.
-                            Some(peer) if peer.token == token => {}
-                            existing => {
-                                if existing.is_none() && max_peers.is_some_and(|max| table.peers.len() >= max) {
-                                    refused.increment(1);
-                                    continue;
+                    };
+                    let now = Instant::now();
+                    match packet {
+                        // 1. Client: Request -> Server: Challenge
+                        // 상태를 남기지 않고 challenge로 답만 한다. 같은 epoch 안에서는 같은 request에 같은 challenge가 간다.
+                        Packet::Control(Control::Request { client_salt }) => {
+                            let epoch = challenge_epoch(started, now);
+                            let challenge = Control::Challenge { client_salt, server_salt: server_salt(&secret, epoch, addr, client_salt) };
+                            socket.send(addr, [challenge.encode()]).await;
+                        }
+                        // 2. Client: Response -> Server: Connected
+                        Packet::Control(Control::Response { client_salt, server_salt: echoed }) => {
+                            // 이 주소로 보낸 challenge를 받은 상대만 맞는 server_salt를 싣는다.
+                            if !server_salt_matches(&secret, challenge_epoch(started, now), addr, client_salt, echoed) {
+                                continue;
+                            }
+                            let token = client_salt ^ echoed;   // 서버 <-> 클라이언트 사이 서명용 토큰
+                            match table.peers.get(&addr) {
+                                // accept가 유실돼 같은 response가 다시 왔다. accept만 다시 보낸다.
+                                Some(peer) if peer.token == token => {}
+                                existing => {
+                                    if existing.is_none() && max_peers.is_some_and(|max| table.peers.len() >= max) {
+                                        refused.increment(1);
+                                        continue;
+                                    }
+                                    // 같은 주소에서 새 token이 오면 상대가 다시 시작한 것이다. 이전 연결은 끊는다.
+                                    if existing.is_some()
+                                        && socket.disconnected(&events, addr, DisconnectReason::Replaced).is_err()
+                                    {
+                                        return Ok(());
+                                    }
+                                    table.insert(addr, token, now);
+                                    let tx = PeerSender::udp(addr, token, out_tx.clone());
+                                    if events.send(Event::Connected { peer: PeerId::Udp(addr), tx }).is_err() {
+                                        return Ok(());
+                                    }
                                 }
-                                // 같은 주소에서 새 token이 오면 상대가 다시 시작한 것이다. 이전 연결은 끊는다.
-                                if existing.is_some()
-                                    && socket.disconnected(&events, addr, DisconnectReason::Replaced).is_err()
-                                {
+                            }
+                            socket.send(addr, [Control::Accept { token }.encode()]).await;
+                        }
+                        // 3. Client: Disconnect
+                        Packet::Control(Control::Disconnect { token }) => {
+                            if table.peers.get(&addr).is_some_and(|peer| peer.token == token) {
+                                table.peers.remove(&addr);
+                                if socket.disconnected(&events, addr, DisconnectReason::Remote).is_err() {
                                     return Ok(());
                                 }
-                                table.insert(addr, token, now);
-                                let tx = PeerSender::udp(addr, token, out_tx.clone());
-                                if events.send(Event::Connected { peer: PeerId::Udp(addr), tx }).is_err() {
+                            }
+                        }
+                        // 서버가 보내는 패킷이 서버에 왔다.
+                        Packet::Control(Control::Challenge { .. } | Control::Accept { .. }) => {}
+                        Packet::Slice(slice) => {
+                            let Some(peer) = table.touch(addr, slice.token, now) else {
+                                continue;
+                            };
+                            // SLICE_ACK은 다음 tick에 한 번에 보낸다.
+                            peer.receive_slice(&slice, &mut payloads);
+                            for (channel, payload) in payloads.drain(..) {
+                                if events.send(Event::Message { peer: PeerId::Udp(addr), channel, payload }).is_err() {
                                     return Ok(());
                                 }
                             }
                         }
-                        socket.send(addr, [Control::Accept { token }.encode()]).await;
-                    }
-                    // 3. Client: Disconnect
-                    Packet::Control(Control::Disconnect { token }) => {
-                        if table.peers.get(&addr).is_some_and(|peer| peer.token == token) {
-                            table.peers.remove(&addr);
-                            if socket.disconnected(&events, addr, DisconnectReason::Remote).is_err() {
-                                return Ok(());
+                        Packet::Fragment(frag) => {
+                            let Some(peer) = table.touch(addr, frag.token, now) else {
+                                continue;
+                            };
+                            peer.receive_fragment(&frag, &mut payloads);
+                            for (channel, payload) in payloads.drain(..) {
+                                if events.send(Event::Message { peer: PeerId::Udp(addr), channel, payload }).is_err() {
+                                    return Ok(());
+                                }
                             }
                         }
-                    }
-                    // 서버가 보내는 패킷이 서버에 왔다.
-                    Packet::Control(Control::Challenge { .. } | Control::Accept { .. }) => {}
-                    Packet::Slice(slice) => {
-                        let Some(peer) = table.touch(addr, slice.token, now) else {
-                            continue;
-                        };
-                        // SLICE_ACK은 다음 tick에 한 번에 보낸다.
-                        peer.receive_slice(&slice, &mut payloads);
-                        for (channel, payload) in payloads.drain(..) {
-                            if events.send(Event::Message { peer: PeerId::Udp(addr), channel, payload }).is_err() {
-                                return Ok(());
-                            }
+                        Packet::SliceAck { token, chunk_id, received } => {
+                            let Some(peer) = table.touch(addr, token, now) else {
+                                continue;
+                            };
+                            // 반영과 다음 chunk 시작은 tick에서 한다.
+                            peer.on_slice_ack(chunk_id, received);
                         }
-                    }
-                    Packet::Fragment(frag) => {
-                        let Some(peer) = table.touch(addr, frag.token, now) else {
-                            continue;
-                        };
-                        peer.receive_fragment(&frag, &mut payloads);
-                        for (channel, payload) in payloads.drain(..) {
-                            if events.send(Event::Message { peer: PeerId::Udp(addr), channel, payload }).is_err() {
-                                return Ok(());
-                            }
-                        }
-                    }
-                    Packet::SliceAck { token, chunk_id, received } => {
-                        let Some(peer) = table.touch(addr, token, now) else {
-                            continue;
-                        };
-                        // 반영과 다음 chunk 시작은 tick에서 한다.
-                        peer.on_slice_ack(chunk_id, received);
-                    }
-                    Packet::Data(header) => {
-                        // 같은 주소의 이전 연결이 보낸 패킷은 버린다. last_seen도 갱신하지 않는다.
-                        let Some(peer) = table.touch(addr, header.token, now) else {
-                            continue;
-                        };
-                        peer.receive(&header, msgs.drain(..), now, &mut payloads, &mut send_buf, &mut packets);
-                        socket.send(addr, packets.drain(..)).await;
-                        for (channel, payload) in payloads.drain(..) {
-                            if events.send(Event::Message { peer: PeerId::Udp(addr), channel, payload }).is_err() {
-                                return Ok(());
+                        Packet::Data(header) => {
+                            // 같은 주소의 이전 연결이 보낸 패킷은 버린다. last_seen도 갱신하지 않는다.
+                            let Some(peer) = table.touch(addr, header.token, now) else {
+                                continue;
+                            };
+                            peer.receive(&header, msgs.drain(..), now, &mut payloads, &mut send_buf, &mut packets);
+                            socket.send(addr, packets.drain(..)).await;
+                            for (channel, payload) in payloads.drain(..) {
+                                if events.send(Event::Message { peer: PeerId::Udp(addr), channel, payload }).is_err() {
+                                    return Ok(());
+                                }
                             }
                         }
                     }
@@ -728,6 +856,46 @@ mod tests {
     use super::*;
     use bytes::BytesMut;
     use packet::{Msg, MsgChannel, PacketHeader};
+
+    #[tokio::test]
+    async fn recv_batch_preserves_sources_and_order_and_drops_oversized() {
+        for host in ["127.0.0.1:0", "[::1]:0"] {
+            let receiver = Socket::new(bind(host).await.unwrap(), "test");
+            let dest = receiver.inner.local_addr().unwrap();
+            let senders = [
+                UdpSocket::bind(host).await.unwrap(),
+                UdpSocket::bind(host).await.unwrap(),
+            ];
+            let sources = senders.each_ref().map(|s| s.local_addr().unwrap());
+            for seq in 0..75 {
+                for (i, sender) in senders.iter().enumerate() {
+                    if (i, seq) == (0, 32) {
+                        sender.send_to(&[0xff; 1500], dest).await.unwrap();
+                    }
+                    let payload = [seq; MAX_PACKET_SIZE];
+                    let len = if seq == 74 { MAX_PACKET_SIZE } else { i + 1 };
+                    sender.send_to(&payload[..len], dest).await.unwrap();
+                }
+            }
+            let mut next = [0u8; 2];
+            let mut buf = BytesMut::new();
+            let mut batch = Vec::new();
+            tokio::time::timeout(Duration::from_secs(1), async {
+                while next != [75, 75] {
+                    receiver.recv_batch(&mut buf, &mut batch).await.unwrap();
+                    for (addr, data) in batch.drain(..) {
+                        let i = sources.iter().position(|source| *source == addr).unwrap();
+                        let seq = next[i];
+                        let len = if seq == 74 { MAX_PACKET_SIZE } else { i + 1 };
+                        assert_eq!(&*data, &[seq; MAX_PACKET_SIZE][..len]);
+                        next[i] += 1;
+                    }
+                }
+            })
+            .await
+            .expect("timed out draining datagrams");
+        }
+    }
 
     async fn spawn_serve(
         timeout: Duration,
