@@ -1,7 +1,7 @@
 //! 사용: cargo run -p x2-game --bin bots -- <gw IP:포트> <봇 수 | --stdin> [목적지 사냥터 id]
 //! `--stdin`은 줄마다 `<목표 수> [x y]...`를 받고 EOF에 끝난다. 새 봇은 차례로 지정한 자리에,
 //! 자리가 모자라면 시작 광장에 spawn한다. 사냥터를 지정하지 않으면 가장 가까운 사냥터로 간다.
-use std::{env, error::Error, io::BufRead, net::SocketAddr, time::Duration};
+use std::{collections::HashMap, env, error::Error, io::BufRead, net::SocketAddr, time::Duration};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use prost::Message;
@@ -14,14 +14,16 @@ use tokio::{
 use x2::{
     SIM_TICK,
     client::{Session, is_entity_state, player_update},
-    proto::{Packet, packet::Body},
+    proto::{Packet, Update, packet::Body},
 };
 use x2_game::proto::{
-    Attack, Direction, HuntingGround, MapContent, MessageContent, Player, PlayerInput,
-    message_content,
+    Attack, Direction, HuntingGround, MapContent, MessageContent, MonsterSpec, Player, PlayerInput,
+    message_content, player::Kind,
 };
 
 type Result<T, E = Box<dyn Error + Send + Sync>> = std::result::Result<T, E>;
+
+const STALL_TICKS: u64 = 12;
 
 struct Hunt {
     ground: HuntingGround,
@@ -32,10 +34,20 @@ struct Hunt {
     detour_until: u64,
     direction: Direction,
     inside: bool,
+    player_size: f32,
+    npc_size: f32,
+    monsters: Vec<MonsterSpec>,
+    max_separation: f32,
+    overlaps: HashMap<u32, u64>,
 }
 
 impl Hunt {
-    fn new(ground: HuntingGround) -> Self {
+    fn new(ground: HuntingGround, map: MapContent) -> Self {
+        let largest = map
+            .monsters
+            .iter()
+            .map(|m| m.body_size)
+            .fold(map.player_body_size.max(map.npc_body_size), f32::max);
         Self {
             target: waypoint(ground),
             ground,
@@ -45,7 +57,39 @@ impl Hunt {
             detour_until: 0,
             direction: Direction::None,
             inside: false,
+            player_size: map.player_body_size,
+            npc_size: map.npc_body_size,
+            monsters: map.monsters,
+            max_separation: (map.player_body_size + largest) * 0.5,
+            overlaps: HashMap::new(),
         }
+    }
+
+    fn observe_other(&mut self, u: Update) -> Result<()> {
+        let Some((x, y)) = self.position else {
+            return Ok(());
+        };
+        if self.last_tick.is_some_and(|tick| u.tick < tick)
+            || self.overlaps.get(&u.id).is_some_and(|&tick| u.tick < tick)
+        {
+            return Ok(());
+        }
+        let gap = (u.x - x).abs().max((u.y - y).abs());
+        if gap < self.max_separation {
+            let p = Player::decode(u.state)?;
+            let size = match p.kind {
+                None => self.player_size,
+                Some(Kind::Npc(_)) => self.npc_size,
+                Some(Kind::Monster(m)) => self.monsters[m.species() as usize].body_size,
+                _ => 0.,
+            };
+            if p.hp > 0 && size > 0. && gap < (self.player_size + size) * 0.5 {
+                self.overlaps.insert(u.id, u.tick);
+                return Ok(());
+            }
+        }
+        self.overlaps.remove(&u.id);
+        Ok(())
     }
 
     fn observe(&mut self, tick: u64, x: f32, y: f32) {
@@ -54,19 +98,23 @@ impl Hunt {
         self.inside = (g.x0..=g.x1).contains(&x) && (g.y0..=g.y1).contains(&y);
         if self.position.replace((x, y)) != Some((x, y)) {
             self.moved_at = tick;
-        } else if tick - self.moved_at >= 12 {
-            self.detour_until = if x2_game::map::terrain_blocks_player_step(x, y, self.direction) {
-                self.direction = match (self.direction, fastrand::bool()) {
-                    (Direction::Left | Direction::Right, true) => Direction::Up,
-                    (Direction::Left | Direction::Right, false) => Direction::Down,
-                    (_, true) => Direction::Right,
-                    (_, false) => Direction::Left,
+            self.overlaps.clear();
+        } else if tick - self.moved_at >= STALL_TICKS {
+            let overlaps = self.overlaps.values().any(|&seen| seen >= tick - 1);
+            self.detour_until =
+                if overlaps || x2_game::map::terrain_blocks_player_step(x, y, self.direction) {
+                    self.direction = match (self.direction, fastrand::bool()) {
+                        (Direction::Left | Direction::Right, true) => Direction::Up,
+                        (Direction::Left | Direction::Right, false) => Direction::Down,
+                        (_, true) => Direction::Right,
+                        (_, false) => Direction::Left,
+                    };
+                    tick + fastrand::u64(20..100)
+                } else {
+                    tick
                 };
-                tick + fastrand::u64(20..100)
-            } else {
-                tick
-            };
             self.moved_at = tick;
+            self.overlaps.clear();
         }
         if tick < self.detour_until {
             return;
@@ -187,10 +235,24 @@ async fn bot(
             };
             if is_entity_state(&packet) {
                 states += 1;
-                if let (Some(h), Some(id)) = (&mut hunt, session.player_id())
-                    && let Some(u) = player_update(packet, id)
-                    && h.last_tick.is_none_or(|last| u.tick > last)
-                {
+                if let (Some(h), Some(id)) = (&mut hunt, session.player_id()) {
+                    // 제자리 판단 직전에만 이웃 상태를 읽는다. 보통은 자기 id만 푼다.
+                    let update = if h.last_tick.is_some_and(|t| t - h.moved_at >= STALL_TICKS - 2) {
+                        let Some(Body::EntityState(state)) = Packet::decode(packet)?.body else {
+                            continue;
+                        };
+                        state.update
+                    } else {
+                        player_update(packet, id)
+                    };
+                    let Some(u) = update else { continue };
+                    if u.id != id {
+                        h.observe_other(u)?;
+                        continue;
+                    }
+                    if h.last_tick.is_some_and(|last| u.tick <= last) {
+                        continue;
+                    }
                     h.observe(u.tick, u.x, u.y);
                     let current = Player::decode(u.state)?.exp;
                     if current > exp {
@@ -204,8 +266,14 @@ async fn bot(
                 Some(Body::Map(map)) => {
                     let map = MapContent::decode(map.content)?;
                     let (x, y) = position.unwrap_or_else(|| default_spawn(&map, index));
-                    hunt = Some(Hunt::new(choose_ground(&map.grounds, destination, (x, y))?));
+                    let ground = choose_ground(&map.grounds, destination, (x, y))?;
+                    hunt = Some(Hunt::new(ground, map));
                     session.spawn(nickname.clone(), x, y, Default::default())?;
+                }
+                Some(Body::Despawn(d)) => {
+                    if let Some(h) = &mut hunt {
+                        h.overlaps.remove(&d.id);
+                    }
                 }
                 Some(Body::SpawnRejected(reason)) => {
                     return Err(format!("spawn rejected: {:?}", reason.reason()).into());
@@ -320,16 +388,57 @@ mod tests {
 
     #[test]
     fn a_hunt_stalled_on_open_terrain_keeps_facing_its_target() {
-        let mut hunt = Hunt::new(HuntingGround {
-            x0: 510.,
-            x1: 510.,
-            y0: 495.,
-            y1: 495.,
-            ..Default::default()
-        });
+        let mut hunt = Hunt::new(
+            HuntingGround {
+                x0: 510.,
+                x1: 510.,
+                y0: 495.,
+                y1: 495.,
+                ..Default::default()
+            },
+            MapContent::default(),
+        );
         for tick in 1..=30 {
             hunt.observe(tick, 495., 495.);
             assert_eq!(hunt.direction, Direction::Right);
+        }
+    }
+
+    #[test]
+    fn a_stalled_hunt_detours_only_when_inside_a_living_monsters_body() {
+        for (dx, hp, detour) in [(1.25, 30, true), (1.5, 30, false), (1.25, 0, false)] {
+            let ground = HuntingGround {
+                x0: 510.,
+                x1: 510.,
+                y0: 495.,
+                y1: 495.,
+                ..Default::default()
+            };
+            let map = MapContent {
+                player_body_size: 1.,
+                monsters: vec![x2_game::proto::MonsterSpec {
+                    body_size: 2.,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            let mut hunt = Hunt::new(ground, map);
+            let body = Player {
+                hp,
+                kind: Some(x2_game::proto::player::Kind::Monster(Default::default())),
+                ..Default::default()
+            };
+            hunt.observe(1, 495., 495.);
+            hunt.observe_other(Update {
+                id: 7,
+                tick: 13,
+                x: 495. + dx,
+                y: 495.,
+                state: body.encode_to_vec().into(),
+            })
+            .unwrap();
+            hunt.observe(13, 495., 495.);
+            assert_eq!(hunt.direction != Direction::Right, detour);
         }
     }
 
