@@ -155,17 +155,18 @@ op = "="
 threshold = 0
 
 [[steps]]
-request = "map on"
-wait = "봇 동접 = 0"
-limit = 30
-hold = 5
-measure = "단계 전체"
-
-[[steps]]
 request = "bots 25"
 wait = "봇 동접 = 25"
 limit = 60
 hold = 30
+measure = "단계 전체"
+
+# bots_ready는 봇 발생기가 뜬 뒤에야 나와, 맵은 첫 봇 단계 뒤에 켠다.
+[[steps]]
+request = "map on"
+wait = "봇 동접 = 25"
+limit = 30
+hold = 5
 measure = "단계 전체"
 capture = ["클라이언트"]
 
