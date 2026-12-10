@@ -16,6 +16,7 @@ using UnityEngine.Tilemaps;
 using UnityEngine.UI;
 using X2;
 using X2.Visualizer;
+using Process = System.Diagnostics.Process;
 using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.PlayerInput과 이름이 겹친다.
 
 /// 로그인 화면에서 gw에 붙어 맵을 받고, 내 플레이어의 spawn이 받아들여지면 게임 화면을 연다.
@@ -168,7 +169,10 @@ public partial class X2Client : MonoBehaviour
     Text zoomLabel;
     Image[] fighting;
     RectTransform measurementPanel, zonePanel;
-    Button pointButton; // 찍은 지점이 있고 내 플레이어의 Spawned를 받았으면 누를 수 있다.
+    Button npcPoint, botPoint, npcSpread, botSpread;
+    Process bots;
+    TextWriter botsLog;
+    int botTotal;
     readonly ZoneView zones = new(); // 받은 구역 배치
     // 그리고 있는 구역과 이번 frame에 그릴 구역. 구역 번호 순이다.
     List<(ZoneInfo info, bool pending)> drawnZones = new(), shownZones = new();
@@ -324,16 +328,11 @@ public partial class X2Client : MonoBehaviour
         measurementPanel = theme.Panel(parent);
         measurementPanel.anchorMin = measurementPanel.anchorMax = measurementPanel.pivot = Vector2.up;
         measurementPanel.anchoredPosition = new Vector2(Margin, -Margin);
-        var row = theme.Row(measurementPanel);
-        theme.Label(row, "NPC");
-        var count = theme.Field(row, 44);
-        count.characterLimit = 4;
-        count.contentType = InputField.ContentType.IntegerNumber;
-        count.text = "10";
-        pointButton = theme.Button(row, "선택한 위치에 spawn", () => {
-            if (int.TryParse(count.text, out var n) && n > 0) SpawnNpcs(n);
+        (npcPoint, npcSpread) = SpawnRow("NPC", "선택한 위치에 spawn", "균등", SpawnNpcs);
+        (botPoint, botSpread) = SpawnRow("봇", "선택한 위치에 봇", "균등 봇", (n, point) => {
+            string error = SetBots(botTotal + n, point);
+            if (error != null) Debug.LogWarning(error);
         });
-        pointButton.interactable = false;
         zonePanel = theme.Panel(parent);
         zonePanel.anchorMin = zonePanel.anchorMax = zonePanel.pivot = Vector2.one;
         zonePanel.anchoredPosition = new Vector2(-Margin, -Margin);
@@ -342,6 +341,24 @@ public partial class X2Client : MonoBehaviour
         standbyLabel = theme.Label(header, "대기 node: -");
         zoneList = theme.Column(zonePanel);
         zoneList.gameObject.AddComponent<LayoutElement>().minWidth = ZoneRowWidth * theme.scale;
+    }
+
+    (Button point, Button spread) SpawnRow(string label, string pointLabel, string spreadLabel, Action<int, bool> spawn)
+    {
+        var row = theme.Row(measurementPanel);
+        theme.Label(row, label);
+        var count = theme.Field(row, 44);
+        count.characterLimit = 4;
+        count.contentType = InputField.ContentType.IntegerNumber;
+        count.text = "10";
+        void Submit(bool point)
+        {
+            if (int.TryParse(count.text, out var n) && n > 0) spawn(n, point);
+        }
+        var point = theme.Button(row, pointLabel, () => Submit(true));
+        var spread = theme.Button(row, spreadLabel, () => Submit(false));
+        point.interactable = spread.interactable = false;
+        return (point, spread);
     }
 
     /// 전체 맵에서 누른 자리를 찍는다.
@@ -358,15 +375,82 @@ public partial class X2Client : MonoBehaviour
         pickedAt = at;
         picked.rectTransform.anchorMin = picked.rectTransform.anchorMax = new Vector2(at.x / view.Width, at.y / view.Height);
         picked.enabled = true;
-        pointButton.interactable = mine != null;
+        npcPoint.interactable = botPoint.interactable = mine != null;
     }
 
+    (float x, float y)[] Positions(int count, bool point) =>
+        point ? view.Scatter(pickedAt.x, pickedAt.y, count, 40) : view.Spread(count);
+
     /// 자리마다 NPC 하나를 spawn 요청한다. 내용에는 종류만 적고 게임 상태는 게임이 만든다(docs/adr/0021).
-    void SpawnNpcs(int count)
+    void SpawnNpcs(int count, bool point)
     {
         var npc = new Player { Npc = new Npc() }.ToByteArray();
-        foreach (var (x, y) in view.Scatter(pickedAt.x, pickedAt.y, count, 40))
+        foreach (var (x, y) in Positions(count, point))
             x2_spawn(client, $"주민{UnityEngine.Random.Range(10000, 100000)}", x, y, npc, (UIntPtr)npc.Length);
+    }
+
+    string SetBots(int total, bool point)
+    {
+        if (total < 0 || total > 255) return "관측 클라이언트를 제외한 봇 목표 수는 0~255다";
+        try
+        {
+            if (bots != null && bots.HasExited) CloseBots();
+            if (total == botTotal) return null;
+            var line = new System.Text.StringBuilder().Append(total);
+            if (total > botTotal)
+            {
+                var at = Positions(total - botTotal, point);
+                if (at.Length != total - botTotal) return "걸을 수 있는 spawn 자리가 부족함";
+                foreach (var (x, y) in at) line.Append(Invariant($" {x:R} {y:R}"));
+            }
+            if (bots == null)
+            {
+                string path = Argument("-bots");
+                if (path == null && Application.isEditor)
+                    path = Path.GetFullPath(Path.Combine(Application.dataPath, "../../../target/release/bots"));
+                if (path == null) return "-bots 실행 파일 경로가 필요함";
+                string log = Argument("-bots-log");
+                var info = new System.Diagnostics.ProcessStartInfo(path, $"{gwAddress} --stdin") {
+                    UseShellExecute = false, RedirectStandardInput = true,
+                    RedirectStandardOutput = log != null, RedirectStandardError = log != null
+                };
+                if (log != null) botsLog = TextWriter.Synchronized(new StreamWriter(log) { AutoFlush = true });
+                bots = Process.Start(info);
+                if (botsLog != null)
+                {
+                    void Log(object _, System.Diagnostics.DataReceivedEventArgs e)
+                    {
+                        if (e.Data != null) botsLog.WriteLine(e.Data);
+                    }
+                    bots.OutputDataReceived += Log;
+                    bots.ErrorDataReceived += Log;
+                    bots.BeginOutputReadLine();
+                    bots.BeginErrorReadLine();
+                }
+            }
+            bots.StandardInput.WriteLine(line.ToString());
+            botTotal = total;
+            return null;
+        }
+        catch (Exception e) when (e is IOException || e is System.ComponentModel.Win32Exception || e is UnauthorizedAccessException)
+        {
+            CloseBots();
+            return e.Message;
+        }
+    }
+
+    void CloseBots()
+    {
+        if (bots != null)
+        {
+            bots.StandardInput.Close();
+            bots.WaitForExit();
+            bots.Dispose();
+            bots = null;
+        }
+        botsLog?.Dispose();
+        botsLog = null;
+        botTotal = 0;
     }
 
     /// 캐릭터 시트의 걷는 그림 16장. 열 × 4 + 프레임 순서다.
@@ -487,7 +571,8 @@ public partial class X2Client : MonoBehaviour
                         // Unreliable인 첫 상태가 Spawned보다 먼저 왔어도 곧바로 내 HUD를 보인다.
                         if (entities.TryGetValue(packet.Spawned.Id, out var existing))
                             hpHud.Show(existing.Received, view);
-                        pointButton.interactable = picked.enabled;
+                        npcPoint.interactable = botPoint.interactable = picked.enabled;
+                        npcSpread.interactable = botSpread.interactable = true;
                     }
                     break;
                 case Packet.BodyOneofCase.SpawnRejected:
@@ -912,6 +997,7 @@ public partial class X2Client : MonoBehaviour
 
     void OnDestroy()
     {
+        CloseBots();
         operatorClient?.Dispose();
         control?.Close();
         if (client != IntPtr.Zero)
