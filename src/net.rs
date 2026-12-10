@@ -220,13 +220,10 @@ fn joined(head: Bytes, payload: Bytes) -> Bytes {
 /// UDP 패킷 하나에 실리는 메시지 수의 상한(393)보다 커야 패킷 하나의 묶음이 두 번의 flush로 갈리지 않는다.
 pub const MAX_EVENT_BATCH: usize = 1024;
 
-/// first와 그 뒤로 events에 쌓여 있는 이벤트를 MAX_EVENT_BATCH개까지 꺼낸다.
-pub fn batch(
-    first: Event,
-    events: &mut mpsc::UnboundedReceiver<Event>,
-) -> impl Iterator<Item = Event> {
+/// first와 그 뒤로 rx에 쌓여 있는 항목을 MAX_EVENT_BATCH개까지 꺼낸다. 앱의 이벤트와 serve의 송신 항목이 쓴다.
+pub fn batch<T>(first: T, rx: &mut mpsc::UnboundedReceiver<T>) -> impl Iterator<Item = T> {
     std::iter::once(first)
-        .chain(std::iter::from_fn(|| events.try_recv().ok()))
+        .chain(std::iter::from_fn(|| rx.try_recv().ok()))
         .take(MAX_EVENT_BATCH)
 }
 

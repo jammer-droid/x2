@@ -13,7 +13,7 @@ mod peer;
 mod rcvbuf;
 
 use crate::error::{Error, Result};
-use crate::net::{Channel, DisconnectReason, Event, PeerId, PeerSender};
+use crate::net::{Channel, DisconnectReason, Event, PeerId, PeerSender, batch};
 use bytes::{Bytes, BytesMut};
 use metrics::{Counter, counter, gauge};
 use packet::{Control, MAX_MSGS_PER_PACKET, Packet};
@@ -31,6 +31,9 @@ const CHUNK: usize = 64 * 1024;
 /// disconnect를 연달아 보내는 횟수. 일부가 유실돼도 상대가 자기 timeout까지 기다리지 않게 한다.
 /// 받는 쪽은 첫 disconnect에서 끊으므로 나머지는 token이 맞지 않아 버려진다.
 const DISCONNECT_REPEAT: usize = 10;
+/// sendmmsg 한 번에 넘기는 datagram 수 상한. 호출마다 주소와 헤더 배열을 스택에 이만큼 만든다.
+#[cfg(target_os = "linux")]
+const SENDMMSG_BATCH: usize = 64;
 
 /// 앱이 PeerSender로 net에 넘기는 것. 메시지와 flush가 한 채널로 와서 순서가 지켜진다.
 pub(crate) enum Out {
@@ -117,6 +120,41 @@ impl Socket {
         }
     }
 
+    /// 여러 peer에 갈 (주소, 패킷)을 보내고 비운다. Linux에서는 sendmmsg 한 번에 SENDMMSG_BATCH개까지 보내,
+    /// 시스템 호출의 고정 비용을 datagram마다가 아니라 묶음마다 낸다(X2-271).
+    #[cfg(target_os = "linux")]
+    async fn send_batch(&self, out: &mut Vec<(SocketAddr, Bytes)>) {
+        use std::os::fd::AsRawFd;
+        let fd = self.inner.as_raw_fd();
+        let mut sent = 0;
+        while sent < out.len() {
+            let rest = &out[sent..];
+            match self
+                .inner
+                .async_io(tokio::io::Interest::WRITABLE, || sendmmsg(fd, rest))
+                .await
+            {
+                Ok(n) => {
+                    self.sent.increment(n as u64);
+                    sent += n;
+                }
+                // sendmmsg는 첫 datagram이 실패할 때만 오류를 낸다. 그 datagram만 건너뛰고 나머지를 보낸다.
+                Err(e) => {
+                    warn!(peer = %rest[0].0, error = %e, "send failed");
+                    sent += 1;
+                }
+            }
+        }
+        out.clear();
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    async fn send_batch(&self, out: &mut Vec<(SocketAddr, Bytes)>) {
+        for (addr, packet) in out.drain(..) {
+            self.send(addr, [packet]).await;
+        }
+    }
+
     /// disconnect를 DISCONNECT_REPEAT번 연달아 보낸다. 받았는지 확인하지 않는다.
     async fn send_disconnect(&self, addr: SocketAddr, token: u64) {
         let packet = Control::Disconnect { token }.encode();
@@ -171,6 +209,72 @@ impl Disconnects {
             DisconnectReason::Replaced => &self.replaced,
             DisconnectReason::Shutdown => &self.shutdown,
             DisconnectReason::Error => &self.error,
+        }
+    }
+}
+
+/// packets 앞에서부터 SENDMMSG_BATCH개까지를 sendmmsg 한 번으로 보내고, 보낸 수를 돌려준다.
+#[cfg(target_os = "linux")]
+fn sendmmsg(fd: std::os::fd::RawFd, packets: &[(SocketAddr, Bytes)]) -> std::io::Result<usize> {
+    let n = packets.len().min(SENDMMSG_BATCH);
+    // SAFETY: 셋 다 모든 바이트가 0이어도 유효한 C 구조체다.
+    let mut addrs: [libc::sockaddr_storage; SENDMMSG_BATCH] = unsafe { std::mem::zeroed() };
+    let mut iovs: [libc::iovec; SENDMMSG_BATCH] = unsafe { std::mem::zeroed() };
+    let mut msgs: [libc::mmsghdr; SENDMMSG_BATCH] = unsafe { std::mem::zeroed() };
+    for (i, (addr, packet)) in packets[..n].iter().enumerate() {
+        let len = write_sockaddr(addr, &mut addrs[i]);
+        // sendmmsg는 iov_base를 읽기만 한다.
+        iovs[i] = libc::iovec {
+            iov_base: packet.as_ptr() as *mut libc::c_void,
+            iov_len: packet.len(),
+        };
+        let hdr = &mut msgs[i].msg_hdr;
+        hdr.msg_name = (&raw mut addrs[i]).cast();
+        hdr.msg_namelen = len;
+        hdr.msg_iov = &raw mut iovs[i];
+        hdr.msg_iovlen = 1;
+    }
+    // SAFETY: msgs[..n]가 가리키는 주소, iovec, 패킷은 이 호출이 끝날 때까지 살아 있다.
+    let sent = unsafe { libc::sendmmsg(fd, msgs.as_mut_ptr(), n as libc::c_uint, 0) };
+    if sent < 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(sent as usize)
+    }
+}
+
+/// addr를 C의 sockaddr로 storage에 쓰고 그 길이를 돌려준다.
+#[cfg(target_os = "linux")]
+fn write_sockaddr(addr: &SocketAddr, storage: &mut libc::sockaddr_storage) -> libc::socklen_t {
+    let storage: *mut libc::sockaddr_storage = storage;
+    match addr {
+        SocketAddr::V4(a) => {
+            let sin = libc::sockaddr_in {
+                sin_family: libc::AF_INET as libc::sa_family_t,
+                sin_port: a.port().to_be(),
+                // octets는 네트워크 바이트 순서다. 메모리에 그 순서대로 둔다.
+                sin_addr: libc::in_addr {
+                    s_addr: u32::from_ne_bytes(a.ip().octets()),
+                },
+                sin_zero: [0; 8],
+            };
+            // SAFETY: sockaddr_storage는 모든 sockaddr를 담을 크기와 정렬을 가진다.
+            unsafe { storage.cast::<libc::sockaddr_in>().write(sin) };
+            size_of::<libc::sockaddr_in>() as libc::socklen_t
+        }
+        SocketAddr::V6(a) => {
+            let sin6 = libc::sockaddr_in6 {
+                sin6_family: libc::AF_INET6 as libc::sa_family_t,
+                sin6_port: a.port().to_be(),
+                sin6_flowinfo: a.flowinfo(),
+                sin6_addr: libc::in6_addr {
+                    s6_addr: a.ip().octets(),
+                },
+                sin6_scope_id: a.scope_id(),
+            };
+            // SAFETY: 위와 같다.
+            unsafe { storage.cast::<libc::sockaddr_in6>().write(sin6) };
+            size_of::<libc::sockaddr_in6>() as libc::socklen_t
         }
     }
 }
@@ -249,6 +353,7 @@ pub async fn serve<F: Future>(
     let mut payloads = Vec::new(); // 앱에 올릴 (채널, payload)
     let mut sendable = Vec::new(); // poll이 채널에서 꺼낸 메시지
     let mut packets = Vec::new(); // poll이 만든 패킷
+    let mut outbox = Vec::new(); // flush와 tick에서 여러 peer의 패킷을 모아 send_batch로 한 번에 보낼 (주소, 패킷)
     let mut interval = tokio::time::interval(tick_interval);
     // 밀린 tick을 몰아서 돌면 tick당 예산이 무너진다.
     let mut large_interval = tokio::time::interval(large::LARGE_TICK);
@@ -364,18 +469,21 @@ pub async fn serve<F: Future>(
                     }
                 }
             }
-            Some((addr, token, out)) = out_rx.recv() => {
-                // 앱이 이전 연결의 tx로 보낸 메시지는 같은 주소의 새 연결로 보내지 않는다.
-                let Some(peer) = table.peers.get_mut(&addr).filter(|peer| peer.token == token) else {
-                    continue;
-                };
-                let flush = out.apply(peer);
-                if flush && peer.has_unflushed() {
-                    match peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets) {
-                        Ok(()) => socket.send(addr, packets.drain(..)).await,
-                        Err(reason) => failed.push((addr, reason)),
+            Some(first) = out_rx.recv() => {
+                for (addr, token, out) in batch(first, &mut out_rx) {
+                    // 앱이 이전 연결의 tx로 보낸 메시지는 같은 주소의 새 연결로 보내지 않는다.
+                    let Some(peer) = table.peers.get_mut(&addr).filter(|peer| peer.token == token) else {
+                        continue;
+                    };
+                    let flush = out.apply(peer);
+                    if flush && peer.has_unflushed() {
+                        match peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets) {
+                            Ok(()) => outbox.extend(packets.drain(..).map(|packet| (addr, packet))),
+                            Err(reason) => failed.push((addr, reason)),
+                        }
                     }
                 }
+                socket.send_batch(&mut outbox).await;
             }
             _ = interval.tick() => {
                 socket.tick_rcvbuf();
@@ -389,20 +497,22 @@ pub async fn serve<F: Future>(
                 }
                 for (addr, peer) in &mut table.peers {
                     match peer.poll(now, &mut send_buf, &mut sendable, &mut packets) {
-                        Ok(()) => socket.send(*addr, packets.drain(..)).await,
+                        Ok(()) => outbox.extend(packets.drain(..).map(|packet| (*addr, packet))),
                         Err(reason) => failed.push((*addr, reason)),
                     }
                 }
+                socket.send_batch(&mut outbox).await;
             }
             _ = large_interval.tick() => {
                 let now = Instant::now();
                 for (addr, peer) in &mut table.peers {
                     let acked = peer.poll_large(now, &mut send_buf, &mut packets);
-                    socket.send(*addr, packets.drain(..)).await;
+                    outbox.extend(packets.drain(..).map(|packet| (*addr, packet)));
                     if acked && events.send(Event::LargeAcked { peer: PeerId::Udp(*addr) }).is_err() {
                         return Ok(());
                     }
                 }
+                socket.send_batch(&mut outbox).await;
             }
             _ = &mut shutdown => {
                 // 남은 peer에 disconnect를 보내고, TCP처럼 앱에도 Disconnected를 보낸다 (ADR 0002).
@@ -2016,5 +2126,42 @@ mod tests {
             }
         ));
         handle.await.unwrap().unwrap();
+    }
+
+    /// 묶음이 sendmmsg 한 번의 상한(64)을 넘고 중간에 보낼 수 없는 datagram이 있어도,
+    /// 그 datagram만 빠지고 나머지는 받는 쪽마다 보낸 차례대로 간다.
+    #[tokio::test]
+    async fn send_batch_skips_a_failed_datagram_and_sends_the_rest() {
+        let socket = Socket::new(UdpSocket::bind("127.0.0.1:0").await.unwrap(), "test");
+        let a = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let b = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let (a_addr, b_addr) = (a.local_addr().unwrap(), b.local_addr().unwrap());
+        // IPv4 소켓은 IPv6 주소로 보낼 수 없다. 두 번째 sendmmsg 묶음의 가운데에 둔다.
+        let unsendable: SocketAddr = "[::1]:9".parse().unwrap();
+        let to = |i: u8| match i {
+            70 => unsendable,
+            _ if i.is_multiple_of(2) => a_addr,
+            _ => b_addr,
+        };
+        let mut out: Vec<_> = (0..150u8).map(|i| (to(i), Bytes::from(vec![i]))).collect();
+        socket.send_batch(&mut out).await;
+        assert!(out.is_empty());
+
+        let received = |socket: UdpSocket, count: usize| async move {
+            let mut got = Vec::new();
+            let mut buf = [0; 8];
+            for _ in 0..count {
+                let len = tokio::time::timeout(Duration::from_secs(1), socket.recv(&mut buf))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                got.extend_from_slice(&buf[..len]);
+            }
+            got
+        };
+        let evens: Vec<u8> = (0..150).step_by(2).filter(|&i| i != 70).collect();
+        let odds: Vec<u8> = (1..150).step_by(2).collect();
+        assert_eq!(received(a, evens.len()).await, evens);
+        assert_eq!(received(b, odds.len()).await, odds);
     }
 }
