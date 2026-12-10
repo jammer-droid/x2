@@ -280,8 +280,34 @@ class RunTest(unittest.TestCase):
         error, = [e for e in summary["evidence"] if e["kind"] == "error"]
         self.assertEqual((error["step"], error["request"]), (n, request))
         self.assertNotIn(str(n), summary["criteria"]["시간 제한"]["results"])
-        self.assertIn(request, (directory / "report.html").read_text())
+        report = (directory / "report.html").read_text()
+        self.assertIn(request, report)
+        if summary["kind"] == "capacity":
+            self.assertIn(f"{n}단계 · 요청 시간 초과", report)
+            self.assertNotIn("첫 위반", report)
+            if last := summary["answer"]["last_pass"]:
+                self.assertIn(f"{summary['steps'][last - 1]['quantity']}까지 통과, 최대 수량 미확정", report)
         return summary
+
+    def test_login_retries_a_connection_timeout_before_starting_steps(self):
+        self.env.timeout_path = "/login"
+        with mock.patch.object(runner, "urlopen", side_effect=[URLError(TimeoutError()), io.BytesIO(b"")]):
+            _, passed = self.summary(ONE_STEP)
+        self.assertTrue(passed)
+
+    def test_unity_error_body_timeout_reports_the_step_request(self):
+        self.env.timeout_path = "/map"
+        body = mock.Mock(closed=False, read=mock.Mock(side_effect=TimeoutError))
+        with mock.patch.object(runner, "urlopen", side_effect=HTTPError("http://localhost/map", 500, "error", {}, body)):
+            self.assert_request_timeout(ONE_STEP, "/map", ["실패"])
+
+    def test_zones_timeout_preserves_completed_wait_and_capacity_measurement(self):
+        self.env.timeout_path = "/zones"
+        scenario = ONE_STEP.replace('"verify"', '"capacity"').replace("[run]", '[run]\nquantity = "구역 수"').replace("hold = 0", "hold = 5")
+        with mock.patch.object(runner, "urlopen", side_effect=TimeoutError):
+            summary = self.assert_request_timeout(scenario, "/zones", ["실패"])
+        step, = summary["steps"]
+        self.assertEqual((step["elapsed"], step["quantity"]), (0.5, 1))
 
     def test_prometheus_timeout_before_the_first_clock_sample_writes_report(self):
         query = self.env.prometheus
@@ -292,7 +318,8 @@ class RunTest(unittest.TestCase):
                 return query(path, **params)
             return real_query(path, **params)
 
-        with mock.patch.object(self.env, "prometheus", prometheus), mock.patch.object(runner, "urlopen", side_effect=TimeoutError):
+        failures = [TimeoutError(), URLError(ConnectionRefusedError())]
+        with mock.patch.object(self.env, "prometheus", prometheus), mock.patch.object(runner, "urlopen", side_effect=failures):
             self.assert_request_timeout(SCENARIO, "time()", ["실패", "실행 안 됨"])
 
     def test_client_timeout_keeps_capacity_boundary_and_skips_remaining_steps(self):

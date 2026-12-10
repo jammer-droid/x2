@@ -141,12 +141,17 @@ class Client:
         deadline = time.time() + READY
         while True:
             try:
-                with request_timeout(path), urlopen(request, timeout=10) as r:
-                    return r.read().decode()
-            except HTTPError as e:
-                with e:
-                    if e.code not in (409, 503) or time.time() > deadline:
-                        raise ValueError(f"클라이언트 {method} {path}: {e.code} {e.read().decode()}") from None
+                with request_timeout(path):
+                    try:
+                        with urlopen(request, timeout=10) as r:
+                            return r.read().decode()
+                    except HTTPError as e:
+                        with e:
+                            if e.code not in (409, 503) or time.time() > deadline:
+                                raise ValueError(f"클라이언트 {method} {path}: {e.code} {e.read().decode()}") from None
+            except RequestTimeout:
+                if path != "/login" or time.time() > deadline:
+                    raise
             except (URLError, ConnectionError) as e:
                 if time.time() > deadline:
                     raise ValueError(f"클라이언트 {method} {path}: {e}") from None
@@ -422,8 +427,15 @@ def run(args):
         happened = set()
         failed = []  # 실행을 멈춘 단계에서 판정 기준을 어긴 (기준명, 단계 번호)들
         error = None
+
+        def log_step(n, step, **extra):
+            with (directory / "steps.jsonl").open("a") as f:
+                f.write(json.dumps({"step": n, **step, **extra}, ensure_ascii=False) + "\n")
+
         for n, (declared, step) in enumerate(zip(scenario["steps"], steps), 1):
             started = time.time()
+            if scenario["kind"] == "capacity":
+                step["quantity"] = None
             name, op, previous, value = WAIT.fullmatch(declared["wait"]).groups()
             target = float(value) + (instant(metrics[name]["expr"]) if previous else 0)
             start_offset = clock_offset()
@@ -456,7 +468,7 @@ def run(args):
                     if metrics[name]["expr"] != "bots_ready":
                         fulfilled, ready = sample("bots_ready")
                     met = ready == bot_target
-            elapsed = time.time() - requested
+            step["elapsed"] = round(time.time() - requested, 1)
             if met:
                 time.sleep(declared["hold"])
             end = time.time()
@@ -473,14 +485,17 @@ def run(args):
                 v = float(not met) if metric["expr"] == TIMEOUT else measure(metric["expr"], begin, end)
                 if v is not None and not math.isnan(v):
                     values[m] = v
-            step.update(elapsed=round(elapsed, 1), window=[at(begin), at(end)], values=values)
+            step.update(window=[at(begin), at(end)], values=values)
+            if scenario["kind"] == "capacity":
+                quantity = scenario["run"].get("quantity")
+                count = values.get(quantity) if quantity else instant("entities", end)
+                if count is not None:
+                    lt.require(count >= 0 and count.is_integer(), f"steps[{n}].quantity", f"{quantity or 'entities'}의 측정값은 0 이상의 정수여야 한다")
+                    step["quantity"] = int(count)
             if declared.get("charts"):
                 step["series"] = {m: [[at(t), v] for t, v in chart(metrics[m]["expr"], begin, end) if math.isfinite(v)] for m in declared["charts"]}
             zones = layout(end) if met else None
             zones_log = json.loads(client.call("GET", "/zones"))
-            if scenario["kind"] == "capacity":
-                quantity = scenario["run"].get("quantity")
-                count = values.get(quantity) if quantity else instant("entities", end)
             event = EVENTS.get(words[0]) if words and met else None
             requester = "클라이언트"
             if met and not event and drawn is not None and len(zones) != len(drawn):
@@ -504,12 +519,8 @@ def run(args):
                 if (timeout, n) not in failed:
                     failed.append((timeout, n))
             step["verdict"] = "통과" if met and all(verdicts) else "실패"
-            if scenario["kind"] == "capacity":
-                if count is None and step["verdict"] == "실패":
-                    step["quantity"] = None
-                else:
-                    lt.require(count is not None and count >= 0 and count.is_integer(), f"steps[{n}].quantity", f"{quantity or 'entities'}의 측정값은 0 이상의 정수여야 한다")
-                    step["quantity"] = int(count)
+            if scenario["kind"] == "capacity" and step["verdict"] == "통과":
+                lt.require(step["quantity"] is not None, f"steps[{n}].quantity", f"{quantity or 'entities'}의 측정값이 없다")
             cites = next((c for c in criteria if n in criteria[c].get("steps", [])), next(iter(criteria)))  # 근거가 받치는 기준
             if not met:
                 since = datetime.fromtimestamp(begin).astimezone().isoformat()
@@ -537,21 +548,19 @@ def run(args):
                 elif before is not False:
                     before = state
                 drawn = ids
-            with (directory / "steps.jsonl").open("a") as f:
-                f.write(json.dumps({"step": n, **step, "zones": zones_log}, ensure_ascii=False) + "\n")
-            print(f"{n}단계 {step['verdict']} · {declared['wait']} · {elapsed:.1f}초", flush=True)
+            log_step(n, step, zones=zones_log)
+            print(f"{n}단계 {step['verdict']} · {declared['wait']} · {step['elapsed']:.1f}초", flush=True)
             if failed:
                 break
     except RequestTimeout as e:
         if n is None:
             raise
-        step.update(elapsed=round(time.time() - started, 1), verdict="실패")
-        if scenario["kind"] == "capacity":
-            step["quantity"] = None
+        step["verdict"] = "실패"
+        if step["elapsed"] is None:
+            step["elapsed"] = round(time.time() - started, 1)
         error = {"kind": "error", "step": n, "request": str(e)}
         evidence.append(error)
-        with (directory / "steps.jsonl").open("a") as f:
-            f.write(json.dumps({"step": n, **step}, ensure_ascii=False) + "\n")
+        log_step(n, step)
     finally:
         if n is not None:
             finished = time.time() + (offsets[-1] if offsets else 0)
@@ -572,7 +581,7 @@ def run(args):
             continue
         try:
             series[m] = prometheus("query_range", query=metric["expr"].replace("$window", "5s"), start=t0, end=finished, step=1)
-        except RequestTimeout:
+        except OSError:
             if not error:
                 raise
             break  # Prometheus가 응답하지 않아도 이미 얻은 결과로 리포트를 쓴다.

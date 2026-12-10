@@ -492,15 +492,16 @@ def render(d, directory, definitions, events):
     boundary = []
     if d["kind"] == "capacity":
         last, first = answer["last_pass"], answer["first_failure"]
+        judged = all("criterion" in r for r in answer["reasons"])
         if last is None:
             headline = "최대 수량 판정 불가"
         else:
             count = num(steps[last - 1]["quantity"])
-            headline = f"최대 수량 {count}" if first else f"{count}까지 통과, 최대 수량 미확정"
+            headline = f"최대 수량 {count}" if first and judged else f"{count}까지 통과, 최대 수량 미확정"
         lead = f"<strong>{headline}</strong>"
-        if all("criterion" in r for r in answer["reasons"]):
+        if judged:
             reasons += " 위반." if first else " 통과."
-        boundary = [(n, title) for n, title in [(last, "마지막 통과"), (first, "첫 위반")] if n]
+        boundary = [(n, title) for n, title in [(last, "마지막 통과"), (first, "첫 위반" if judged else "요청 시간 초과")] if n]
     else:
         lead = badge(answer["verdict"])
         reasons += "."
