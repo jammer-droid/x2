@@ -35,6 +35,7 @@
 """
 
 import annotate
+from contextlib import contextmanager
 from datetime import datetime
 import json
 import lt
@@ -73,8 +74,22 @@ CAPTURES = {"화면": (0, 38, 1711, 1068), "클라이언트": CLIENT, "대시보
 CHROME = Path(tempfile.gettempdir()) / "x2-screen-chrome"
 
 
+class RequestTimeout(TimeoutError):
+    """시간 초과한 조회 식 또는 클라이언트 경로."""
+
+
+@contextmanager
+def request_timeout(request):
+    try:
+        yield
+    except (TimeoutError, URLError) as e:
+        if isinstance(e, URLError) and not isinstance(e.reason, TimeoutError):
+            raise
+        raise RequestTimeout(request) from e
+
+
 def prometheus(path, **params):
-    with urlopen(PROMETHEUS + path + "?" + urlencode(params), timeout=5) as r:
+    with request_timeout(params["query"]), urlopen(PROMETHEUS + path + "?" + urlencode(params), timeout=5) as r:
         return json.load(r)["data"]["result"]
 
 
@@ -126,7 +141,7 @@ class Client:
         deadline = time.time() + READY
         while True:
             try:
-                with urlopen(request, timeout=10) as r:
+                with request_timeout(path), urlopen(request, timeout=10) as r:
                     return r.read().decode()
             except HTTPError as e:
                 with e:
@@ -379,6 +394,7 @@ def run(args):
     client = Client(args.client, args.control, bot_log, *Screen.window)
     load = None  # 떠 있는 부하 전용 클라이언트
     captures = []  # 남긴 캡처의 상대 경로
+    n = None  # 준비 중의 오류는 단계 실패가 아니다.
     try:
         screen.open(client)
         if recording:
@@ -390,25 +406,28 @@ def run(args):
                 raise ValueError("소유 node의 zone_bound가 조회되지 않는다")
             time.sleep(0.5)
         offsets = []
+        t0 = time.time()  # 첫 시계 조회부터 실패하면 호스트 시각을 쓴다.
 
         def at(t):
             return round(t - t0, 1)  # 시각은 0.1초까지만 적는다. scrape 간격이 1초다.
 
-        steps, evidence = [], []
+        steps = [
+            dict(request=s.get("request"), wait=s["wait"], limit=s["limit"], measure=s["measure"], elapsed=None, window=None, values={}, verdict="실행 안 됨")
+            for s in scenario["steps"]
+        ]
+        evidence = []
         before = None  # 구역 배치가 처음 바뀌기 직전의 상태. 바뀐 뒤에는 False다. spawn 전의 수가 아니라 바뀌기 직전의 수를 그림에 싣는다.
         drawn = None  # 가장 최근에 읽은 구역 배치의 구역 번호들
         results = {name: {} for name in criteria}
         happened = set()
         failed = []  # 실행을 멈춘 단계에서 판정 기준을 어긴 (기준명, 단계 번호)들
-        for n, declared in enumerate(scenario["steps"], 1):
-            step = {"request": declared.get("request"), "wait": declared["wait"], "limit": declared["limit"], "measure": declared["measure"]}
-            steps.append(step)
-            if failed:
-                step.update(elapsed=None, window=None, values={}, verdict="실행 안 됨")
-                continue
+        error = None
+        for n, (declared, step) in enumerate(zip(scenario["steps"], steps), 1):
+            started = time.time()
             name, op, previous, value = WAIT.fullmatch(declared["wait"]).groups()
             target = float(value) + (instant(metrics[name]["expr"]) if previous else 0)
             start_offset = clock_offset()
+            offsets.append(start_offset)
             requested = time.time()
             begin = requested + start_offset
             if n == 1:
@@ -442,7 +461,7 @@ def run(args):
                 time.sleep(declared["hold"])
             end = time.time()
             end_offset = clock_offset()
-            offsets.extend((start_offset, end_offset))
+            offsets.append(end_offset)
             end += end_offset
             if recording:
                 recording.cues += [(requested if c["at"] == "요청" else fulfilled + REFRESH, c) for c in declared.get("captions", []) if met or c["at"] == "요청"]
@@ -458,6 +477,10 @@ def run(args):
             if declared.get("charts"):
                 step["series"] = {m: [[at(t), v] for t, v in chart(metrics[m]["expr"], begin, end) if math.isfinite(v)] for m in declared["charts"]}
             zones = layout(end) if met else None
+            zones_log = json.loads(client.call("GET", "/zones"))
+            if scenario["kind"] == "capacity":
+                quantity = scenario["run"].get("quantity")
+                count = values.get(quantity) if quantity else instant("entities", end)
             event = EVENTS.get(words[0]) if words and met else None
             requester = "클라이언트"
             if met and not event and drawn is not None and len(zones) != len(drawn):
@@ -482,8 +505,6 @@ def run(args):
                     failed.append((timeout, n))
             step["verdict"] = "통과" if met and all(verdicts) else "실패"
             if scenario["kind"] == "capacity":
-                quantity = scenario["run"].get("quantity")
-                count = values.get(quantity) if quantity else instant("entities", end)
                 if count is None and step["verdict"] == "실패":
                     step["quantity"] = None
                 else:
@@ -517,12 +538,23 @@ def run(args):
                     before = state
                 drawn = ids
             with (directory / "steps.jsonl").open("a") as f:
-                f.write(json.dumps({"step": n, **step, "zones": json.loads(client.call("GET", "/zones"))}, ensure_ascii=False) + "\n")
+                f.write(json.dumps({"step": n, **step, "zones": zones_log}, ensure_ascii=False) + "\n")
             print(f"{n}단계 {step['verdict']} · {declared['wait']} · {elapsed:.1f}초", flush=True)
-        if before:
-            evidence.append(before)
-        finished = time.time() + offsets[-1]
+            if failed:
+                break
+    except RequestTimeout as e:
+        if n is None:
+            raise
+        step.update(elapsed=round(time.time() - started, 1), verdict="실패")
+        if scenario["kind"] == "capacity":
+            step["quantity"] = None
+        error = {"kind": "error", "step": n, "request": str(e)}
+        evidence.append(error)
+        with (directory / "steps.jsonl").open("a") as f:
+            f.write(json.dumps({"step": n, **step}, ensure_ascii=False) + "\n")
     finally:
+        if n is not None:
+            finished = time.time() + (offsets[-1] if offsets else 0)
         if recording:
             recording.stop()
         screen.close()
@@ -532,19 +564,31 @@ def run(args):
         logs.terminate()
         log.close()
 
-    series = {
-        m: prometheus("query_range", query=metric["expr"].replace("$window", "5s"), start=t0, end=finished, step=1)
-        for m, metric in metrics.items()
-        if metric["expr"] != TIMEOUT
-    }
+    if before:
+        evidence.append(before)
+    series = {}
+    for m, metric in metrics.items():
+        if metric["expr"] == TIMEOUT:
+            continue
+        try:
+            series[m] = prometheus("query_range", query=metric["expr"].replace("$window", "5s"), start=t0, end=finished, step=1)
+        except RequestTimeout:
+            if not error:
+                raise
+            break  # Prometheus가 응답하지 않아도 이미 얻은 결과로 리포트를 쓴다.
     (directory / "metrics.json").write_text(json.dumps(series), encoding="utf-8")
     for c, criterion in criteria.items():
         judged = results[c].values()
         criterion.update(results=results[c], verdict="실패" if "실패" in judged else "통과" if judged else "판정 불가")
-    reasons = failed or [(c, int(max(r, key=int))) for c, r in results.items() if r]
-    answer = {"verdict": "실패" if failed else "통과", "reasons": [{"criterion": c, "step": n} for c, n in reasons]}
+    passed = not (failed or error)
+    if error:
+        reasons = [{"step": n}]
+    else:
+        judged = failed or [(c, int(max(r, key=int))) for c, r in results.items() if r]
+        reasons = [{"criterion": c, "step": i} for c, i in judged]
+    answer = {"verdict": "통과" if passed else "실패", "reasons": reasons}
     if scenario["kind"] == "capacity":
-        first = failed[0][1] if failed else None
+        first = None if passed else n
         answer.update(last_pass=(first or len(steps) + 1) - 1 or None, first_failure=first)
     commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
     summary = {
@@ -553,7 +597,7 @@ def run(args):
             "initial": f"{scenario['run']['initial']} (spawn 목록: {spawns})",
             "name": scenario["name"],
             "start": datetime.fromtimestamp(t0).astimezone().isoformat(timespec="milliseconds"),
-            "prometheus_offset_s": {"min": min(offsets), "max": max(offsets)},
+            "prometheus_offset_s": {"min": min(offsets), "max": max(offsets)} if offsets else None,
             "duration": math.ceil((finished - t0) * 10) / 10,
             "commit": commit,
             "vm": f"{vm['cpus']} CPU, {vm['memory'] / 2**30:g} GiB",
@@ -569,4 +613,4 @@ def run(args):
         "terms": scenario["terms"],
     }
     (directory / "run.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
-    return directory, not failed
+    return directory, passed

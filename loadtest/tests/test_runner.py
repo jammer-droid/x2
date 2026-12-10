@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 from urllib.parse import quote
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 
 HERE = Path(__file__).resolve().parent
@@ -150,14 +150,17 @@ class Environment:
             return [{"metric": {"zone": "0"}, "value": [0, "0"]}]
         return [{"metric": {}, "value": [params.get("time", self.prom_time()), str(v)]} for v in self.series.get(query, [])]
 
-    def run(self, scenario, record=False):
+    def run(self, scenario, record=False, cli=False):
         folder = Path(tempfile.mkdtemp(dir=self.folder))  # 실행 디렉터리 이름은 초 단위라 실행마다 저장소를 따로 둔다.
         path = folder / "시험.toml"
         path.write_text(scenario, encoding="utf-8")
         self.calls = []
+        client_call = runner.Client.call
 
         def call(client, method, path, **query):
             self.calls.append((method, path, query))
+            if path == getattr(self, "timeout_path", None):
+                return client_call(client, method, path, **query)
             if path == "/bots":
                 Path(self.client_cmd[self.client_cmd.index("-bots-log") + 1]).touch()
             return "[]"
@@ -178,6 +181,12 @@ class Environment:
             mock.patch.object(runner, "Screen", mock.Mock(return_value=self.screen, window=[])),
             mock.patch.object(runner, "time", self.clock),
         ):
+            if cli:
+                with mock.patch.object(sys, "argv", ["lt", "run", str(path), "--client", "client"]):
+                    try:
+                        lt.main()
+                    except SystemExit as exit:
+                        return next((folder / "loadtest/runs").iterdir()), exit.code
             return runner.run(SimpleNamespace(scenario=path, record=record, client="client", control=0, rmem_max=4194304))
 
 
@@ -261,6 +270,40 @@ class RunTest(unittest.TestCase):
                 cmd = self.env.client_cmd
                 self.assertEqual(Path(cmd[cmd.index("-bots") + 1]), self.env.repo / "target/release/bots")
                 self.assertIn("logs/bots.log", summary["files"])
+
+    def assert_request_timeout(self, scenario, request, verdicts):
+        directory, code = self.env.run(scenario, cli=True)
+        self.assertEqual(code, 1)
+        summary = json.loads((directory / "run.json").read_text())
+        self.assertEqual([s["verdict"] for s in summary["steps"]], verdicts)
+        n = verdicts.index("실패") + 1
+        error, = [e for e in summary["evidence"] if e["kind"] == "error"]
+        self.assertEqual((error["step"], error["request"]), (n, request))
+        self.assertNotIn(str(n), summary["criteria"]["시간 제한"]["results"])
+        self.assertIn(request, (directory / "report.html").read_text())
+        return summary
+
+    def test_prometheus_timeout_before_the_first_clock_sample_writes_report(self):
+        query = self.env.prometheus
+        real_query = runner.prometheus
+
+        def prometheus(path, **params):
+            if params["query"] == "zone_bound":
+                return query(path, **params)
+            return real_query(path, **params)
+
+        with mock.patch.object(self.env, "prometheus", prometheus), mock.patch.object(runner, "urlopen", side_effect=TimeoutError):
+            self.assert_request_timeout(SCENARIO, "time()", ["실패", "실행 안 됨"])
+
+    def test_client_timeout_keeps_capacity_boundary_and_skips_remaining_steps(self):
+        self.env.timeout_path = "/bots"
+        self.env.series["entities"] = [25]
+        scenario = SCENARIO.replace('kind = "verify"', 'kind = "capacity"').replace('wait = "구역 수 >=', 'request = "bots 50"\nwait = "구역 수 >=')
+        with mock.patch.object(runner, "urlopen", side_effect=URLError(TimeoutError())):
+            summary = self.assert_request_timeout(scenario + TIMEOUT_STEPS, "/bots", ["통과", "실패", "실행 안 됨", "실행 안 됨"])
+        self.assertEqual((summary["answer"]["last_pass"], summary["answer"]["first_failure"]), (1, 2))
+        self.assertEqual(summary["steps"][0]["quantity"], 25)
+        self.assertIsNone(summary["steps"][1]["quantity"])
 
     def test_timeout_stops_the_run_whatever_the_timeout_criterion_covers(self):
         timed_out = SCENARIO + TIMEOUT_STEPS
