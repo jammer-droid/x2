@@ -10,7 +10,7 @@ terms = ["최대 수량", "봇", "봇 발생기", "spawn", "전체 entity 수", 
 [run]
 limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB, hub·gw·node와 호스트의 봇 발생기·Unity의 UDP 수신 버퍼 4 MiB. 봇 발생기는 호스트에서 돈다"
 initial = "구역 하나, 소유 node 하나, 대기 node 둘. 컨트롤러 끔. spawn 목록(spawns.bin)의 NPC와 몬스터"
-spawn = "봇 발생기가 봇 10개를 붙인 뒤, 부하 전용 클라이언트가 단계마다 NPC 1000개를 16곳에 나눠 spawn 요청"
+spawn = "봇 발생기가 봇 10개를 붙인 뒤, 부하 전용 클라이언트가 단계마다 NPC 1000개를 16곳에 나눠 spawn 요청. 곳마다 1칸 간격 격자에 놓아, NPC가 Unity의 spawn(반경 40칸에 흩음)보다 빽빽하게 모인다"
 
 [metrics."구역 수"]
 # hub가 정한 구역 배치의 구역 수. 은퇴한 node의 시계열이 Prometheus에 남아도 더 세지 않는다(X2-255).
