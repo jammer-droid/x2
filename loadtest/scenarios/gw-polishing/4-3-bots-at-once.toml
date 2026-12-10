@@ -1,0 +1,81 @@
+# 시나리오 4-3: 봇 125개를 한 단계로 요청한다(X2-269).
+# 4-1과 같은 자리에 봇을 놓되 25개씩 늘리지 않는다. 261210_1804에서는 이 요청 뒤 60초 동안 봇 동접이 0이었고 모든 클라이언트가 Timeout으로 끊겼다.
+name = "시나리오 4-3: 봇 125개를 한 번에 붙이기"
+question = "봇 125개를 한 번에 요청하면 60초 안에 모두 붙고, 그 뒤 30초 동안 gw가 클라이언트를 Timeout으로 끊지 않는가?"
+kind = "verify"
+terms = ["봇", "봇 발생기", "사냥터", "NPC", "구역", "판정 기준", "대기 조건", "측정 구간"]
+
+[run]
+spawns = "spawns-crowd.bin"
+bots_at = [495, 463]
+bots_ground = 7
+limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB. UDP 수신 버퍼 4 MiB. 봇 발생기는 호스트에서 돈다"
+initial = "구역 하나, 소유 node 하나, 대기 node 둘. 컨트롤러 끔. 마을마다 NPC 100개. 맵 끔"
+spawn = "Unity가 사냥터 7 둘레 반경 40에 봇 125개를 한 번에 놓고, 모든 봇이 사냥터 7로 간다"
+
+[metrics."봇 동접"]
+expr = "bots_ready"
+unit = "개"
+aggregation = "마지막"
+target = "봇 발생기"
+
+[metrics."대기 조건 초과"]
+expr = "elapsed > limit"
+unit = "회"
+aggregation = "합계"
+target = "단계"
+
+[metrics."gw가 Timeout으로 끊은 클라이언트"]
+expr = 'sum(increase(disconnects_total{process="gw",link="client",reason="Timeout"}[$window]))'
+unit = "회"
+aggregation = "증가"
+target = "gw → 클라이언트"
+
+[metrics."gw CPU"]
+expr = 'rate(process_cpu_seconds_total{process="gw"}[$window]) * 100'
+unit = "%"
+aggregation = "평균"
+target = "gw"
+
+[metrics."gw 송신 큐"]
+expr = 'max_over_time(send_queue_len{process="gw",link="client"}[$window])'
+unit = "개"
+aggregation = "최대"
+target = "gw 앱 → 클라이언트 링크"
+
+# Data 패킷이 아닌 datagram이다. ack 전용 패킷과 Large(맵) 조각이 든다.
+[metrics."gw가 보낸 ack 전용·Large datagram"]
+expr = 'sum(rate(datagrams_sent_total{process="gw",link="client"}[$window])) - sum(rate(data_packets_sent_total{process="gw",link="client"}[$window]))'
+unit = "개/초"
+aggregation = "평균"
+target = "gw → 클라이언트"
+
+[metrics."gw 메모리"]
+expr = 'max_over_time(process_resident_memory_bytes{process="gw"}[$window]) / 2^20'
+unit = "MiB"
+aggregation = "최대"
+target = "gw"
+
+[criteria."시간 제한"]
+metric = "대기 조건 초과"
+op = "="
+threshold = 0
+
+[criteria."Timeout 끊김"]
+metric = "gw가 Timeout으로 끊은 클라이언트"
+op = "="
+threshold = 0
+
+[[steps]]
+request = "bots 125"
+wait = "봇 동접 = 125"
+limit = 60
+hold = 5
+measure = "단계 전체"
+charts = ["봇 동접", "gw 송신 큐"]
+
+[[steps]]
+wait = "봇 동접 = 125"
+limit = 10
+hold = 30
+measure = "단계 전체"
