@@ -85,12 +85,9 @@ class ReportTest(unittest.TestCase):
         self.assertIn("7단계 · 마지막 통과", text)
         self.assertIn("8단계 · 첫 위반", text)
         self.assertNotIn("실행 판정", text)
-        self.assertIn("8단계 215–240초: 4.1 % 실패", text)
+        self.assertIn("8단계 215–240초: 4.1% 실패", text)
         self.assertEqual(self.rows["단계"], 9)
         self.assertEqual(self.html.count('<polyline class="warn"'), 2)
-        self.assertIn("node CPU (평균 · % · node)", text)
-        self.assertIn("frame 시간 (평균 · ms · 클라이언트)", text)
-        self.assertEqual(self.rows["참고 관측"], 7)
         self.assertIn("받아들인 Update의 비율 (최저 · hub) >= 0.99", text)
         self.assertIn("Update 비율 하한 (최저 0.981)", text)
 
@@ -116,7 +113,8 @@ class ReportTest(unittest.TestCase):
                 del criterion["results"]["8"]
 
         text = self.render("s2", timeout)
-        self.assertIn("참고 관측 · 판정에 쓰지 않는다지표7단계 185–210초—", text)
+        self.assertEqual(self.headline, "최대 수량 1,424")
+        self.assertIn("8단계 · 첫 위반", text)
 
     def test_automatic_splits_use_event_rows_instead_of_four_maps(self):
         text = self.render("auto-split")
@@ -126,14 +124,13 @@ class ReportTest(unittest.TestCase):
         self.assertNotIn("요청한 쪽", text)
         self.assertEqual(self.html.count('<rect class="box"'), 5)
 
-    def test_simultaneous_events_keep_their_criteria(self):
+    def test_simultaneous_events_are_both_listed(self):
         def change(d):
             split = next(e for e in d["evidence"] if e.get("event") == "분할")
-            split["criterion"] = "분할 후 구역 수"
-            d["evidence"].append(dict(split, event="수량 확인", criterion="entity 수 보존"))
+            d["evidence"].append(dict(split, event="수량 확인"))
 
         text = self.render("auto-split", change)
-        self.assertIn("18초분할구역 0 → 구역 1, 22분할 후 구역 수", text)
+        self.assertIn("18초분할구역 0 → 구역 1, 22", text)
         self.assertIn("18초수량 확인", text)
 
     def test_changed_criteria_and_steps(self):
@@ -143,7 +140,7 @@ class ReportTest(unittest.TestCase):
 
         text = self.render("s1-pass", change)
         self.assertIn("10회 미만", text)
-        self.assertIn("< 10 회", text)
+        self.assertIn("< 10회", text)
         self.assertIn("회복 확인", text)
         self.assertEqual((self.rows["판정 기준"], self.rows["단계"]), (5, 7))
 

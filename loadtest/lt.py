@@ -28,8 +28,8 @@
 • files는 남긴 원본의 상대 경로, terms는 GLOSSARY.md의 표제어다. 없는 파일은 링크하지
   않고 정의는 처음 나온 자리에서만 연결해, 리포트마다 다른 풀이가 생기지 않게 한다.
   캡처는 captures/<단계 번호>-<대상>.png다.
-• report.html은 한 컬럼이다. 펼쳐 보이는 것은 질문, 답, 측정 조건, 판정과 그 근거(구역 배치의 변화, 사건,
-  어긴 지표의 시간 흐름, 멈춘 단계)다. 참고 관측, 모든 단계의 값, 캡처와 단계 그래프, 용어는 판정에 쓰지 않거나 run.json에 다 있어 접어 둔다.
+• report.html은 한 컬럼이고 사람이 확인할 요약만 싣는다: 질문, 답, 측정 조건, 판정과 그 근거(구역 배치의 변화, 사건,
+  어긴 지표의 시간 흐름, 멈춘 단계). 판정에 쓰지 않은 측정값은 run.json과 metrics.json에 있어 싣지 않는다. 단계, 캡처와 단계 그래프, 용어는 접어 둔다.
   kind가 양식을 고른다: verify는 기준마다 판정한 단계의 값을, capacity는 마지막 통과와 첫 위반을 나란히 싣는다.
 """
 
@@ -253,7 +253,7 @@ main{max-width:1200px;margin:auto;padding:2.5rem 2rem 5rem}h1{font-size:1.65rem;
 .meta,small,figcaption{color:var(--muted);font-size:.83rem}summary{cursor:pointer;color:var(--muted)}details td{white-space:nowrap}
 figure{margin:.8rem 0}svg{display:block;width:100%;max-height:215px}svg text{font:12px sans-serif;fill:var(--ink)}.box{fill:none;stroke:#756f65}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.86rem;font-variant-numeric:tabular-nums}td,th{text-align:left;vertical-align:top;padding:.45rem .6rem;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:500}
-a{color:inherit;text-underline-offset:3px}.term{cursor:help;text-decoration-style:dotted}
+a{color:inherit;text-underline-offset:3px}.term{cursor:help;text-decoration-style:dotted}.fail{color:var(--fail)}
 .maps{display:flex;gap:1rem}.maps figure{width:200px;min-width:0}#definition{position:fixed;inset:auto;margin:0;max-width:22rem;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:.75rem 1rem;font-size:.9rem}
 polyline{fill:none;stroke:#8b8479;stroke-width:1.8}polyline.warn,circle.warn{stroke:var(--fail);stroke-width:3}circle.warn{fill:var(--fail)}.ref{stroke:#8b8479;stroke-dasharray:3 3}
 pre{border:1px solid var(--line);padding:1rem;overflow:auto}dt{font-weight:600}dd{margin:0 0 .6rem}details{margin:1rem 0}img{display:block;max-width:100%}
@@ -279,11 +279,18 @@ def h(value):
 
 
 def num(value):
-    return f"{value:,}" if isinstance(value, int) else f"{value:,.6g}"
+    """정수는 그대로, 나머지는 크기에 맞춰 소수 자리를 줄인다. 100 이상은 정수, 1 미만은 소수 넷째 자리까지다."""
+    if isinstance(value, int):
+        return f"{value:,}"
+    size = abs(value)
+    text = f"{value:,.{0 if size >= 100 else 1 if size >= 10 else 2 if size >= 1 else 4}f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return "0" if text == "-0" else text
 
 
 def badge(verdict):
-    return f"<strong>{verdict}</strong>"
+    return f'<strong class="fail">{verdict}</strong>' if verdict == "실패" else f"<strong>{verdict}</strong>"
 
 
 def table(title, heads, rows):
@@ -346,7 +353,7 @@ def layout_picture(e):
             shapes.append(f'<text x="{x + 4:g}" y="{y + 16:g}">{zone}</text><text x="{x + 4:g}" y="{y + 37:g}" style="font-size:18px">{count}</text>')
         else:
             legend.append(f"{zone}: {count}")
-    caption = f"{e['step']}단계 · {num(e['at'])}초 · {h(e['criterion'])}"
+    caption = f"{e['step']}단계 · {num(e['at'])}초"
     return (
         f'<figure><figcaption>{caption}</figcaption><svg viewBox="-1 -1 192 192" role="img" aria-label="{caption}">'
         + "".join(shapes)
@@ -390,20 +397,12 @@ def layout_evidence(evidence, reasons):
         rows.append(
             (
                 t,
-                [
-                    f"{n}단계 · {num(t)}초",
-                    event_name(event) if event else "구역 배치",
-                    f"구역 {ids(old - new)} → 구역 {ids(new - old)}",
-                    len(new),
-                    h((event or after)["criterion"]),
-                ],
+                [f"{n}단계 · {num(t)}초", event_name(event) if event else "구역 배치", f"구역 {ids(old - new)} → 구역 {ids(new - old)}", len(new)],
             )
         )
-    rows.extend((t, [f"{n}단계 · {num(t)}초", event_name(e), "—", "—", h(e["criterion"])]) for (n, t), group in events.items() for e in group)
+    rows.extend((t, [f"{n}단계 · {num(t)}초", event_name(e), "—", "—"]) for (n, t), group in events.items() for e in group)
     if rows:
-        out += "<h2>사건</h2>" + table(
-            "사건", ["시각", "사건", "바뀐 구역", "구역 수", "판정 기준"], (row for _, row in sorted(rows, key=lambda item: item[0]))
-        )
+        out += "<h2>사건</h2>" + table("사건", ["시각", "사건", "바뀐 구역", "구역 수"], (row for _, row in sorted(rows, key=lambda item: item[0])))
     return out
 
 
@@ -473,7 +472,8 @@ def render(d, directory, definitions, events):
         return quantity(steps[n - 1]["values"][m], m)
 
     def quantity(v, m):
-        return f"{num(v)} {h(metrics[m]['unit'])}".rstrip()
+        unit = metrics[m]["unit"]  # 한글 단위와 %는 숫자에 붙이고, ms나 MiB는 띄운다.
+        return num(v) + (" " if unit[:1].isascii() and unit[:1].isalpha() else "") + h(unit)
 
     facts = []
     for r in answer["reasons"]:
@@ -483,9 +483,12 @@ def render(d, directory, definitions, events):
             continue
         n, name = r["step"], r["criterion"]
         c = criteria[name]
+        m = c["metric"]
         fact = f"{n}단계 {h(name)}"
-        if str(n) in c["results"]:
-            m = c["metric"]
+        if metrics[m]["expr"] == "elapsed > limit" and c["results"].get(str(n)) == "실패":
+            s = steps[n - 1]
+            fact += f" (대기 조건 미충족: {h(s['wait'])} · 제한 {num(s['limit'])}초)"
+        elif str(n) in c["results"]:
             fact += f" ({h(metrics[m]['aggregation'])} {value(n, m)})"
         facts.append(fact)
     reasons = ", ".join(facts)
@@ -540,7 +543,12 @@ def render(d, directory, definitions, events):
         elif c.get("event") and c["event"] not in events:
             measured = [f"{h(c['event'])}이 일어나지 않음"]
         else:
-            measured = ["<br>".join(result(int(n)) for n in c["results"])]
+            judged_steps = [int(n) for n in c["results"]]
+            same = set(c["results"].values()) == {"통과"} and len({steps[n - 1]["values"][m] for n in judged_steps}) == 1
+            if len(judged_steps) > 3 and same:  # 값이 같은 통과가 줄줄이 이어지면 한 줄로 줄인다.
+                measured = [f"{len(judged_steps)}개 단계 모두 {value(judged_steps[0], m)}"]
+            else:
+                measured = ["<br>".join(result(n) for n in judged_steps)]
         rows.append([h(name), description, *measured, badge(c["verdict"])])
     columns = []
     for n, title in boundary:
@@ -548,17 +556,7 @@ def render(d, directory, definitions, events):
         measured = "수량 미측정" if count is None else f"{num(count)}개"
         columns.append(f"{n}단계 · {title}<br>{measured}")
     body += "<h2>판정</h2>" + table("판정 기준", ["판정 기준", "대상과 기준값", *(columns or ["측정값"]), "기준 판정"], rows) + evidence
-    judged = {(int(n), c["metric"]) for c in criteria.values() for n in c["results"]}
-    observed = {(n, m) for n, s in enumerate(steps, 1) for m in s["values"] if (n, m) not in judged}
-    if boundary:
-        heads = ["지표", *(window(n) for n, _ in boundary)]
-        rows = [[label(m), *(value(n, m) if (n, m) in observed else "—" for n, _ in boundary)] for m in metrics if any((n, m) in observed for n, _ in boundary)]
-    else:
-        heads = ["지표", "측정 구간", "측정값"]
-        rows = [[label(m), window(n), value(n, m)] for n, m in sorted(observed)]
-    if rows:
-        body += fold("참고 관측 · 판정에 쓰지 않는다", table("참고 관측", heads, rows))
-    heads = ["단계", "요청", "대기 조건", "걸린 시간 / 제한", "측정 구간", *(label(m) for m in metrics), "단계 판정"]
+    heads = ["단계", "요청", "대기 조건", "걸린 시간 / 제한", "측정 구간", "단계 판정"]
     steps_table = table(
         "단계",
         heads,
@@ -569,13 +567,12 @@ def render(d, directory, definitions, events):
                 h(s["wait"]),
                 (num(s["elapsed"]) + "초" if s["elapsed"] is not None else "—") + f" / {num(s['limit'])}초",
                 window(n),
-                *(value(n, m) if m in s["values"] else "—" for m in metrics),
                 badge(s["verdict"]),
             ]
             for n, s in enumerate(steps, 1)
         ),
     )
-    body += fold("단계 · 모든 측정값", steps_table)
+    body += fold("단계", steps_table)
     pictures = defaultdict(str)  # 단계 번호 → 그 단계의 캡처와 그래프
     for p in d["files"]:
         if (m := re.fullmatch(r"captures/([0-9]+)-(.+)\.png", p)) and (directory / p).exists():
