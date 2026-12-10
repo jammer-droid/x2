@@ -227,10 +227,12 @@ class RunTest(unittest.TestCase):
     def test_unity_permanent_error_returns_its_body_without_retry(self):
         client = runner.Client.__new__(runner.Client)
         client.url = "http://localhost"
-        message = "봇 실행 파일이 없음"
-        error = HTTPError(client.url, 500, "Internal Server Error", {}, io.BytesIO(message.encode()))
-        with mock.patch.object(runner, "urlopen", side_effect=[error]), self.assertRaisesRegex(ValueError, message):
-            client.call("POST", "/bots", total=0)
+        for path, code, message in [("/bots", 500, "봇 실행 파일이 없음"), ("/spawn", 409, "gw 연결 끊김")]:
+            with self.subTest(path=path):
+                error = HTTPError(client.url + path, code, "error", {}, io.BytesIO(message.encode()))
+                with mock.patch.object(runner, "urlopen", side_effect=[error]) as send, self.assertRaisesRegex(ValueError, message):
+                    client.call("POST", path)
+                send.assert_called_once()
 
     def test_wrong_scenario_leaves_environment_alone(self):
         with self.assertRaises(ValueError):

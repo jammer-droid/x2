@@ -169,8 +169,9 @@ class Client:
                             return r.read().decode()
                     except HTTPError as e:
                         with e:
-                            if e.code not in (409, 503) or time.time() > deadline:
-                                raise ValueError(f"클라이언트 {method} {path}: {e.code} {e.read().decode()}") from None
+                            reason = e.read().decode()
+                            if e.code not in (409, 503) or (e.code == 409 and reason == "gw 연결 끊김") or time.time() > deadline:
+                                raise ValueError(f"클라이언트 {method} {path}: {e.code} {reason}") from None
             except RequestTimeout:
                 if path != "/login" or time.time() > deadline:
                     raise
