@@ -3,14 +3,12 @@ use x2::world::View;
 
 use crate::combat::REACH;
 use crate::map::ground_bounds;
-use crate::movement::{Movement, SPEED, WORLD, toward, try_step};
+use crate::movement::{
+    BODY_SIZE, MONSTER_SPEED, Movement, NPC_SPEED, SPEED, WORLD, toward, try_step,
+};
 use crate::proto::{Direction, MonsterAttack, Player, player::Kind as EntityKind};
 use crate::visualizer::{NPC_ROAM, xorshift};
 
-/// NPC가 걷는 속도
-pub(crate) const NPC_SPEED: f32 = 2.0;
-/// 몬스터가 걷는 속도
-const MONSTER_SPEED: f32 = 1.5;
 /// NPC와 몬스터가 대상을 찾고 쫓는 거리. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다.
 const CHASE_RANGE: f32 = 6.0;
 /// 쫓는 몬스터는 플레이어와 가로세로 모두 이 칸 수 안이면 멈춘다.
@@ -31,11 +29,14 @@ pub(crate) fn decide(
     let (x, y) = from;
     let dt = SIM_TICK.as_secs_f32();
     let mut stride = SPEED * dt;
-    let mut movement = Movement::Player(id);
+    let mut movement = Movement {
+        id,
+        size: BODY_SIZE,
+        bounds: WORLD,
+    };
     let walking = player.direction();
     if let Some(EntityKind::Npc(npc)) = &mut player.kind {
         stride = NPC_SPEED * dt;
-        movement = Movement::Npc(id);
         let open = |direction| try_step(from, direction, stride, movement, view).is_some();
         if let Some(patrol) = &mut npc.patrol {
             let path = &crate::map::ROUTES[patrol.route as usize];
@@ -89,9 +90,9 @@ pub(crate) fn decide(
             }
         }
     }
-    let mut attack_if_stopped = None;
+    let mut attack_if_stopped = false;
     if let Some(EntityKind::Monster(monster)) = &mut player.kind {
-        movement = Movement::Monster(WORLD);
+        movement.size = monster.species().spec().body_size;
         stride = MONSTER_SPEED * dt;
         let chased = match monster.target {
             Some(target) => view
@@ -108,10 +109,19 @@ pub(crate) fn decide(
             let in_range = dx * dx + dy * dy <= spec.radius * spec.radius;
             stride = if in_range && spec.attack() != MonsterAttack::Melee {
                 0.
+            } else if !in_range && spec.attack() == MonsterAttack::Melee && dx != 0. && dy != 0. {
+                // 몸의 모서리에서 공격 거리 밖에 멈추지 않도록 가까운 축부터 맞춘다.
+                let (ax, ay) = if dx.abs() < dy.abs() {
+                    (dx, 0.)
+                } else {
+                    (0., dy)
+                };
+                player.direction = heading(ax, ay) as i32;
+                stride.min(ax.abs() + ay.abs())
             } else {
                 (dx.abs().max(dy.abs()) - HOLD).clamp(0.0, stride)
             };
-            attack_if_stopped = Some(in_range);
+            attack_if_stopped = in_range;
         } else {
             monster.target = None;
             let ground = ground_bounds(monster.ground);
@@ -119,7 +129,7 @@ pub(crate) fn decide(
             if (gx, gy) != (x, y) {
                 player.direction = heading(gx - x, gy - y) as i32;
             } else {
-                movement = Movement::Monster(ground);
+                movement.bounds = ground;
                 wander(
                     &mut player.direction,
                     &mut monster.ticks,
@@ -133,13 +143,9 @@ pub(crate) fn decide(
         player.facing = player.direction;
     }
     let to = try_step(from, player.direction(), stride, movement, view).unwrap_or(from);
-    if to == from
-        && let Some(in_range) = attack_if_stopped
-    {
+    if to == from && attack_if_stopped {
         player.direction = Direction::None as i32;
-        if in_range {
-            return Action::PrepareStrike;
-        }
+        return Action::PrepareStrike;
     }
     Action::Step(to)
 }
