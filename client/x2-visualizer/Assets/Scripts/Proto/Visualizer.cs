@@ -464,7 +464,7 @@ namespace X2.Visualizer {
     public const int PlacingFieldNumber = 16;
     private bool placing_;
     /// <summary>
-    /// 클라이언트가 spawn했거나 되살아난 플레이어가 아직 겹치지 않는 자리에 서지 않았다. 서 있는 자리가 비었다고 본 step이 지운다
+    /// spawn했거나 되살아난 캐릭터가 자기 자리에서 놓기를 끝내기를 기다린다
     /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]

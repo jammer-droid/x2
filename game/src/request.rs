@@ -58,7 +58,6 @@ pub(crate) fn spawn(x: f32, y: f32, content: Bytes, from_client: bool, nickname:
         Player {
             facing: Direction::Down as i32,
             sprite: request.sprite,
-            placing: true,
             ..Default::default()
         }
     };
@@ -68,6 +67,7 @@ pub(crate) fn spawn(x: f32, y: f32, content: Bytes, from_client: bool, nickname:
         Some(EntityKind::Item(_) | EntityKind::Projectile(_))
     ) {
         player.hp = player.max_hp();
+        player.placing = true;
     }
     player
 }

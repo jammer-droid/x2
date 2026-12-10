@@ -30,7 +30,7 @@ pub struct Player {
     /// 이번 tick의 피해를 모두 받은 뒤 살아 있으면 더할 HP
     #[prost(uint32, tag = "15")]
     pub pending_heal: u32,
-    /// 클라이언트가 spawn했거나 되살아난 플레이어가 아직 겹치지 않는 자리에 서지 않았다. 서 있는 자리가 비었다고 본 step이 지운다
+    /// spawn했거나 되살아난 캐릭터가 자기 자리에서 놓기를 끝내기를 기다린다
     #[prost(bool, tag = "16")]
     pub placing: bool,
     /// 비었으면 플레이어다

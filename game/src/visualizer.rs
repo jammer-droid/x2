@@ -70,9 +70,13 @@ impl Game for Visualizer {
             crate::projectile::step(shot, facing, x, y, view, out);
             return;
         }
+        let start = (*x, *y);
         let skip = combat::step(id, x, y, player, view, out);
-        if player.placing && player.hp > 0 {
-            ((*x, *y), player.placing) = crate::movement::place(id, (*x, *y), view);
+        if player.placing
+            && (*x, *y) == start
+            && let Some((size, _)) = crate::movement::body(player)
+        {
+            ((*x, *y), player.placing) = crate::movement::place(id, start, size, view);
         }
         if skip {
             return;
@@ -1821,6 +1825,58 @@ mod tests {
         assert!(player.0 > START.0 as f32);
     }
 
+    #[test]
+    fn respawning_home_and_patrol_npcs_and_monsters_clear_an_occupied_destination() {
+        let home = Npc {
+            home_x: 520.,
+            home_y: 400.,
+            seed: 3,
+            ..Default::default()
+        };
+        let patrol = Npc {
+            patrol: Some(map::nearest_patrol(520., 400.)),
+            ..Default::default()
+        };
+        for kind in [
+            EntityKind::Npc(home),
+            EntityKind::Npc(patrol),
+            EntityKind::Monster(Monster {
+                species: MonsterSpecies::WorldBoss as i32,
+                ground: 7,
+                seed: 7,
+                ..Default::default()
+            }),
+        ] {
+            let mut dead = (
+                520.,
+                400.,
+                Player {
+                    kind: Some(kind),
+                    ..Default::default()
+                },
+            );
+            let mut destination = dead.clone();
+            step(&mut Visualizer, &mut destination, 100);
+            let standing = [(
+                42,
+                destination.0,
+                destination.1,
+                Player {
+                    hp: MAX_HP,
+                    ..Default::default()
+                },
+            )];
+            for tick in 100..=102 {
+                step_among(&mut Visualizer, 7, &mut dead, &standing, tick);
+            }
+            let distance = (dead.0 - destination.0)
+                .abs()
+                .max((dead.1 - destination.1).abs());
+            assert!(distance >= if dead.2.is_monster() { 1.5 } else { 1. });
+            assert!(!dead.2.placing);
+        }
+    }
+
     /// 시작 지점에 다른 플레이어가 서 있으면, 같은 tick에 되살아나는 두 플레이어는 그 플레이어와도 서로와도 겹치지 않는 자리에 선다.
     #[test]
     fn players_respawning_at_an_occupied_start_stand_apart() {
@@ -1844,12 +1900,14 @@ mod tests {
                     ..Default::default()
                 },
             );
+            step_among(&mut game, id, &mut dead, &[], 100);
+            assert_eq!((dead.0, dead.1), start);
             step_among(
                 &mut game,
                 id,
                 &mut dead,
                 std::slice::from_ref(&standing),
-                100,
+                101,
             );
             assert_eq!(dead.2.hp, MAX_HP);
             (dead.0, dead.1)
@@ -1859,6 +1917,39 @@ mod tests {
             assert!((x - start.0).abs().max((y - start.1).abs()) >= 1.);
         }
         assert_ne!(placed[0], placed[1]);
+    }
+
+    #[test]
+    fn client_and_file_spawns_place_npcs_and_monsters_off_standing_characters() {
+        let standing = [(
+            42,
+            520.,
+            400.,
+            Player {
+                hp: MAX_HP,
+                ..Default::default()
+            },
+        )];
+        let boss = Player {
+            kind: Some(EntityKind::Monster(Monster {
+                species: MonsterSpecies::WorldBoss as i32,
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        for (content, client, separation) in [
+            (npc_request(), true, 1.),
+            (npc_request(), false, 1.),
+            (boss.encode_to_vec().into(), false, 1.5),
+        ] {
+            let mut new = (
+                520.,
+                400.,
+                Visualizer.spawn(520., 400., content, client, String::new()),
+            );
+            step_among(&mut Visualizer, 7, &mut new, &standing, 100);
+            assert!((new.0 - 520.).abs().max((new.1 - 400.).abs()) >= separation);
+        }
     }
 
     /// 클라이언트가 spawn한 플레이어는 다른 entity와 겹치면 빈 자리로 옮기고, 서 있는 자리가 빈 것을 본 step에서 놓기를 마친다.
