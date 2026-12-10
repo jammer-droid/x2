@@ -1,14 +1,20 @@
-name = "시나리오 5: 구역 하나의 최대 봇 수"
-question = "마을마다 NPC 100개가 있는 구역 하나에서 봇을 몇 개까지 유지하며, 어느 자리가 먼저 한계에 닿는가?"
+# 시나리오 3-2: 봇을 모두 사냥터 하나에 모은다. 관심 범위(ADR 0031)로도 송신이 줄지 않는 경우라, X2-108 전과 뒤에 같은 파일로 돌려 견준다.
+# 사냥터 7(월드 보스, 6×6)은 시작 마을 바로 북쪽이고, 관심 범위의 절반 폭 20보다 작아 봇마다 다른 봇을 모두 받는다.
+# 관측용 Unity는 운영자 입구로 월드 전체를 받는다(X2-246). 맵을 켜 두고 단계마다 클라이언트를 찍어 봇이 사냥터 7에 모였는지 보고, 구역 줄의 entity 수를 `구역 entity 수`와 견준다.
+name = "시나리오 3-2: 한곳에 모인 봇"
+question = "마을마다 NPC 100개가 있는 구역 하나에서 봇을 모두 한곳에 모으면, 봇을 몇 개까지 유지하며, 단계마다 봇 하나가 받은 상태, gw 송신, gw CPU는 얼마인가?"
 kind = "capacity"
-terms = ["최대 수량", "봇", "봇 발생기", "spawn", "예산을 넘긴 tick", "판정 기준", "대기 조건"]
+terms = ["최대 수량", "NPC", "구역", "봇", "봇 발생기", "사냥터", "spawn", "예산을 넘긴 tick", "판정 기준", "대기 조건"]
 
 [run]
 spawns = "spawns-crowd.bin"
 quantity = "봇 동접"
+# 새 봇을 이 자리 둘레 반경 40에 놓고, 모든 봇이 이 사냥터로 간다.
+bots_at = [495, 463]
+bots_ground = 7
 limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB. UDP 수신 버퍼 4 MiB. 봇 발생기는 호스트에서 돈다"
 initial = "구역 하나, 소유 node 하나, 대기 node 둘. 컨트롤러 끔. 마을마다 NPC 100개"
-spawn = "Unity가 맵 전체에 봇을 고르게 놓는다. 목표 동접 수를 25씩 늘리고, 250 다음에는 255까지 늘린다"
+spawn = "Unity가 사냥터 7(시작 마을 북쪽의 월드 보스, 6×6) 둘레 반경 40에 봇을 놓고, 모든 봇이 사냥터 7로 간다. 목표 동접 수를 25씩 늘리고, 250 다음에는 255까지 늘린다"
 
 [metrics."봇 동접"]
 expr = "bots_ready"
@@ -18,6 +24,12 @@ target = "봇 발생기"
 
 [metrics."전체 entity 수"]
 expr = "entities"
+unit = "개"
+aggregation = "마지막"
+target = "월드"
+
+[metrics."구역 entity 수"]
+expr = "sum(zone_entities)"
 unit = "개"
 aggregation = "마지막"
 target = "월드"
@@ -52,38 +64,12 @@ unit = "개/초"
 aggregation = "평균"
 target = "봇 발생기"
 
-[metrics."봇 발생기 CPU"]
-expr = 'rate(process_cpu_seconds_total{process="bots"}[$window]) * 100'
-unit = "%"
+# 메시지를 실은 Data 패킷의 바이트다. ack만 담은 패킷은 빠진다. Micro의 50 Mbps(ADR 0007)와 견준다.
+[metrics."gw 송신"]
+expr = 'sum(rate(data_packet_bytes_sent_total{process="gw",link="client"}[$window])) * 8 / 1e6'
+unit = "Mbps"
 aggregation = "평균"
-target = "봇 발생기"
-
-# 아래는 판정하지 않는다. 봇을 늘리면 gw가 보내는 양이 봇 수 × 봇마다 관심 범위 안의 entity 수로 늘어, 어느 자리가 먼저 차는지 가른다.
-[metrics."gw CPU"]
-expr = 'rate(process_cpu_seconds_total{process="gw"}[$window]) * 100'
-unit = "%"
-aggregation = "평균"
-target = "gw"
-
-# gw가 보내는 속도를 따라가지 못하면 보낼 것이 쌓여 메모리가 는다.
-[metrics."gw 메모리"]
-expr = 'max_over_time(process_resident_memory_bytes{process="gw"}[$window]) / 2^20'
-unit = "MiB"
-aggregation = "최대"
-target = "gw"
-
-# 쌓이는 곳이 hub 링크 → gw 앱의 이벤트 채널인지, gw 앱 → 클라이언트 링크의 송신 채널인지 가른다(X2-237).
-[metrics."gw 송신 큐"]
-expr = 'max_over_time(send_queue_len{process="gw",link="client"}[$window])'
-unit = "개"
-aggregation = "최대"
-target = "gw 앱 → 클라이언트 링크"
-
-[metrics."gw 이벤트 큐"]
-expr = 'max_over_time(event_queue_len{process="gw",link="hub"}[$window])'
-unit = "개"
-aggregation = "최대"
-target = "hub 링크 → gw 앱"
+target = "gw → 클라이언트"
 
 [metrics."gw가 클라이언트로 보낸 datagram"]
 expr = 'sum(rate(datagrams_sent_total{process="gw",link="client"}[$window]))'
@@ -91,25 +77,26 @@ unit = "개/초"
 aggregation = "평균"
 target = "gw → 클라이언트"
 
-# 메시지를 실은 Data 패킷이 최대 크기(1200바이트)의 몇 %를 채우는지. ack만 담은 패킷은 빠진다(X2-237).
-[metrics."hub → gw 패킷 채움"]
-expr = 'sum(rate(data_packet_bytes_sent_total{process="hub",link="gw"}[$window])) / sum(rate(data_packets_sent_total{process="hub",link="gw"}[$window])) / 1200 * 100'
+[metrics."gw CPU"]
+expr = 'rate(process_cpu_seconds_total{process="gw"}[$window]) * 100'
 unit = "%"
 aggregation = "평균"
-target = "hub → gw"
+target = "gw"
 
-[metrics."gw → 클라이언트 패킷 채움"]
-expr = 'sum(rate(data_packet_bytes_sent_total{process="gw",link="client"}[$window])) / sum(rate(data_packets_sent_total{process="gw",link="client"}[$window])) / 1200 * 100'
-unit = "%"
-aggregation = "평균"
-target = "gw → 클라이언트"
+# gw가 보내는 속도를 따라가지 못하면 보낼 것이 송신 채널에 쌓여 메모리가 는다(X2-237).
+[metrics."gw 메모리"]
+expr = 'max_over_time(process_resident_memory_bytes{process="gw"}[$window]) / 2^20'
+unit = "MiB"
+aggregation = "최대"
+target = "gw"
 
-[metrics."gw가 클라이언트로 보낸 Data 패킷"]
-expr = 'sum(rate(data_packets_sent_total{process="gw",link="client"}[$window]))'
-unit = "개/초"
-aggregation = "평균"
-target = "gw → 클라이언트"
+[metrics."gw 송신 큐"]
+expr = 'max_over_time(send_queue_len{process="gw",link="client"}[$window])'
+unit = "개"
+aggregation = "최대"
+target = "gw 앱 → 클라이언트 링크"
 
+# X2-108 뒤에는 hub가 받을 클라이언트를 고르는 일을 더 맡는다.
 [metrics."hub CPU"]
 expr = 'rate(process_cpu_seconds_total{process="hub"}[$window]) * 100'
 unit = "%"
@@ -128,6 +115,12 @@ expr = "histogram_quantile(0.99, sum by (le) (rate(sim_tick_duration_seconds_buc
 unit = "ms"
 aggregation = "p99"
 target = "모든 구역"
+
+[metrics."봇 발생기 CPU"]
+expr = 'rate(process_cpu_seconds_total{process="bots"}[$window]) * 100'
+unit = "%"
+aggregation = "평균"
+target = "봇 발생기"
 
 # 목표에 닿기 전의 증원 구간은 최저값에서 뺀다. hold 30초 동안 봇 동접이 단계의 최댓값(목표) 아래로 떨어지면 실패다.
 [metrics."유지 중 부족한 봇 수"]
@@ -168,12 +161,22 @@ limit = 60
 hold = 30
 measure = "단계 전체"
 
+# bots_ready는 봇 발생기가 뜬 뒤에야 나와, 맵은 첫 봇 단계 뒤에 켠다.
+[[steps]]
+request = "map on"
+wait = "봇 동접 = 25"
+limit = 30
+hold = 5
+measure = "단계 전체"
+capture = ["클라이언트"]
+
 [[steps]]
 request = "bots 50"
 wait = "봇 동접 = 50"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 75"
@@ -181,7 +184,7 @@ wait = "봇 동접 = 75"
 limit = 60
 hold = 30
 measure = "단계 전체"
-charts = ["gw 메모리", "gw 송신 큐", "gw 이벤트 큐"]
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 100"
@@ -189,7 +192,7 @@ wait = "봇 동접 = 100"
 limit = 60
 hold = 30
 measure = "단계 전체"
-charts = ["gw 메모리", "gw 송신 큐", "gw 이벤트 큐"]
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 125"
@@ -197,6 +200,7 @@ wait = "봇 동접 = 125"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 150"
@@ -204,6 +208,7 @@ wait = "봇 동접 = 150"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 175"
@@ -211,6 +216,7 @@ wait = "봇 동접 = 175"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 200"
@@ -218,6 +224,7 @@ wait = "봇 동접 = 200"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 225"
@@ -225,6 +232,7 @@ wait = "봇 동접 = 225"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 250"
@@ -232,6 +240,7 @@ wait = "봇 동접 = 250"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
 
 [[steps]]
 request = "bots 255"
@@ -239,3 +248,4 @@ wait = "봇 동접 = 255"
 limit = 60
 hold = 30
 measure = "단계 전체"
+capture = ["클라이언트"]
