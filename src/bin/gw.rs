@@ -57,13 +57,17 @@ struct Client {
     queued: Vec<(Channel, Bytes)>,
 }
 
-/// 클라이언트마다 모은 메시지를 묶음 하나로 넘기고 비운다. 클라이언트마다 net 채널을 메시지 수가 아니라 한 번만 거친다(X2-237).
+/// 클라이언트마다 모은 메시지를 묶음 하나로 넘기고 비운 뒤 flush한다. 클라이언트마다 net 채널을 메시지 수가 아니라 한 번만 거친다(X2-237).
+/// 모은 메시지가 없는 클라이언트는 flush도 건너뛴다. 보낼 것 없는 flush가 클라이언트 수만큼 serve를 깨우지 않게 한다(X2-270).
 fn to_clients(clients: &mut HashMap<u32, Client>) {
     for (client, c) in clients {
         if c.queued.is_empty() {
             continue;
         }
-        if let Err(e) = c.tx.send_many(c.queued.drain(..).collect()) {
+        if let Err(e) =
+            c.tx.send_many(c.queued.drain(..).collect())
+                .and_then(|()| c.tx.flush())
+        {
             warn!(client, error = %e, "send to client failed");
         }
     }
@@ -72,7 +76,7 @@ fn to_clients(clients: &mut HashMap<u32, Client>) {
 /// hub에서 온 Packet은 엔벨로프를 보려고 풀되 다시 인코딩하지 않는다. `ToClient`면 payload를 그 클라이언트에, `ToClients`면 그 클라이언트들에,
 /// 나머지는 받은 bytes 그대로 붙어 있는 모든 클라이언트에 받은 채널로 넘긴다. 클라이언트마다 hub가 보낸 순서대로 모았다가 넘긴다.
 /// 클라이언트가 붙으면 map을 Large로 보낸다. 클라이언트 메시지는 `FromClient`로 감싸 hub에 넘기고, 끊기면 `ClientLeft`를 보낸다.
-/// 깨운 쪽에 쌓인 이벤트를 `MAX_EVENT_BATCH`까지 처리한 뒤 모든 hub와 클라이언트에 flush해, 묶여 온 메시지를 묶어 넘긴다.
+/// 깨운 쪽에 쌓인 이벤트를 `MAX_EVENT_BATCH`까지 처리한 뒤 flush해, 묶여 온 메시지를 묶어 넘긴다. 클라이언트는 `to_clients`가 메시지를 넣은 곳에만 flush한다.
 /// hub 연결 하나가 shutdown 신호 없이 끝나거나 connect 하나가 `Disconnected` 없이 `Err`로 끝나면(hub가 처음부터 없어 Timeout) `Err`로,
 /// connect가 모두 끝나면(Ctrl-C) `Ok`로 돌아온다.
 async fn run(
@@ -169,9 +173,9 @@ async fn run(
                 }
             },
         }
-        // 한쪽 이벤트가 다른 쪽으로 가는 메시지를 만들므로 양쪽 모두에 flush한다.
-        // 실패는 connect나 serve가 끝난 것이고, 그 끝은 events나 hub_conns로 온다.
-        for tx in hubs.values().chain(clients.values().map(|c| &c.tx)) {
+        // 클라이언트 이벤트가 hub에 보낼 메시지를 만든다. hub는 하나라 묶음마다 flush해도 채널 항목 하나다.
+        // 실패는 connect가 끝난 것이고, 그 끝은 hub_conns로 온다.
+        for tx in hubs.values() {
             let _ = tx.flush();
         }
         client_count.set(clients.len() as f64);
