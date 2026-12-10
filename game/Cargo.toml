@@ -8,6 +8,7 @@ name = "node"
 path = "src/main.rs"
 
 [dependencies]
+base64 = "0.22"
 x2 = { path = ".." }
 prost = "0.14.6"
 fastrand = "2"

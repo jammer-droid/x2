@@ -3,6 +3,7 @@
 //! 자리가 모자라면 시작 광장에 spawn한다. 사냥터를 지정하지 않으면 가장 가까운 사냥터로 간다.
 use std::{env, error::Error, io::BufRead, net::SocketAddr, time::Duration};
 
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use prost::Message;
 use prost::bytes::Bytes;
 use tokio::{
@@ -116,6 +117,14 @@ fn choose_ground(
         .ok_or_else(|| "map has no hunting grounds".into())
 }
 
+fn nickname(pid: u32, serial: u32) -> String {
+    let id = (u64::from(pid) << 32) | u64::from(serial);
+    let mut name = String::with_capacity("봇".len() + 11);
+    name.push('봇');
+    URL_SAFE_NO_PAD.encode_string(id.to_be_bytes(), &mut name);
+    name
+}
+
 async fn bot(
     gw: SocketAddr,
     index: u16,
@@ -125,7 +134,7 @@ async fn bot(
     mut stop: oneshot::Receiver<()>,
 ) -> Result<u64> {
     let mut session = Session::connect(gw).await?;
-    let nickname = format!("봇{serial}");
+    let nickname = nickname(std::process::id(), serial);
     let mut states = 0;
     let received = metrics::counter!("bot_entity_states_received_total");
     let mut published = 0;
@@ -288,6 +297,21 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nicknames_distinguish_generators_and_fit_the_hub_limit() {
+        let names = [(1, 0), (2, 0), (1, 1), (u32::MAX, u32::MAX)]
+            .map(|(pid, serial)| nickname(pid, serial));
+        assert_eq!(
+            names.iter().collect::<std::collections::HashSet<_>>().len(),
+            4
+        );
+        assert!(
+            names
+                .iter()
+                .all(|n| n.starts_with('봇') && n.chars().count() <= 12)
+        );
+    }
 
     #[test]
     fn target_line_places_only_new_bots_in_order() {

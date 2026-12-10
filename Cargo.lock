@@ -2058,6 +2058,7 @@ dependencies = [
 name = "x2-game"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "fastrand",
  "metrics",
  "prost",
