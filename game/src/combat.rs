@@ -4,7 +4,7 @@ use x2::world::{StepOutput, View, WORLD_MAX};
 
 use crate::map::ground_bounds;
 use crate::map::{START, blocked};
-use crate::movement::{Movement, WORLD, toward, try_step};
+use crate::movement::{BODY_SIZE, BOSS_BODY_SIZE, free_at, toward};
 use crate::proto::message_content::Kind;
 use crate::proto::player::Kind as EntityKind;
 use crate::proto::{
@@ -36,6 +36,7 @@ impl MonsterSpecies {
             damage: DAMAGE,
             max_hp: MAX_HP,
             respawn_ticks: RESPAWN_TICKS,
+            body_size: BODY_SIZE,
         };
         match self {
             Self::Melee => MELEE,
@@ -57,6 +58,7 @@ impl MonsterSpecies {
                 damage: 10,
                 max_hp: 300,
                 respawn_ticks: 600,
+                body_size: BOSS_BODY_SIZE,
             },
         }
     }
@@ -188,6 +190,7 @@ fn respawn_if_due(player: &mut Player, tick: u64) -> bool {
         return false;
     }
     player.hp = player.max_hp();
+    player.placing = true;
     if let Some(EntityKind::Monster(monster)) = &mut player.kind {
         monster.target = None;
     }
@@ -240,7 +243,6 @@ pub(crate) fn step(
                 }
             } else {
                 (*x, *y) = (START.0 as f32, START.1 as f32);
-                player.placing = true;
             }
         }
         return true;
@@ -252,12 +254,17 @@ pub(crate) fn step(
         let direction = monster.knockback();
         if direction != Direction::None {
             monster.knockback = Direction::None as i32;
-            if let Some(to) = try_step(
-                (*x, *y),
-                direction,
+            let (dx, dy) = toward(direction);
+            let to = (
+                (*x + dx * KNOCKBACK_DISTANCE).clamp(0., WORLD_MAX),
+                (*y + dy * KNOCKBACK_DISTANCE).clamp(0., WORLD_MAX),
+            );
+            if free_at(
+                to,
+                monster.species().spec().body_size,
                 KNOCKBACK_DISTANCE,
-                Movement::Monster(WORLD),
                 view,
+                |other, _| other == id,
             ) {
                 (*x, *y) = to;
             }

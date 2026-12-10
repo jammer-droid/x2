@@ -34,6 +34,10 @@ public class EntityView
         var u = state.Update;
         if (tick != 0 && u.Tick <= tick)
             return false;
+        if (Hp == 0 && player.Hp > 0)
+            view.Track(u.Id, this, player);
+        else if (Hp > 0 && player.Hp == 0)
+            view.Forget(u.Id);
         bool damaged = player.Hp < Hp && u.Tick > tick;
         if (damaged)
             view.MarkCombat(u.X, u.Y, now);

@@ -11,10 +11,9 @@ use crate::request;
 
 #[cfg(test)]
 use crate::{
-    behavior::NPC_SPEED,
     combat::{KILL_EXP, REACH, kill},
     map::{START, blocked},
-    movement::{NPC_SPACING, SPEED},
+    movement::{NPC_SPEED, SPEED},
     proto::{Direction, MessageContent, Monster, Move, Npc, PlayerInput, message_content::Kind},
 };
 #[cfg(test)]
@@ -71,9 +70,16 @@ impl Game for Visualizer {
             crate::projectile::step(shot, facing, x, y, view, out);
             return;
         }
+        let start = (*x, *y);
         let skip = combat::step(id, x, y, player, view, out);
-        if player.placing && player.hp > 0 {
-            ((*x, *y), player.placing) = crate::movement::place(id, (*x, *y), view);
+        if player.placing
+            && (*x, *y) == start
+            && let Some((size, _)) = crate::movement::body(player)
+        {
+            let bounds = player.monster().map_or(crate::movement::WORLD, |m| {
+                crate::map::ground_bounds(m.ground)
+            });
+            ((*x, *y), player.placing) = crate::movement::place(id, start, size, bounds, view);
         }
         if skip {
             return;
@@ -650,7 +656,7 @@ mod tests {
             npc(cx + 0.7 - stride / 2.0, cy + 1.3),
         ];
         for tick in 1..60 {
-            step_npc_pair(&mut pair, tick);
+            step_pair(&mut pair, tick);
         }
         assert!(pair.iter().all(|npc| npc.0 > cx + 1.0), "{pair:?}");
     }
@@ -884,7 +890,7 @@ mod tests {
                 String::new(),
             ),
         );
-        let mut prey = (501.0, 400.0, monster(&mut game));
+        let mut prey = (501.25, 400.0, monster(&mut game));
         for tick in 1..60 {
             let seen = [
                 (2, npc.0, npc.1, npc.2.clone()),
@@ -1071,7 +1077,7 @@ mod tests {
             (
                 5,
                 500.,
-                401.,
+                401.5,
                 Player {
                     kind: Some(EntityKind::Npc(Npc::default())),
                     ..alive
@@ -1156,8 +1162,9 @@ mod tests {
     }
 
     #[test]
-    fn player_stops_at_a_dead_npc_but_can_walk_around_it_and_out_of_overlap() {
+    fn player_stops_at_a_live_npc_but_can_walk_around_it_and_out_of_overlap() {
         let npc = Player {
+            hp: MAX_HP,
             kind: Some(EntityKind::Npc(Npc::default())),
             ..Default::default()
         };
@@ -1180,17 +1187,17 @@ mod tests {
         };
         walk(&mut player, Direction::Right, 2);
         assert_eq!(player.0, 500.0);
-        walk(&mut player, Direction::Up, 4);
-        walk(&mut player, Direction::Right, 8);
-        walk(&mut player, Direction::Down, 4);
-        assert_eq!((player.0, player.1), (502.0, 400.0));
+        walk(&mut player, Direction::Up, 5);
+        walk(&mut player, Direction::Right, 12);
+        walk(&mut player, Direction::Down, 5);
+        assert_eq!((player.0, player.1), (503.0, 400.0));
         player.0 = 501.25;
         walk(&mut player, Direction::Right, 1);
         assert_eq!(player.0, 501.5);
     }
 
     #[test]
-    fn npc_stops_at_a_stationary_player_even_if_dead() {
+    fn npc_stops_at_a_living_player_but_walks_through_a_dead_one() {
         let mut npc = (
             500.0,
             400.0,
@@ -1206,7 +1213,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        for hp in [MAX_HP, 0] {
+        for (hp, expected_x) in [(MAX_HP, 500.), (0, 500.1)] {
             let player = Player {
                 hp,
                 ..Default::default()
@@ -1218,11 +1225,11 @@ mod tests {
                 &[(2, 501.0, 400.0, player)],
                 1,
             );
-            assert_eq!(npc.0, 500.0);
+            assert_eq!(npc.0, expected_x);
         }
     }
 
-    fn step_npc_pair(pair: &mut [(f32, f32, Player); 2], tick: u64) {
+    fn step_pair(pair: &mut [(f32, f32, Player); 2], tick: u64) {
         let world = pair
             .iter()
             .enumerate()
@@ -1232,6 +1239,100 @@ mod tests {
         for (id, (x, y, p)) in pair.iter_mut().enumerate() {
             Visualizer.step(id as u32, x, y, p, &view, &mut StepOutput::default());
         }
+    }
+
+    #[test]
+    fn approaching_players_stop_apart_with_their_walking_directions() {
+        let walker = |x, direction| {
+            (
+                x,
+                400.,
+                Player {
+                    hp: MAX_HP,
+                    direction: direction as i32,
+                    ..Default::default()
+                },
+            )
+        };
+        let mut pair = [
+            walker(500., Direction::Right),
+            walker(503.25, Direction::Left),
+        ];
+        for tick in 1..=12 {
+            step_pair(&mut pair, tick);
+            assert!(pair[1].0 - pair[0].0 >= 1.);
+        }
+        assert_eq!(pair[1].0 - pair[0].0, 1.25);
+        assert_eq!(pair[0].2.direction(), Direction::Right);
+        assert_eq!(pair[1].2.direction(), Direction::Left);
+    }
+
+    #[test]
+    fn diagonal_melee_chase_stays_clear_and_hits_the_player() {
+        for offset in [4., 1.125] {
+            let mut monster = (500., 400., monster(&mut Visualizer));
+            let (x, y) = (500. + offset, 400. + offset);
+            let player = Player {
+                hp: MAX_HP,
+                ..Default::default()
+            };
+            let others = [(7, x, y, player)];
+            let mut hit = false;
+            for tick in 1..=140 {
+                let messages = step_among(&mut Visualizer, 3, &mut monster, &others, tick);
+                assert!((x - monster.0).abs().max((y - monster.1).abs()) >= offset.min(1.25));
+                if let [(7, message)] = messages.as_slice() {
+                    assert_eq!(*message, damage(3, monster.2.facing()));
+                    hit = true;
+                    break;
+                }
+            }
+            assert!(hit, "monster stalled at {:?}", (monster.0, monster.1));
+        }
+    }
+
+    #[test]
+    fn player_can_reach_and_hit_a_world_boss_without_entering_its_body() {
+        let boss = spawned(|p| p.monster().is_some_and(|m| m.ground == 7))
+            .pop()
+            .unwrap()
+            .2;
+        let others = [(2, 503., 400., boss)];
+        let mut player = (
+            500.,
+            400.,
+            Player {
+                hp: MAX_HP,
+                direction: Direction::Right as i32,
+                ..Default::default()
+            },
+        );
+        for tick in 1..=16 {
+            step_among(&mut Visualizer, 1, &mut player, &others, tick);
+            assert!(503. - player.0 >= 1.5);
+        }
+        assert_eq!(player.0, 501.25);
+        Visualizer.message(&mut player.2, attack(), true, 17);
+        assert_eq!(
+            step_among(&mut Visualizer, 1, &mut player, &others, 17),
+            [(2, damage(1, Direction::Right))]
+        );
+    }
+
+    #[test]
+    fn coincident_players_walking_right_separate_smaller_id_first() {
+        let walker = Player {
+            hp: MAX_HP,
+            direction: Direction::Right as i32,
+            ..Default::default()
+        };
+        let mut pair = [(500., 400., walker.clone()), (500., 400., walker)];
+        step_pair(&mut pair, 1);
+        assert_eq!((pair[0].0, pair[1].0), (500.25, 500.));
+        for tick in 2..=10 {
+            step_pair(&mut pair, tick);
+        }
+        assert!(pair[0].0 - pair[1].0 >= 1.);
     }
 
     #[test]
@@ -1249,7 +1350,7 @@ mod tests {
         );
         let mut pair = [(500.0, 400.0, npc.clone()), (500.0, 400.0, npc)];
         for tick in 1..=1000 {
-            step_npc_pair(&mut pair, tick);
+            step_pair(&mut pair, tick);
             if (pair[0].0 - pair[1].0).hypot(pair[0].1 - pair[1].1) >= 1.0 {
                 return;
             }
@@ -1278,13 +1379,13 @@ mod tests {
         };
         let mut pair = [npc(500.0, Direction::Right), npc(503.0, Direction::Left)];
         for tick in 1..=40 {
-            step_npc_pair(&mut pair, tick);
+            step_pair(&mut pair, tick);
         }
         let gap = pair[1].0 - pair[0].0;
-        assert!((0.89..1.11).contains(&gap), "gap {gap}");
+        assert!((1.0..1.21).contains(&gap), "gap {gap}");
 
         let mut pair = [npc(500.0, Direction::Right), npc(500.04, Direction::Left)];
-        step_npc_pair(&mut pair, 1);
+        step_pair(&mut pair, 1);
         assert_eq!((pair[0].0, pair[1].0), (500.0, 500.04));
     }
 
@@ -1293,9 +1394,9 @@ mod tests {
         let mut game = Visualizer;
         let target = (
             7,
-            501.0,
+            499.0,
             400.0,
-            game.spawn(501.0, 400.0, Bytes::new(), true, String::new()),
+            game.spawn(499.0, 400.0, Bytes::new(), true, String::new()),
         );
         let low = (2, Direction::Right);
         let high = (5, Direction::Left);
@@ -1311,6 +1412,47 @@ mod tests {
             }
             step_among(&mut game, 3, &mut prey, std::slice::from_ref(&target), 101);
             assert_eq!((prey.0, prey.1), (501.0, 400.0));
+        }
+    }
+
+    #[test]
+    fn simultaneous_knockbacks_leave_monsters_apart() {
+        let knocked = |direction| {
+            let mut m = monster(&mut Visualizer);
+            m.attack_hit_at = Some(110);
+            Visualizer.message(&mut m, damage(7, direction), false, 109);
+            m
+        };
+        let mut pair = [
+            (500., 400., knocked(Direction::Right)),
+            (502.5, 400., knocked(Direction::Left)),
+        ];
+        step_pair(&mut pair, 109);
+        assert!(pair[1].0 - pair[0].0 >= 1.);
+    }
+
+    #[test]
+    fn boss_knockback_leaves_room_for_a_player_walking_into_its_landing() {
+        for (player_x, boss_x) in [(502.625, 500.), (502.75, 501.)] {
+            let mut boss = Player {
+                hp: 100,
+                attack_hit_at: Some(110),
+                kind: Some(EntityKind::Monster(Monster {
+                    species: MonsterSpecies::WorldBoss as i32,
+                    ..Default::default()
+                })),
+                ..Default::default()
+            };
+            Visualizer.message(&mut boss, damage(7, Direction::Right), false, 109);
+            let player = Player {
+                hp: MAX_HP,
+                direction: Direction::Left as i32,
+                ..Default::default()
+            };
+            let mut pair = [(500., 400., boss), (player_x, 400., player)];
+            step_pair(&mut pair, 109);
+            assert_eq!((pair[0].0, pair[1].0), (boss_x, player_x - 0.25));
+            assert_eq!(pair[0].2.attack_hit_at, None);
         }
     }
 
@@ -1415,7 +1557,8 @@ mod tests {
                     break;
                 }
             }
-            assert_eq!(prey.0, edge);
+            let separation = if npc.is_none() { 1.25 } else { 1.1 };
+            assert!((separation..separation + 0.0751).contains(&(prey.0 - target.1)));
             assert!(prey.2.attack_hit_at.is_some_and(|hit| hit > 110));
         }
     }
@@ -1465,7 +1608,7 @@ mod tests {
         };
         let mut others = vec![
             (1, 507.0, 400.0, player.clone()),
-            (2, 499.0, 400.0, npc),
+            (2, 498.5, 400.0, npc),
             (4, 501.0, 400.0, Player::default()),
             (5, 500.0, 401.0, monster(&mut game)),
         ];
@@ -1510,7 +1653,11 @@ mod tests {
             );
             if !out.is_empty() {
                 assert_eq!(out, vec![(7, damage(3, Direction::Right))], "tick {tick}");
-                assert_eq!((monster.0, monster.1), (503.0, 400.0), "tick {tick}");
+                assert!(
+                    (1.25..1.326).contains(&(player.1 - monster.0)),
+                    "tick {tick}"
+                );
+                assert_eq!(monster.1, player.2);
                 hits.push(tick);
             }
         }
@@ -1702,6 +1849,99 @@ mod tests {
         assert!(player.0 > START.0 as f32);
     }
 
+    #[test]
+    fn respawning_home_and_patrol_npcs_and_monsters_clear_an_occupied_destination() {
+        let home = Npc {
+            home_x: 520.,
+            home_y: 400.,
+            seed: 3,
+            ..Default::default()
+        };
+        let patrol = Npc {
+            patrol: Some(map::nearest_patrol(520., 400.)),
+            ..Default::default()
+        };
+        for kind in [
+            EntityKind::Npc(home),
+            EntityKind::Npc(patrol),
+            EntityKind::Monster(Monster {
+                species: MonsterSpecies::WorldBoss as i32,
+                ground: 7,
+                seed: 7,
+                ..Default::default()
+            }),
+        ] {
+            let mut dead = (
+                520.,
+                400.,
+                Player {
+                    kind: Some(kind),
+                    ..Default::default()
+                },
+            );
+            let mut destination = dead.clone();
+            step(&mut Visualizer, &mut destination, 100);
+            let standing = [(
+                42,
+                destination.0,
+                destination.1,
+                Player {
+                    hp: MAX_HP,
+                    ..Default::default()
+                },
+            )];
+            for tick in 100..=102 {
+                step_among(&mut Visualizer, 7, &mut dead, &standing, tick);
+            }
+            let distance = (dead.0 - destination.0)
+                .abs()
+                .max((dead.1 - destination.1).abs());
+            assert!(distance >= if dead.2.is_monster() { 1.5 } else { 1. });
+            assert!(!dead.2.placing);
+        }
+    }
+
+    #[test]
+    fn monster_reviving_at_an_occupied_corner_settles_inside_its_ground() {
+        let (x, y, xmax, ymax) = ground_bounds(0);
+        let mut monster = (
+            x,
+            y,
+            Player {
+                kind: Some(EntityKind::Monster(Monster::default())),
+                ..Default::default()
+            },
+        );
+        let others = [(
+            7,
+            x,
+            y,
+            Player {
+                hp: MAX_HP,
+                ..Default::default()
+            },
+        )];
+        for tick in 1..=2 {
+            step_among(&mut Visualizer, 0, &mut monster, &others, tick);
+        }
+        assert!((x..=xmax).contains(&monster.0) && (y..=ymax).contains(&monster.1));
+        assert!((monster.0 - x).max(monster.1 - y) >= 1.);
+        assert!(!monster.2.placing);
+    }
+
+    #[test]
+    fn reviving_in_place_leaves_room_for_an_approaching_player() {
+        let (x, y) = (START.0 as f32, START.1 as f32);
+        let walker = Player {
+            hp: MAX_HP,
+            direction: Direction::Left as i32,
+            ..Default::default()
+        };
+        let mut pair = [(x, y, Player::default()), (x + 1.125, y, walker)];
+        step_pair(&mut pair, 1);
+        assert!((pair[0].0 - pair[1].0).abs().max((pair[0].1 - y).abs()) >= 1.);
+    }
+
     /// 시작 지점에 다른 플레이어가 서 있으면, 같은 tick에 되살아나는 두 플레이어는 그 플레이어와도 서로와도 겹치지 않는 자리에 선다.
     #[test]
     fn players_respawning_at_an_occupied_start_stand_apart() {
@@ -1725,21 +1965,56 @@ mod tests {
                     ..Default::default()
                 },
             );
+            step_among(&mut game, id, &mut dead, &[], 100);
+            assert_eq!((dead.0, dead.1), start);
             step_among(
                 &mut game,
                 id,
                 &mut dead,
                 std::slice::from_ref(&standing),
-                100,
+                101,
             );
             assert_eq!(dead.2.hp, MAX_HP);
             (dead.0, dead.1)
         });
         for (x, y) in placed {
             assert!(!blocked(x, y));
-            assert!((x - start.0).powi(2) + (y - start.1).powi(2) >= NPC_SPACING.powi(2));
+            assert!((x - start.0).abs().max((y - start.1).abs()) >= 1.);
         }
         assert_ne!(placed[0], placed[1]);
+    }
+
+    #[test]
+    fn client_and_file_spawns_place_npcs_and_monsters_off_standing_characters() {
+        let standing = [(
+            42,
+            520.,
+            400.,
+            Player {
+                hp: MAX_HP,
+                ..Default::default()
+            },
+        )];
+        let boss = Player {
+            kind: Some(EntityKind::Monster(Monster {
+                species: MonsterSpecies::WorldBoss as i32,
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        for (content, client, separation) in [
+            (npc_request(), true, 1.),
+            (npc_request(), false, 1.),
+            (boss.encode_to_vec().into(), false, 1.5),
+        ] {
+            let mut new = (
+                520.,
+                400.,
+                Visualizer.spawn(520., 400., content, client, String::new()),
+            );
+            step_among(&mut Visualizer, 7, &mut new, &standing, 100);
+            assert!((new.0 - 520.).abs().max((new.1 - 400.).abs()) >= separation);
+        }
     }
 
     /// 클라이언트가 spawn한 플레이어는 다른 entity와 겹치면 빈 자리로 옮기고, 서 있는 자리가 빈 것을 본 step에서 놓기를 마친다.
@@ -1766,7 +2041,7 @@ mod tests {
         let mut player = spawn(&mut game);
         step_among(&mut game, 7, &mut player, std::slice::from_ref(&npc), 100);
         let moved = (player.0, player.1);
-        assert!((moved.0 - 520.0).powi(2) + (moved.1 - 400.0).powi(2) >= NPC_SPACING.powi(2));
+        assert!((moved.0 - 520.0).abs().max((moved.1 - 400.0).abs()) >= 1.);
         assert!(player.2.placing);
         step_among(&mut game, 7, &mut player, std::slice::from_ref(&npc), 101);
         assert_eq!((player.0, player.1), moved);
@@ -1793,7 +2068,7 @@ mod tests {
         );
         step_among(&mut game, 8, &mut large, &[(7, 520.0, 400.0, state)], 100);
         assert_eq!((small.0, small.1, small.2.placing), (520.0, 400.0, false));
-        assert!((large.0 - 520.0).powi(2) + (large.1 - 400.0).powi(2) >= NPC_SPACING.powi(2));
+        assert!((large.0 - 520.0).abs().max((large.1 - 400.0).abs()) >= 1.);
     }
 
     /// 쫓던 플레이어가 죽거나 월드 뷰에서 보이지 않으면 치지 않고 쫓기를 그만둔다.

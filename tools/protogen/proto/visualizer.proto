@@ -29,7 +29,7 @@ message Player {
   uint64 invulnerable_until = 9; // 플레이어의 무적이 끝나는 tick 번호. 그 전에는 피해를 받지 않는다
   optional uint64 attack_hit_at = 10; // 공격이 닿는 tick. 시작과 끝은 준비와 공격의 tick 수로 정한다
   uint32 pending_heal = 15; // 이번 tick의 피해를 모두 받은 뒤 살아 있으면 더할 HP
-  bool placing = 16; // 클라이언트가 spawn했거나 되살아난 플레이어가 아직 겹치지 않는 자리에 서지 않았다. 서 있는 자리가 비었다고 본 step이 지운다
+  bool placing = 16; // spawn했거나 되살아난 캐릭터가 자기 자리에서 놓기를 끝내기를 기다린다
 }
 
 // NPC가 돌아다니는 데 드는 것. 모두 게임 상태에 둬서 권한 node가 바뀌어도 이어 간다.
@@ -163,6 +163,7 @@ message MonsterSpec {
   uint32 damage = 4;
   uint32 max_hp = 5;
   uint64 respawn_ticks = 6;
+  float body_size = 7; // 몸 한 변의 길이(칸)
 }
 
 // 양 끝을 포함하는 사냥터와 그 안에 사는 몬스터.
@@ -201,10 +202,13 @@ message MapContent {
   uint32 start_x = 5; // 시작 지점
   uint32 start_y = 6;
   float speed = 7; // 1초에 걷는 칸 수
+  float npc_speed = 18;
+  float monster_speed = 19;
   float sim_tick = 8; // sim tick의 길이(초)
   uint32 attack_ticks = 9; // 공격이 닿은 뒤 이어지는 tick 수
   uint32 max_hp = 10; // 가득 찬 HP. HP 막대가 이것에 대한 비율이다
   uint32 exp_segment = 11; // 경험치 막대가 다시 비기까지의 구간
-  float npc_spacing = 12; // NPC와 겹칠 걸음을 막는 거리(칸)
+  float player_body_size = 12;
+  float npc_body_size = 17;
   repeated MonsterSpec monsters = 15; // MonsterSpecies 번호 순서
 }

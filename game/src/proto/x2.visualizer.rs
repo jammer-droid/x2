@@ -30,7 +30,7 @@ pub struct Player {
     /// 이번 tick의 피해를 모두 받은 뒤 살아 있으면 더할 HP
     #[prost(uint32, tag = "15")]
     pub pending_heal: u32,
-    /// 클라이언트가 spawn했거나 되살아난 플레이어가 아직 겹치지 않는 자리에 서지 않았다. 서 있는 자리가 비었다고 본 step이 지운다
+    /// spawn했거나 되살아난 캐릭터가 자기 자리에서 놓기를 끝내기를 기다린다
     #[prost(bool, tag = "16")]
     pub placing: bool,
     /// 비었으면 플레이어다
@@ -222,6 +222,9 @@ pub struct MonsterSpec {
     pub max_hp: u32,
     #[prost(uint64, tag = "6")]
     pub respawn_ticks: u64,
+    /// 몸 한 변의 길이(칸)
+    #[prost(float, tag = "7")]
+    pub body_size: f32,
 }
 /// 양 끝을 포함하는 사냥터와 그 안에 사는 몬스터.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -285,6 +288,10 @@ pub struct MapContent {
     /// 1초에 걷는 칸 수
     #[prost(float, tag = "7")]
     pub speed: f32,
+    #[prost(float, tag = "18")]
+    pub npc_speed: f32,
+    #[prost(float, tag = "19")]
+    pub monster_speed: f32,
     /// sim tick의 길이(초)
     #[prost(float, tag = "8")]
     pub sim_tick: f32,
@@ -297,9 +304,10 @@ pub struct MapContent {
     /// 경험치 막대가 다시 비기까지의 구간
     #[prost(uint32, tag = "11")]
     pub exp_segment: u32,
-    /// NPC와 겹칠 걸음을 막는 거리(칸)
     #[prost(float, tag = "12")]
-    pub npc_spacing: f32,
+    pub player_body_size: f32,
+    #[prost(float, tag = "17")]
+    pub npc_body_size: f32,
     /// MonsterSpecies 번호 순서
     #[prost(message, repeated, tag = "15")]
     pub monsters: ::prost::alloc::vec::Vec<MonsterSpec>,

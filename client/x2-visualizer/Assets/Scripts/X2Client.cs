@@ -158,7 +158,7 @@ public partial class X2Client : MonoBehaviour
     Button connect;
     Image preview;
     Text loginStatus;
-    uint? mine; // 첫 Spawned로 받은 내 entity id
+    uint? mine => view?.Mine; // 첫 Spawned로 받은 내 entity id
     uint npcSerial;
     Prediction prediction; // 내 플레이어의 예측. 첫 Spawned를 받으면 만든다.
     AudioSource combatAudio;
@@ -579,7 +579,7 @@ public partial class X2Client : MonoBehaviour
                     // 그래서 내 플레이어의 Spawned를 받기 전에는 NPC를 spawn하지 않는다.
                     if (mine == null)
                     {
-                        mine = packet.Spawned.Id;
+                        view.SetMine(packet.Spawned.Id);
                         awaitingSpawn = false;
                         login.gameObject.SetActive(false);
                         prediction = new Prediction(view, Debug.Log);
@@ -884,8 +884,6 @@ public partial class X2Client : MonoBehaviour
             e = entityPictures.Create(u.Id, player, view, fullMap.transform);
             picked.transform.SetAsLastSibling(); // 찍은 지점은 점들 위에 그린다.
             entities.Add(u.Id, e);
-            if (player.KindCase == Player.KindOneofCase.Npc)
-                view.Npcs.Add(e.Received);
         }
         bool damaged = e.Received.Receive(state, player, Time.time);
         if (u.Id == mine)
@@ -897,12 +895,11 @@ public partial class X2Client : MonoBehaviour
         }
     }
 
-    /// entity의 그림을 없애고 NPC 목록에서 뺀다.
     void Forget(uint id)
     {
         if (entities.Remove(id, out var gone))
         {
-            view.Npcs.Remove(gone.Received);
+            view.Forget(id);
             gone.Despawn();
         }
     }

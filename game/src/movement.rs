@@ -1,23 +1,47 @@
 use x2::world::{View, WORLD_MAX};
 
 use crate::map::blocked;
-use crate::proto::{Direction, Player};
+use crate::proto::{Direction, Player, player::Kind};
 
-/// 플레이어를 놓을 자리를 찾는 칸 수. 놓을 자리에서 이만큼과 NPC_SPACING 안의 entity를 월드 뷰에서 읽으므로 halo의 폭보다 좁아야 한다(docs/adr/0022).
+/// 캐릭터를 놓을 자리를 찾는 칸 수. 몸까지 포함한 조회 범위가 halo보다 좁아야 한다(docs/adr/0022).
 const PLACE_RANGE: u32 = 8;
 
 /// 걷는 속도. 1초에 가는 타일 수다. 맵 파일에 실어 클라이언트도 이 값으로 예측한다.
 pub(crate) const SPEED: f32 = 5.0;
-/// NPC와 플레이어, 또는 NPC끼리 겹치지 않고 설 수 있는 거리. 맵에 실어 예측도 같은 값을 쓴다.
-pub(crate) const NPC_SPACING: f32 = 1.0;
+pub(crate) const BODY_SIZE: f32 = 1.;
+pub(crate) const BOSS_BODY_SIZE: f32 = 2.;
+pub(crate) const NPC_SPEED: f32 = 2.;
+pub(crate) const MONSTER_SPEED: f32 = 1.5;
 
 pub(crate) const WORLD: (f32, f32, f32, f32) = (0.0, 0.0, WORLD_MAX, WORLD_MAX);
 
 #[derive(Clone, Copy)]
-pub(crate) enum Movement {
-    Player(u32),
-    Npc(u32),
-    Monster((f32, f32, f32, f32)),
+pub(crate) struct Movement {
+    pub id: u32,
+    pub size: f32,
+    pub bounds: (f32, f32, f32, f32),
+}
+
+/// 살아 있는 캐릭터의 몸 크기와 걷는 속도.
+pub(crate) fn body(p: &Player) -> Option<(f32, f32)> {
+    if p.hp == 0 {
+        return None;
+    }
+    match &p.kind {
+        None => Some((BODY_SIZE, SPEED)),
+        Some(Kind::Npc(_)) => Some((BODY_SIZE, NPC_SPEED)),
+        Some(Kind::Monster(m)) => Some((m.species().spec().body_size, MONSTER_SPEED)),
+        _ => None,
+    }
+}
+
+fn overlaps(a: (f32, f32), b: (f32, f32), separation: f32) -> bool {
+    (a.0 - b.0).abs().max((a.1 - b.1).abs()) < separation
+}
+
+// View::near는 원을 조회하므로 가장 큰 상대의 몸과 여유를 포함한 정사각형의 꼭짓점까지 본다.
+fn search_radius(size: f32, margin: f32) -> f32 {
+    ((size + BOSS_BODY_SIZE) * 0.5 + margin) * std::f32::consts::SQRT_2
 }
 
 /// 막힌 칸이나 겹침이면 None. 월드나 사냥터 끝에서는 지금 자리가 도착 위치일 수 있다.
@@ -28,60 +52,87 @@ pub(crate) fn try_step(
     movement: Movement,
     view: &View<Player>,
 ) -> Option<(f32, f32)> {
-    let (x0, y0, x1, y1) = match movement {
-        Movement::Monster(bounds) => bounds,
-        _ => WORLD,
-    };
+    let (x0, y0, x1, y1) = movement.bounds;
     let (x, y) = from;
     let (dx, dy) = toward(direction);
     let nx = (x + dx * stride).clamp(x0, x1);
     let ny = (y + dy * stride).clamp(y0, y1);
-    if (nx, ny) == from && direction == Direction::None {
+    if (nx, ny) == from {
         return Some(from);
     }
     if blocked(nx, ny) {
         return None;
     }
-    let id = match movement {
-        Movement::Player(id) | Movement::Npc(id) => id,
-        Movement::Monster(_) => return Some((nx, ny)),
-    };
-    let crowded = view.near(nx, ny, NPC_SPACING).any(|(other, ox, oy, p)| {
-        let blocks = p.is_npc() || (matches!(movement, Movement::Npc(_)) && p.is_player());
-        if other == id || !blocks {
-            return false;
-        }
-        let next = (nx - ox).powi(2) + (ny - oy).powi(2);
-        next < NPC_SPACING * NPC_SPACING && dx * (ox - x) + dy * (oy - y) > 0.0
-    });
+    let dt = x2::SIM_TICK.as_secs_f32();
+    let crowded = view
+        .near(nx, ny, search_radius(movement.size, SPEED * dt))
+        .any(|(other, ox, oy, p)| {
+            if other == movement.id {
+                return false;
+            }
+            let Some((size, speed)) = body(p) else {
+                return false;
+            };
+            let separation = (movement.size + size) * 0.5;
+            let approach = dx * (ox - x) + dy * (oy - y);
+            if overlaps(from, (ox, oy), separation) {
+                return approach > 0. || (approach == 0. && movement.id > other);
+            }
+            approach > 0. && overlaps((nx, ny), (ox, oy), separation + speed * dt)
+        });
     (!crowded).then_some((nx, ny))
 }
 
-/// 놓이는 중(`placing`)인 플레이어 id의 이번 tick 자리와, 다음 tick에도 놓이는 중인지.
-/// 플레이어끼리는 서로 막지 않아, 한 점에 놓인 플레이어들은 겹친 채로 함께 걷는다. 그래서 (x, y)에서 가로세로로 정수 칸만큼 옮긴 자리 가운데,
-/// 막히지 않고 살아 있는 다른 entity와 NPC_SPACING 안으로 겹치지 않는 가장 가까운 자리로 옮긴다. (x, y)가 비어 있으면 그대로 서고 놓기를 마친다.
-/// 같은 tick에 옮기는 플레이어끼리는 서로의 새 자리를 보지 못해 같은 자리로 갈 수 있어, 옮겼으면 다음 tick에 다시 본다.
-/// 놓이는 중인 둘이 겹치면 id가 작은 쪽이 서고 큰 쪽이 옮긴다. 같은 거리의 칸은 id가 정한 칸부터 봐서 함께 옮기는 플레이어끼리 엇갈리게 한다.
-/// PLACE_RANGE 안에 빈 자리가 없으면 (x, y)에 서고 놓기를 마친다.
-pub(crate) fn place(id: u32, (x, y): (f32, f32), view: &View<Player>) -> ((f32, f32), bool) {
-    let free = |(px, py): (f32, f32)| {
-        !blocked(px, py)
-            && !view.near(px, py, NPC_SPACING).any(|(other, ox, oy, p)| {
-                other != id
-                    && p.hp > 0
-                    && !(p.placing && other > id)
-                    && (px - ox).powi(2) + (py - oy).powi(2) < NPC_SPACING * NPC_SPACING
+/// 넉백 도착 자리에는 상대가 같은 tick에 걷거나 밀려올 거리까지 비워 둔다.
+pub(crate) fn free_at(
+    (x, y): (f32, f32),
+    size: f32,
+    knockback: f32,
+    view: &View<Player>,
+    ignore: impl Fn(u32, &Player) -> bool,
+) -> bool {
+    let stride_time = x2::SIM_TICK.as_secs_f32();
+    !blocked(x, y)
+        && !view
+            .near(
+                x,
+                y,
+                search_radius(size, (SPEED * stride_time).max(knockback)),
+            )
+            .any(|(other, ox, oy, p)| {
+                !ignore(other, p)
+                    && body(p).is_some_and(|(other_size, speed)| {
+                        let mut margin = speed * stride_time;
+                        if p.monster().is_some() {
+                            margin = margin.max(knockback);
+                        }
+                        let separation = (size + other_size) * 0.5 + margin;
+                        overlaps((x, y), (ox, oy), separation)
+                    })
             })
+}
+
+/// 같은 tick에 놓이는 캐릭터는 서로의 새 위치를 보지 못하므로 옮긴 뒤 다음 tick에 다시 본다.
+/// 겹친 둘 중 작은 id가 서고 큰 id가 옮긴다. 같은 거리의 칸은 id가 정한 칸부터 본다.
+/// PLACE_RANGE 안에 빈 자리가 없으면 (x, y)에 서고 놓기를 마친다.
+pub(crate) fn place(
+    id: u32,
+    (x, y): (f32, f32),
+    size: f32,
+    (x0, y0, x1, y1): (f32, f32, f32, f32),
+    view: &View<Player>,
+) -> ((f32, f32), bool) {
+    let free = |at| {
+        free_at(at, size, 0., view, |other, p| {
+            other == id || (p.placing && other > id)
+        })
     };
     for d in 0..=PLACE_RANGE {
         let ring = (8 * d).max(1);
         for k in 0..ring {
             let (dx, dy) = ring_cell(d, (id % ring + k) % ring);
-            let at = (
-                (x + dx as f32).clamp(0.0, WORLD_MAX),
-                (y + dy as f32).clamp(0.0, WORLD_MAX),
-            );
-            if free(at) {
+            let at = (x + dx as f32, y + dy as f32);
+            if (x0..=x1).contains(&at.0) && (y0..=y1).contains(&at.1) && free(at) {
                 return (at, d != 0);
             }
         }
