@@ -132,88 +132,97 @@ async fn bot(
     position: Option<(f32, f32)>,
     destination: Option<u32>,
     mut stop: oneshot::Receiver<()>,
-) -> Result<u64> {
-    let mut session = Session::connect(gw).await?;
+) -> u64 {
     let nickname = nickname(std::process::id(), serial);
     let mut states = 0;
     let received = metrics::counter!("bot_entity_states_received_total");
     let mut published = 0;
     let mut ready = false;
-    let mut hunt: Option<Hunt> = None;
-    let mut frame = interval(SIM_TICK);
-    frame.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    let mut attack_at = Instant::now();
-    let attack: Bytes = MessageContent {
-        kind: Some(message_content::Kind::Attack(Attack {})),
-    }
-    .encode_to_vec()
-    .into();
-    let mut input = Vec::new();
-    let mut exp = 0;
-    loop {
-        let packet = tokio::select! {
-            packet = session.recv() => packet?,
-            _ = frame.tick() => {
-                received.increment(states - published);
-                published = states;
-                if !ready && session.player_id().is_some() && session.clock().is_some() {
-                    metrics::gauge!("bots_ready").increment(1.);
-                    ready = true;
+    let result: Result<()> = async {
+        let mut session = Session::connect(gw).await?;
+        let mut hunt: Option<Hunt> = None;
+        let mut frame = interval(SIM_TICK);
+        frame.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        let mut attack_at = Instant::now();
+        let attack: Bytes = MessageContent {
+            kind: Some(message_content::Kind::Attack(Attack {})),
+        }
+        .encode_to_vec()
+        .into();
+        let mut input = Vec::new();
+        let mut exp = 0;
+        loop {
+            let packet = tokio::select! {
+                packet = session.recv() => packet?,
+                _ = frame.tick() => {
+                    received.increment(states - published);
+                    published = states;
+                    if !ready && session.player_id().is_some() && session.clock().is_some() {
+                        metrics::gauge!("bots_ready").increment(1.);
+                        ready = true;
+                    }
+                    if let (Some(h), Some(id)) = (&hunt, session.player_id()) && h.position.is_some() {
+                        input.clear();
+                        PlayerInput { direction: h.direction as i32 }.encode(&mut input)?;
+                        session.input(&input, false)?;
+                        let now = Instant::now();
+                        if h.inside && now >= attack_at {
+                            session.message(id, attack.clone())?;
+                            attack_at = now + Duration::from_secs(1);
+                        }
+                    }
+                    continue;
                 }
-                if let (Some(h), Some(id)) = (&hunt, session.player_id()) && h.position.is_some() {
-                    input.clear();
-                    PlayerInput { direction: h.direction as i32 }.encode(&mut input)?;
-                    session.input(&input, false)?;
-                    let now = Instant::now();
-                    if h.inside && now >= attack_at {
-                        session.message(id, attack.clone())?;
-                        attack_at = now + Duration::from_secs(1);
+                _ = &mut stop => break,
+            };
+            if is_entity_state(&packet) {
+                states += 1;
+                if let (Some(h), Some(id)) = (&mut hunt, session.player_id())
+                    && let Some(u) = player_update(packet, id)
+                    && h.last_tick.is_none_or(|last| u.tick > last)
+                {
+                    h.observe(u.tick, u.x, u.y);
+                    let current = Player::decode(u.state)?.exp;
+                    if current > exp {
+                        exp = current;
+                        println!("{nickname} exp={exp}");
                     }
                 }
                 continue;
             }
-            _ = &mut stop => break,
-        };
-        if is_entity_state(&packet) {
-            states += 1;
-            if let (Some(h), Some(id)) = (&mut hunt, session.player_id())
-                && let Some(u) = player_update(packet, id)
-                && h.last_tick.is_none_or(|last| u.tick > last)
-            {
-                h.observe(u.tick, u.x, u.y);
-                let current = Player::decode(u.state)?.exp;
-                if current > exp {
-                    exp = current;
-                    println!("{nickname} exp={exp}");
+            match Packet::decode(packet)?.body {
+                Some(Body::Map(map)) => {
+                    let map = MapContent::decode(map.content)?;
+                    let (x, y) = position.unwrap_or_else(|| {
+                        // 광장에서는 여러 봇을 구별할 수 있게 자리를 나눈다.
+                        (
+                            map.start_x as f32 + f32::from(index % 5) - 2.,
+                            map.start_y as f32 + f32::from(index / 5 % 5) - 2.,
+                        )
+                    });
+                    hunt = Some(Hunt::new(choose_ground(&map.grounds, destination, (x, y))?));
+                    session.spawn(nickname.clone(), x, y, Default::default())?;
                 }
+                Some(Body::SpawnRejected(reason)) => {
+                    return Err(format!("spawn rejected: {:?}", reason.reason()).into());
+                }
+                _ => (),
             }
-            continue;
         }
-        match Packet::decode(packet)?.body {
-            Some(Body::Map(map)) => {
-                let map = MapContent::decode(map.content)?;
-                let (x, y) = position.unwrap_or_else(|| {
-                    // 광장에서는 여러 봇을 구별할 수 있게 자리를 나눈다.
-                    (
-                        map.start_x as f32 + f32::from(index % 5) - 2.,
-                        map.start_y as f32 + f32::from(index / 5 % 5) - 2.,
-                    )
-                });
-                hunt = Some(Hunt::new(choose_ground(&map.grounds, destination, (x, y))?));
-                session.spawn(nickname.clone(), x, y, Default::default())?;
-            }
-            Some(Body::SpawnRejected(reason)) => {
-                return Err(format!("{nickname}: {:?}", reason.reason()).into());
-            }
-            _ => (),
-        }
+        session.close().await?;
+        Ok(())
     }
-    session.close().await?;
+    .await;
+    drop(stop);
     received.increment(states - published);
     if ready {
         metrics::gauge!("bots_ready").decrement(1.);
     }
-    Ok(states)
+    if let Err(error) = result {
+        metrics::counter!("bots_ended_total").increment(1);
+        eprintln!("{nickname} ended: {error}");
+    }
+    states
 }
 
 fn apply_target(
@@ -251,6 +260,7 @@ async fn main() -> Result<()> {
     if managed {
         x2::metrics::init("0.0.0.0:9120".parse()?)?;
         metrics::gauge!("bots_ready").set(0.);
+        metrics::counter!("bots_ended_total").absolute(0);
         metrics::counter!("bot_entity_states_received_total").absolute(0);
         std::thread::spawn(move || {
             for line in std::io::stdin().lock().lines() {
@@ -266,7 +276,7 @@ async fn main() -> Result<()> {
         }
         tx.send(Ok(mode))?;
     }
-    let mut stops = Vec::new();
+    let mut stops: Vec<oneshot::Sender<()>> = Vec::new();
     let mut bots = JoinSet::new();
     let mut states = 0;
     let mut serial = 0;
@@ -274,6 +284,7 @@ async fn main() -> Result<()> {
         tokio::select! {
             line = targets.recv() => {
                 let Some(line) = line else { break };
+                stops.retain(|stop| !stop.is_closed());
                 let target = apply_target(&line?, stops.len() as u16, |index, position| {
                     let (stop, stopping) = oneshot::channel();
                     stops.push(stop);
@@ -282,13 +293,13 @@ async fn main() -> Result<()> {
                 })?;
                 stops.truncate(target.into());
             }
-            Some(result) = bots.join_next(), if !bots.is_empty() => states += result??,
+            Some(result) = bots.join_next(), if !bots.is_empty() => states += result?,
             signal = tokio::signal::ctrl_c() => { signal?; break; }
         }
     }
     drop(stops);
     while let Some(result) = bots.join_next().await {
-        states += result??;
+        states += result?;
     }
     println!("received EntityState: {states}");
     Ok(())
