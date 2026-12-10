@@ -2,6 +2,7 @@ pub mod tcp;
 pub mod udp;
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use crate::error::{Error, Result};
 use bytes::Bytes;
@@ -143,13 +144,28 @@ impl PeerSender {
         self.push(channel, Bytes::new(), payload, true)
     }
 
-    fn push(&self, channel: Channel, head: Bytes, payload: Bytes, flush: bool) -> Result<()> {
-        let max = match channel {
-            Channel::Ordered | Channel::Unordered | Channel::Unreliable => MAX_MESSAGE_LEN,
-            Channel::Large => MAX_LARGE_LEN,
-            Channel::Fragment => MAX_FRAGMENT_LEN,
+    /// 메시지 여러 개를 net에 한 번에 넘긴다. 같은 묶음을 여러 peer에 보낼 때 묶음을 한 번 만들어 peer마다 넘긴다.
+    /// 메시지 하나라도 상한을 넘으면 아무것도 넘기지 않는다.
+    pub fn send_many(&self, msgs: Arc<[(Channel, Bytes)]>) -> Result<()> {
+        if msgs
+            .iter()
+            .any(|(channel, payload)| payload.len() > max_len(*channel))
+        {
+            return Err(Error::TooLarge);
+        }
+        let sent = match &self.0 {
+            Route::Tcp(tx) => msgs
+                .iter()
+                .all(|(_, payload)| tx.send(payload.clone()).is_ok()),
+            Route::Udp { addr, token, tx } => {
+                tx.send((*addr, *token, udp::Out::SendMany(msgs))).is_ok()
+            }
         };
-        if head.len() + payload.len() > max {
+        if sent { Ok(()) } else { Err(Error::Closed) }
+    }
+
+    fn push(&self, channel: Channel, head: Bytes, payload: Bytes, flush: bool) -> Result<()> {
+        if head.len() + payload.len() > max_len(channel) {
             return Err(Error::TooLarge);
         }
         let sent = match &self.0 {
@@ -179,6 +195,15 @@ impl PeerSender {
             Route::Udp { addr, token, tx } => tx.send((*addr, *token, udp::Out::Flush)).is_ok(),
         };
         if sent { Ok(()) } else { Err(Error::Closed) }
+    }
+}
+
+/// 채널이 정하는 메시지 크기 상한.
+fn max_len(channel: Channel) -> usize {
+    match channel {
+        Channel::Ordered | Channel::Unordered | Channel::Unreliable => MAX_MESSAGE_LEN,
+        Channel::Large => MAX_LARGE_LEN,
+        Channel::Fragment => MAX_FRAGMENT_LEN,
     }
 }
 

@@ -1,6 +1,7 @@
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod ack;
@@ -40,7 +41,33 @@ pub(crate) enum Out {
         payload: Bytes,
         flush: bool,
     },
+    /// 메시지 여러 개(send_many). 같은 묶음을 여러 peer에 넘길 때 peer마다 net 채널을 한 번만 거치고, 묶음은 peer들이 같이 쓴다.
+    SendMany(Arc<[(Channel, Bytes)]>),
     Flush,
+}
+
+impl Out {
+    /// 메시지를 peer에 넣고, 그 자리에서 flush할지 돌려준다.
+    fn apply(self, peer: &mut Peer) -> bool {
+        match self {
+            Out::Send {
+                channel,
+                head,
+                payload,
+                flush,
+            } => {
+                peer.send(channel, head, payload);
+                flush
+            }
+            Out::SendMany(msgs) => {
+                for (channel, payload) in msgs.iter() {
+                    peer.send(*channel, Bytes::new(), payload.clone());
+                }
+                false
+            }
+            Out::Flush => true,
+        }
+    }
 }
 
 /// UdpSocket과 그 지표.
@@ -342,13 +369,7 @@ pub async fn serve<F: Future>(
                 let Some(peer) = table.peers.get_mut(&addr).filter(|peer| peer.token == token) else {
                     continue;
                 };
-                let flush = match out {
-                    Out::Send { channel, head, payload, flush } => {
-                        peer.send(channel, head, payload);
-                        flush
-                    }
-                    Out::Flush => true,
-                };
+                let flush = out.apply(peer);
                 if flush && peer.has_unflushed() {
                     match peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets) {
                         Ok(()) => socket.send(addr, packets.drain(..)).await,
@@ -545,13 +566,7 @@ pub async fn connect<F: Future>(
                 }
             }
             Some((_, _, out)) = out_rx.recv() => {
-                let flush = match out {
-                    Out::Send { channel, head, payload, flush } => {
-                        peer.send(channel, head, payload);
-                        flush
-                    }
-                    Out::Flush => true,
-                };
+                let flush = out.apply(&mut peer);
                 if flush && peer.has_unflushed() {
                     match peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets) {
                         Ok(()) => socket.send(server, packets.drain(..)).await,
@@ -581,9 +596,7 @@ pub async fn connect<F: Future>(
                 // 앱이 끝나기 전에 넣어 둔 메시지(node가 넘겨주며 hub로 되돌린 entity 메시지 등)를 한 번 보내고, 루프를 나가 disconnect를 보낸다.
                 // ack을 기다리지 않으니 유실되면 그 메시지는 잃는다(docs/adr/0023). disconnect가 모두 유실되면 서버는 자기 timeout으로 끊는다.
                 while let Ok((_, _, out)) = out_rx.try_recv() {
-                    if let Out::Send { channel, head, payload, .. } = out {
-                        peer.send(channel, head, payload);
-                    }
+                    out.apply(&mut peer);
                 }
                 if peer.has_unflushed() && peer.poll(Instant::now(), &mut send_buf, &mut sendable, &mut packets).is_ok() {
                     socket.send(server, packets.drain(..)).await;
