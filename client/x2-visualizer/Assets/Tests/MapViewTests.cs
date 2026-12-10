@@ -228,7 +228,69 @@ public class MapViewTests
     {
         Kinds = { new TileSpec { Kind = TileKind.Grass, Width = 1, Height = 1 } },
         Tiles = ByteString.CopyFrom(new byte[width * height]), Width = (uint)width, Height = (uint)height, Speed = 4, SimTick = 0.0625f,
+        PlayerBodySize = 1, NpcBodySize = 1,
+        Monsters = { new MonsterSpec { BodySize = 1 }, new MonsterSpec { BodySize = 1 },
+            new MonsterSpec { BodySize = 1 }, new MonsterSpec { BodySize = 2 } },
     });
+
+    static X2.EntityState State(uint id, float x, float y, ulong tick = 1) =>
+        new() { Update = new X2.Update { Id = id, X = x, Y = y, Tick = tick } };
+
+    [TestCase(MonsterSpecies.WorldBoss, 5f)]
+    [TestCase(MonsterSpecies.Melee, 5.25f)]
+    public void MonsterBlocksWithItsSquareBodyAndOneMonsterStep(MonsterSpecies species, float expected)
+    {
+        var map = Field(10, 10);
+        new EntityView(map).Receive(State(8, 6.82f, 6.55f), new Player { Hp = 1, Monster = new Monster { Species = species } }, 0);
+        Assert.AreEqual((expected, 5f), map.Step(5, 5, Direction.Right));
+    }
+
+    [TestCase(6.374f, 5f)]
+    [TestCase(6.375f, 5.25f)]
+    public void NpcMarginEndsExactlyOneNpcStepBeyondTouching(float x, float expected)
+    {
+        var map = Field(10, 10);
+        new EntityView(map).Receive(State(2, x, 5), new Player { Npc = new Npc(), Hp = 1 }, 0);
+        Assert.AreEqual((expected, 5f), map.Step(5, 5, Direction.Right));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void OwnPlayerNeverBlocksEvenIfItsStateArrivedBeforeSpawned(bool stateFirst)
+    {
+        var map = Field(10, 10);
+        if (!stateFirst) map.SetMine(9);
+        new EntityView(map).Receive(State(9, 5.5f, 5), new Player { Hp = 1 }, 0);
+        if (stateFirst) map.SetMine(9);
+        Assert.AreEqual((5.25f, 5f), map.Step(5, 5, Direction.Right));
+    }
+
+    [Test]
+    public void ADeadOrForgottenCharacterDoesNotBlockButARevivedOneDoes()
+    {
+        var map = Field(10, 10);
+        var other = new EntityView(map);
+        var alive = new Player { Hp = 1 };
+        other.Receive(State(3, 6.25f, 5), alive, 0);
+        other.Receive(State(3, 6.25f, 5, 3), new Player(), 1);
+        other.Receive(State(3, 6.25f, 5, 2), alive, 2);
+        Assert.AreEqual((5.25f, 5f), map.Step(5, 5, Direction.Right));
+        other.Receive(State(3, 6.25f, 5, 4), alive, 3);
+        Assert.AreEqual((5f, 5f), map.Step(5, 5, Direction.Right));
+        map.Forget(3);
+        Assert.AreEqual((5.25f, 5f), map.Step(5, 5, Direction.Right));
+    }
+
+    [TestCase(3u, 5.25f)]
+    [TestCase(5u, 5f)]
+    public void OnlySmallerIdSeparatesWhenTheStepAxisCoincides(uint mine, float expected)
+    {
+        var map = Field(10, 10);
+        map.SetMine(mine);
+        new EntityView(map).Receive(State(4, 5, 5.5f), new Player { Hp = 1 }, 0);
+        Assert.AreEqual((expected, 5f), map.Step(5, 5, Direction.Right));
+        Assert.AreEqual((5f, 5f), map.Step(5, 5, Direction.Up));
+    }
 
     [Test]
     public void ReadsHuntingGroundsFromTheReceivedMap()

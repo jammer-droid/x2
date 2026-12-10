@@ -20,20 +20,19 @@ public class PredictionTests
     static Player Alive(Direction direction) => new() { Direction = direction, Hp = 100 };
 
     [Test]
-    public void StopsAtTheLatestNpcPositionAndCanWalkOutOfOverlap()
+    public void StopsAtTheLatestOtherPlayerPositionAndCanWalkOutOfOverlap()
     {
         var map = TestMap.Create();
-        var npc = new EntityView(map);
-        map.Npcs.Add(npc);
-        var deadNpc = new Player { Npc = new Npc() };
-        npc.Receive(new X2.EntityState { Update = At(10, 8.25f, 5) }, deadNpc, 0);
-        npc.Receive(new X2.EntityState { Update = At(9, 20, 5) }, deadNpc, 0);
+        var other = new EntityView(map);
+        X2.EntityState State(ulong tick, float x) => new() { Update = new X2.Update { Id = 7, Tick = tick, X = x, Y = 5 } };
+        other.Receive(State(10, 8.25f), Alive(Direction.None), 0);
+        other.Receive(State(9, 20), Alive(Direction.None), 0);
         var prediction = new Prediction(map, _ => { });
         prediction.Receive(At(10, 5, 5), Alive(Direction.Right));
         prediction.Run(15, 15, 1, Direction.Right);
         Assert.AreEqual((6f, 5f), prediction.At);
 
-        npc.Receive(new X2.EntityState { Update = At(15, 6.25f, 5) }, deadNpc, 1);
+        other.Receive(State(15, 6.25f), Alive(Direction.None), 1);
         prediction.Run(16, 16, 1, Direction.Left);
         Assert.AreEqual((5f, 5f), prediction.At);
     }

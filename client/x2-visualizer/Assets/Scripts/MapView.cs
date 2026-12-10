@@ -31,8 +31,9 @@ public class MapView
     readonly float speed; // 맵에 실려 온 서버의 걸음 속도(1초에 가는 칸 수)
     public IReadOnlyList<HuntingGround> Grounds { get; }
     readonly float[] fightingUntil;
-    public readonly List<EntityView> Npcs = new();
-    readonly float npcSpacingSquared;
+    readonly float playerSize, npcSize;
+    readonly Dictionary<uint, (EntityView entity, float separation, float margin)> bodies = new();
+    public uint? Mine { get; private set; }
     bool[] reachable; // 시작 지점에서 걸어 닿는 칸. 처음 흩을 때 채운다.
 
     static MapView()
@@ -57,8 +58,8 @@ public class MapView
         Width = (int)content.Width;
         Height = (int)content.Height;
         Start = ((int)content.StartX, (int)content.StartY);
-        float spacing = (content.PlayerBodySize + content.NpcBodySize) * 0.5f;
-        npcSpacingSquared = spacing * spacing;
+        playerSize = content.PlayerBodySize;
+        npcSize = content.NpcBodySize;
         speed = content.Speed;
         SimTick = content.SimTick;
         AttackTicks = content.AttackTicks;
@@ -101,19 +102,43 @@ public class MapView
         _ => (0f, 0f),
     };
 
-    /// 서버의 걸음(game/src/visualizer.rs의 step)을 옮긴 것: 한 sim tick에 네 방향 가운데 하나로 맵에 실려 온 속도 × sim tick칸 가고,
-    /// 월드 끝(맵 크기)에서 멈춘다. 한 걸음이 닿을 자리가 막힌 칸이면 걷지 않는다.
+    public void SetMine(uint id)
+    {
+        Mine = id;
+        Forget(id); // 첫 상태가 Spawned보다 먼저 왔을 수 있다.
+    }
+
+    internal void Track(uint id, EntityView entity, Player player)
+    {
+        if (id == Mine) return;
+        // NPC_SPEED와 MONSTER_SPEED는 game/src/movement.rs의 초당 속도다.
+        (float size, float pace) = player.KindCase switch
+        {
+            Player.KindOneofCase.None => (playerSize, speed),
+            Player.KindOneofCase.Npc => (npcSize, 2f),
+            Player.KindOneofCase.Monster => (Monsters[(int)player.Monster.Species].BodySize, 1.5f),
+            _ => default,
+        };
+        if (size > 0)
+            bodies[id] = (entity, (playerSize + size) * 0.5f, pace * SimTick);
+    }
+
+    public void Forget(uint id) => bodies.Remove(id);
+
+    /// game/src/movement.rs의 try_step처럼 다른 캐릭터의 최신 위치에서 몸과 한 걸음 여유를 검사한다.
     public (float x, float y) Step(float x, float y, Direction direction)
     {
         var (dx, dy) = Toward(direction);
         float nx = Math.Clamp(x + dx * speed * SimTick, 0, Width), ny = Math.Clamp(y + dy * speed * SimTick, 0, Height);
         if ((nx == x && ny == y) || blocked[Cell(nx, ny)])
             return (x, y);
-        foreach (var npc in Npcs)
+        foreach (var (id, body) in bodies)
         {
-            var (ox, oy) = npc.LatestPosition;
-            float rx = nx - ox, ry = ny - oy;
-            if (rx * rx + ry * ry < npcSpacingSquared && dx * (ox - x) + dy * (oy - y) > 0)
+            var (ox, oy) = body.entity.LatestPosition;
+            float approach = dx * (ox - x) + dy * (oy - y);
+            bool overlapped = Math.Max(Math.Abs(x - ox), Math.Abs(y - oy)) < body.separation;
+            if (overlapped ? approach > 0 || (approach == 0 && Mine > id)
+                : approach > 0 && Math.Max(Math.Abs(nx - ox), Math.Abs(ny - oy)) < body.separation + body.margin)
                 return (x, y);
         }
         return (nx, ny);
