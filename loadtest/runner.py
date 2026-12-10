@@ -3,6 +3,8 @@
 시나리오 파일의 꼴 · 예는 scenarios/*.toml이다. 실행기는 부하 시험 환경을 건드리기 전에 이 꼴을 검사한다(check).
 • name, question, kind, terms, [run]의 limits·spawn은 실행 요약에 그대로 싣는다.
   [run]의 선택 spawns는 config 아래 파일 이름(기본 spawns.bin)이다. 실행 요약의 initial에는 이 이름을 덧붙인다.
+  [run]의 선택 bots_at = [x, y]이면 bots N의 새 봇을 그 자리 둘레 반경 40에, 없으면 맵 전체에 고르게 놓는다.
+  [run]의 선택 bots_ground는 사냥터 id다. 있으면 모든 봇이 그 사냥터로, 없으면 봇마다 가장 가까운 사냥터로 간다.
 • kind가 capacity면 실행한 단계마다 quantity를, answer에 last_pass와 first_failure를 더한다.
   [run]의 선택 quantity는 수량으로 기록할 지표명이다. 생략하면 단계가 끝난 때의 전체 entity 수다.
   실행은 처음 어긴 단계에서 멈추니 그 단계가 첫 위반이고 바로 앞 단계가 마지막 통과다.
@@ -130,9 +132,9 @@ def centers(n):
 
 
 class Client:
-    def __init__(self, binary, port, bot_log, *window):
+    def __init__(self, binary, port, bot_log, *args):
         self.url = f"http://127.0.0.1:{port}"
-        self.process = subprocess.Popen([binary, "-control", str(port), "-bots", REPO / "target/release/bots", "-bots-log", bot_log, *window],
+        self.process = subprocess.Popen([binary, "-control", str(port), "-bots", REPO / "target/release/bots", "-bots-log", bot_log, *args],
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def call(self, method, path, **query):
@@ -345,6 +347,11 @@ def check(scenario, source):
         name = scenario["run"]["spawns"]
         lt.require(isinstance(name, str) and Path(name).name == name and (REPO / "config" / name).is_file(),
                    "run.spawns", "config 아래에 있는 파일 이름이 필요하다")
+    if "bots_at" in scenario["run"]:
+        at = scenario["run"]["bots_at"]
+        lt.require(isinstance(at, list) and len(at) == 2 and all(lt.typed(v, lt.NUMBER) for v in at), "run.bots_at", "[x, y] 좌표가 필요하다")
+    if "bots_ground" in scenario["run"]:
+        lt.require(lt.typed(scenario["run"]["bots_ground"], int), "run.bots_ground", "사냥터 id가 필요하다")
     metrics, criteria = scenario["metrics"], scenario["criteria"]
     if "quantity" in scenario["run"]:
         lt.fields(scenario["run"], "run", quantity=str)
@@ -396,7 +403,9 @@ def run(args):
     screen = Screen(directory)
     recording = Recording(directory) if args.record else None
     bot_log = directory / "logs/bots.log"
-    client = Client(args.client, args.control, bot_log, *Screen.window)
+    ground = scenario["run"].get("bots_ground")
+    client = Client(args.client, args.control, bot_log, *(["-bots-ground", str(ground)] if ground is not None else []), *Screen.window)
+    bots_at = dict(zip("xy", scenario["run"].get("bots_at", [])))
     load = None  # 떠 있는 부하 전용 클라이언트
     captures = []  # 남긴 캡처의 상대 경로
     n = None  # 준비 중의 오류는 단계 실패가 아니다.
@@ -454,7 +463,7 @@ def run(args):
                     load = load or Load(f"{vm['address']}:9003", directory / "logs/gw_client.log")
                     load.spawn(int(words[1]))
             elif words[:1] == ["bots"]:
-                client.call("POST", "/bots", total=words[1])
+                client.call("POST", "/bots", total=words[1], **bots_at)
                 bot_target = int(words[1])
             elif words:
                 client.request(words)

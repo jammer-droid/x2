@@ -417,7 +417,8 @@ public partial class X2Client : MonoBehaviour
                     path = Path.GetFullPath(Path.Combine(Application.dataPath, "../../../target/release/bots"));
                 if (path == null) return "-bots 실행 파일 경로가 필요함";
                 string log = Argument("-bots-log");
-                var info = new System.Diagnostics.ProcessStartInfo(path, $"{gwAddress} --stdin") {
+                // -bots-ground가 있으면 모든 봇이 그 사냥터로 간다. 없으면 봇마다 가장 가까운 사냥터로 간다.
+                var info = new System.Diagnostics.ProcessStartInfo(path, $"{gwAddress} --stdin {Argument("-bots-ground")}".TrimEnd()) {
                     UseShellExecute = false, RedirectStandardInput = true,
                     RedirectStandardOutput = log != null, RedirectStandardError = log != null
                 };
