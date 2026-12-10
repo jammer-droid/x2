@@ -74,6 +74,16 @@ struct Node {
     assigned: bool, // Welcome을 보내기 전에는 entity와 소유 변경을 보내지 않는다.
 }
 
+fn spawn_destination(
+    zones: &Zones,
+    nodes: &HashMap<PeerId, Node>,
+    x: f32,
+    y: f32,
+) -> (u32, Option<(PeerId, u32)>) {
+    let zone = zones.zone_of(x, y);
+    (zone, zones.owner(zone).map(|p| (p, nodes[&p].id)))
+}
+
 fn assign_nodes(
     zones: &mut Zones,
     nodes: &mut HashMap<PeerId, Node>,
@@ -383,8 +393,7 @@ async fn run(
                             }
                         }
                         Ok(Packet { body: Some(Body::Spawn(request)) }) => {
-                            let zone = zones.zone_of(request.x, request.y);
-                            let owner = zones.owner(zone).map(|p| (p, nodes[&p].id));
+                            let (zone, owner) = spawn_destination(&zones, &nodes, request.x, request.y);
                             send(entities.node_spawn(request, zone, owner), &nodes, &gws, &operators);
                         }
                         Ok(Packet { body: Some(Body::Despawn(d)) }) => {
@@ -428,8 +437,7 @@ async fn run(
                             Ok(Packet {
                                 body: Some(Body::Spawn(request)),
                             }) => {
-                                let zone = zones.zone_of(request.x, request.y);
-                                let owner = zones.owner(zone).map(|p| (p, nodes[&p].id));
+                                let (zone, owner) = spawn_destination(&zones, &nodes, request.x, request.y);
                                 let outs = entities.spawn((peer, client), request, zone, owner, || layout_packet(&zones, now_tick(), &nodes));
                                 send(outs, &nodes, &gws, &operators);
                             }

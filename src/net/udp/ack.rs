@@ -89,6 +89,10 @@ impl RecvAckState {
     }
 }
 
+pub(super) const INITIAL_RTO: Duration = Duration::from_millis(150);
+pub(super) const MIN_RTO: Duration = Duration::from_millis(50);
+pub(super) const MAX_RTO: Duration = Duration::from_secs(1);
+
 pub struct RttEstimator {
     pub srtt: Option<Duration>,
     initial_rto: Duration,

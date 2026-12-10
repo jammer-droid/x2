@@ -140,8 +140,6 @@ def validate(d, definitions):
                     "측정 구간에서 시각순인 [초, 값]이 필요하다",
                 )
                 prev = pt[0]
-        if "repeat_max" in s:
-            require(typed(s["repeat_max"], int) and s["repeat_max"] > 0, p + ".repeat_max", "최대 반복 횟수는 양의 정수다")
 
     def step_ref(n, path):
         require(typed(n, int) and 1 <= n <= len(steps), path, "없는 단계 번호")

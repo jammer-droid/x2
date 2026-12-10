@@ -7,6 +7,23 @@ public class EntityViewTests
     static X2.EntityState State(ulong tick, float x, float y) => new() { Update = new X2.Update { Tick = tick, X = x, Y = y } };
 
     [Test]
+    public void OutOfOrderAndDuplicateDespawnsKeepLiveIdsInTheGaps()
+    {
+        var gone = new Despawned();
+        foreach (uint id in new[] { 0u, 4u, 2u, 3u, 3u, uint.MaxValue, uint.MaxValue - 1 })
+            gone.Add(id);
+        Assert.IsTrue(gone.Contains(0));
+        Assert.IsFalse(gone.Contains(1));
+        Assert.IsTrue(gone.Contains(2));
+        Assert.IsTrue(gone.Contains(3));
+        Assert.IsTrue(gone.Contains(4));
+        Assert.IsFalse(gone.Contains(5));
+        Assert.IsFalse(gone.Contains(uint.MaxValue - 2));
+        Assert.IsTrue(gone.Contains(uint.MaxValue - 1));
+        Assert.IsTrue(gone.Contains(uint.MaxValue));
+    }
+
+    [Test]
     public void OnlyTheGroundWhereAnAttackHitsOrHpDropsLightsForTwoSeconds()
     {
         var map = new MapView(new MapContent { SimTick = 0.1f, AttackTicks = 3, Grounds = {

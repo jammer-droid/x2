@@ -40,7 +40,7 @@ public class PredictionTests
     [Test]
     public void AfterSkippedTicksRestartsFromTheServerPosition()
     {
-        var prediction = Start();
+        var prediction = new Prediction(TestMap.Create(128), _ => { });
         prediction.Receive(At(10, 5, 5), Alive(Direction.Right));
         prediction.Run(11, 11, 0, Direction.Right);
 

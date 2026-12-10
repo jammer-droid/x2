@@ -20,6 +20,46 @@ using X2.Visualizer;
 using Process = System.Diagnostics.Process;
 using PlayerInput = X2.Visualizer.PlayerInput; // UnityEngine.InputSystem.PlayerInput과 이름이 겹친다.
 
+/// hub가 세션 안에서 재사용하지 않는 id를 서로 떨어진 닫힌 구간으로 기억한다.
+public sealed class Despawned
+{
+    readonly List<(uint first, uint last)> ranges = new();
+
+    // 끝이 id 이상인 첫 구간. 없으면 ranges.Count.
+    int Find(uint id)
+    {
+        int lo = 0, hi = ranges.Count;
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            if (ranges[mid].last < id) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    public bool Contains(uint id)
+    {
+        int i = Find(id);
+        return i < ranges.Count && ranges[i].first <= id;
+    }
+
+    public void Add(uint id)
+    {
+        int i = Find(id);
+        if (i < ranges.Count && ranges[i].first <= id) return;
+        bool left = i > 0 && ranges[i - 1].last == id - 1;
+        bool right = i < ranges.Count && ranges[i].first - 1 == id;
+        if (left)
+        {
+            ranges[i - 1] = (ranges[i - 1].first, right ? ranges[i].last : id);
+            if (right) ranges.RemoveAt(i);
+        }
+        else if (right) ranges[i] = (id, ranges[i].last);
+        else ranges.Insert(i, (id, id));
+    }
+}
+
 /// 로그인 화면에서 gw에 붙어 맵을 받고, 내 플레이어의 spawn이 받아들여지면 게임 화면을 연다.
 /// hub 시계에 맞춘 로직 tick마다 WASD로 누르고 있는 방향을 입력으로 보내고, 내 플레이어는 서버 답을 기다리지 않고 예측해 그린다.
 /// Space를 누르면 내 플레이어에게 공격 메시지를 보내고 서버 답을 기다리지 않고 공격하는 그림을 그린다.
@@ -143,7 +183,7 @@ public partial class X2Client : MonoBehaviour
     // net의 MAX_LARGE_LEN. 어느 채널로 온 메시지든 담긴다.
     readonly byte[] buf = new byte[1024 * 1024];
     readonly Dictionary<uint, EntityPictures.Picture> entities = new();
-    readonly HashSet<uint> despawned = new(); // 같은 세션에서는 hub가 id를 다시 쓰지 않는다.
+    readonly Despawned despawned = new();
     // 운영자 연결의 받기 thread가 읽은 것. packet이 null이면 그 연결이 끊긴 것이다.
     readonly ConcurrentQueue<(TcpClient from, Packet packet)> operatorPackets = new();
     readonly List<uint> stale = new(); // 이번 frame에 지울, 관심 범위를 벗어난 entity의 id
@@ -601,8 +641,7 @@ public partial class X2Client : MonoBehaviour
                     }
                     break;
                 case Packet.BodyOneofCase.Despawn:
-                    despawned.Add(packet.Despawn.Id);
-                    Forget(packet.Despawn.Id);
+                    Despawn(packet.Despawn.Id);
                     break;
                 case Packet.BodyOneofCase.ZoneLayout:
                     standbyLabel.text = $"대기 node: {packet.ZoneLayout.StandbyNodes}";
@@ -864,8 +903,7 @@ public partial class X2Client : MonoBehaviour
                 Receive(packet.EntityState);
                 break;
             case Packet.BodyOneofCase.Despawn:
-                despawned.Add(packet.Despawn.Id);
-                Forget(packet.Despawn.Id);
+                Despawn(packet.Despawn.Id);
                 break;
             case Packet.BodyOneofCase.RequestRejected:
                 Debug.LogWarning($"요청 거절: {packet.RequestRejected.Reason}");
@@ -893,6 +931,12 @@ public partial class X2Client : MonoBehaviour
             hpHud.Show(e.Received, view);
             prediction.Receive(u, player);
         }
+    }
+
+    void Despawn(uint id)
+    {
+        despawned.Add(id);
+        Forget(id);
     }
 
     void Forget(uint id)

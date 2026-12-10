@@ -867,14 +867,14 @@ pub(crate) mod tests {
         zones.authority(zones.zone_at(x, y, tick), tick)
     }
 
-    /// 새 구역마다 배정된 node(포트 port부터)가 모두 now(µs)에 회신한다. 정해진 소유 변경을 돌려준다.
-    fn acknowledge_all(zones: &mut Zones, new: &[u32], port: u16, now: u64) -> Handoff {
-        let nodes: Vec<PeerId> = (port..).take(new.len()).map(peer).collect();
+    /// 배정된 node들이 모두 now(µs)에 회신한다. 정해진 소유 변경을 돌려준다.
+    fn acknowledge_all(zones: &mut Zones, ports: &[u16], now: u64) -> Handoff {
+        let (&last, others) = ports.split_last().unwrap();
         while zones.assign(now).is_some() {}
-        for &node in &nodes[..nodes.len() - 1] {
-            assert!(zones.large_acked(node).is_empty());
+        for &port in others {
+            assert!(zones.large_acked(peer(port)).is_empty());
         }
-        all_replied(zones, nodes[nodes.len() - 1], now)
+        all_replied(zones, peer(last), now)
     }
 
     /// 구역 0의 아래쪽 가운데에 x로 길게 놓인 무리: x는 100부터 10씩 여섯, y는 300과 301과 302
@@ -991,7 +991,7 @@ pub(crate) mod tests {
     fn neighbours_side_by_side_or_stacked_merge_into_their_span() {
         let (mut zones, now) = grid_with_standby(2);
 
-        let (side, range) = zones.merge(0, 1, now).unwrap();
+        let (_, range) = zones.merge(0, 1, now).unwrap();
         assert_eq!(
             range,
             Zone {
@@ -999,7 +999,7 @@ pub(crate) mod tests {
                 y: [0.0, 500.0]
             }
         );
-        let (stacked, range) = zones.merge(3, 2, now).unwrap();
+        let (_, range) = zones.merge(3, 2, now).unwrap();
         assert_eq!(
             range,
             Zone {
@@ -1008,7 +1008,7 @@ pub(crate) mod tests {
             }
         );
 
-        let h = acknowledge_all(&mut zones, &[side], 11, now);
+        let h = acknowledge_all(&mut zones, &[11], now);
         assert_eq!(h.old, [(0, Some(peer(1))), (1, Some(peer(2)))]);
         let t = h.from_tick;
         assert_eq!(authority_at(&zones, 100.0, 100.0, t - 1), Some(peer(1)));
@@ -1016,7 +1016,7 @@ pub(crate) mod tests {
         assert_eq!(authority_at(&zones, 100.0, 100.0, t), Some(peer(11)));
         assert_eq!(authority_at(&zones, 700.0, 100.0, t), Some(peer(11)));
 
-        let h = acknowledge_all(&mut zones, &[stacked], 12, now);
+        let h = acknowledge_all(&mut zones, &[12], now);
         assert_eq!(
             authority_at(&zones, 100.0, 700.0, h.from_tick),
             Some(peer(12))
@@ -1028,7 +1028,7 @@ pub(crate) mod tests {
         let (mut zones, now) = grid_with_standby(3);
         let cut = zones.split(0, cluster(), now).unwrap();
         let [(left, _), (right, _)] = cut.zones;
-        let h = acknowledge_all(&mut zones, &[left, right], 11, now);
+        let h = acknowledge_all(&mut zones, &[11, 12], now);
         let now = h.from_tick * TICK_US;
 
         let (merged, range) = zones.merge(left, right, now).unwrap();
@@ -1041,7 +1041,7 @@ pub(crate) mod tests {
                 y: [0.0, 500.0]
             }
         );
-        let h = acknowledge_all(&mut zones, &[merged], 13, now);
+        let h = acknowledge_all(&mut zones, &[13], now);
         assert_eq!(
             authority_at(&zones, 100.0, 300.0, h.from_tick),
             Some(peer(13))
@@ -1106,7 +1106,7 @@ pub(crate) mod tests {
         let cut = zones
             .split(1, [(600.0, 100.0), (600.0, 200.0)], now)
             .unwrap();
-        let h = acknowledge_all(&mut zones, &cut.zones.map(|(z, _)| z), 11, now);
+        let h = acknowledge_all(&mut zones, &[11, 12], now);
         let now = h.from_tick * TICK_US;
         assert_eq!(
             zones.merge(0, cut.zones[0].0, now),
@@ -1142,14 +1142,14 @@ pub(crate) mod tests {
     #[test]
     fn procedures_on_separate_zones_end_on_their_own() {
         let (mut zones, now) = grid_with_standby(3);
-        let cut = zones.split(0, cluster(), now).unwrap();
+        zones.split(0, cluster(), now).unwrap();
         let (merged, _) = zones.merge(1, 3, now).unwrap();
 
-        let h = acknowledge_all(&mut zones, &[merged], 13, now);
+        let h = acknowledge_all(&mut zones, &[13], now);
         assert_eq!(h.new, [(merged, peer(13))]);
         assert_eq!(zones.pending().count(), 2);
 
-        let h = acknowledge_all(&mut zones, &cut.zones.map(|(z, _)| z), 11, now);
+        let h = acknowledge_all(&mut zones, &[11, 12], now);
         assert_eq!(h.old, [(0, Some(peer(1)))]);
         assert_eq!(zones.pending().count(), 0);
     }
@@ -1217,7 +1217,7 @@ pub(crate) mod tests {
         let (mut zones, now) = grid_with_standby(2);
         let cut = zones.split(0, cluster(), now).unwrap();
         let [(left, _), (right, _)] = cut.zones;
-        let h = acknowledge_all(&mut zones, &[left, right], 11, now);
+        let h = acknowledge_all(&mut zones, &[11, 12], now);
         let (t, before) = (h.from_tick, now / TICK_US);
 
         let others = [(1, Some(peer(2))), (2, Some(peer(3))), (3, Some(peer(4)))];
@@ -1237,7 +1237,7 @@ pub(crate) mod tests {
     fn layout_after_a_merge_keeps_both_old_zones_until_t_and_the_merged_one_from_t() {
         let (mut zones, now) = grid_with_standby(2);
         let (merged, _) = zones.merge(0, 1, now).unwrap();
-        let h = acknowledge_all(&mut zones, &[merged], 11, now);
+        let h = acknowledge_all(&mut zones, &[11], now);
         let (t, before) = (h.from_tick, now / TICK_US);
 
         assert_eq!(
@@ -1293,7 +1293,7 @@ pub(crate) mod tests {
         );
 
         // 없어지기로 정해진 구역의 옛 소유 node는 T 전에 끊겨도 알리지 않는다. 받은 hub tick이 시계 오차로 T−1일 수 있다.
-        let h = acknowledge_all(&mut zones, &[left, right], 11, now);
+        let h = acknowledge_all(&mut zones, &[11, 12], now);
         let before_t = (h.from_tick - 1) * TICK_US;
         assert!(matches!(zones.left(peer(1), before_t), Left::Unchanged));
         // T 전이어도 새 구역의 node는 알린다.
