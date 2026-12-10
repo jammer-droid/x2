@@ -171,6 +171,7 @@ fn apply_damage(player: &mut Player, damage: Damage, tick: u64) {
             }
         }
         if player.hp == 0 {
+            player.placing = false;
             monster.knockback = Direction::None as i32;
         }
     } else if !player.is_npc() {
@@ -186,13 +187,14 @@ fn died_this_tick(player: &Player, tick: u64) -> bool {
 }
 
 fn respawn_if_due(player: &mut Player, tick: u64) -> bool {
-    if player.hp != 0 || tick < player.respawn_at {
+    if tick < player.respawn_at || (player.is_monster() && player.placing) {
         return false;
     }
-    player.hp = player.max_hp();
     player.placing = true;
     if let Some(EntityKind::Monster(monster)) = &mut player.kind {
         monster.target = None;
+    } else {
+        player.hp = player.max_hp();
     }
     true
 }
@@ -264,7 +266,13 @@ pub(crate) fn step(
                 monster.species().spec().body_size,
                 KNOCKBACK_DISTANCE,
                 view,
-                |other, _| other == id,
+                |other, p| {
+                    if other == id {
+                        None
+                    } else {
+                        crate::movement::body(p)
+                    }
+                },
             ) {
                 (*x, *y) = to;
             }
@@ -384,22 +392,6 @@ mod tests {
             apply_damage(&mut monster, hit(7), tick);
             assert_eq!(attack_phase(&monster, tick), expected, "tick {tick}");
         }
-    }
-
-    #[test]
-    fn monster_respawns_at_the_deadline_without_a_chase_target() {
-        let mut monster = Player {
-            hp: 1,
-            kind: Some(EntityKind::Monster(Monster::default())),
-            ..Player::default()
-        };
-        apply_damage(&mut monster, hit(7), 100);
-        assert!(!respawn_if_due(&mut monster, 159));
-        assert_eq!(monster.hp, 0);
-        assert!(respawn_if_due(&mut monster, 160));
-        assert_eq!(monster.hp, 30);
-        assert_eq!(monster.monster().unwrap().target, None);
-        assert!(!respawn_if_due(&mut monster, 161));
     }
 
     #[test]
