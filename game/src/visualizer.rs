@@ -14,7 +14,7 @@ use crate::{
     behavior::NPC_SPEED,
     combat::{KILL_EXP, REACH, kill},
     map::{START, blocked},
-    movement::SPEED,
+    movement::{NPC_SPACING, SPEED},
     proto::{Direction, MessageContent, Monster, Move, Npc, PlayerInput, message_content::Kind},
 };
 #[cfg(test)]
@@ -71,7 +71,11 @@ impl Game for Visualizer {
             crate::projectile::step(shot, facing, x, y, view, out);
             return;
         }
-        if combat::step(id, x, y, player, view, out) {
+        let skip = combat::step(id, x, y, player, view, out);
+        if player.placing && player.hp > 0 {
+            ((*x, *y), player.placing) = crate::movement::place(id, (*x, *y), view);
+        }
+        if skip {
             return;
         }
         match behavior::decide(id, (*x, *y), player, view) {
@@ -1696,6 +1700,100 @@ mod tests {
         assert_eq!(player.2.hp, MAX_HP);
         step_among(&mut game, 7, &mut player, &[], 101 + RESPAWN_TICKS);
         assert!(player.0 > START.0 as f32);
+    }
+
+    /// 시작 지점에 다른 플레이어가 서 있으면, 같은 tick에 되살아나는 두 플레이어는 그 플레이어와도 서로와도 겹치지 않는 자리에 선다.
+    #[test]
+    fn players_respawning_at_an_occupied_start_stand_apart() {
+        let mut game = Visualizer;
+        let start = (START.0 as f32, START.1 as f32);
+        let standing = (
+            1,
+            start.0,
+            start.1,
+            Player {
+                hp: MAX_HP,
+                ..Default::default()
+            },
+        );
+        let placed = [7, 8].map(|id| {
+            let mut dead = (
+                520.0,
+                400.0,
+                Player {
+                    respawn_at: 100,
+                    ..Default::default()
+                },
+            );
+            step_among(
+                &mut game,
+                id,
+                &mut dead,
+                std::slice::from_ref(&standing),
+                100,
+            );
+            assert_eq!(dead.2.hp, MAX_HP);
+            (dead.0, dead.1)
+        });
+        for (x, y) in placed {
+            assert!(!blocked(x, y));
+            assert!((x - start.0).powi(2) + (y - start.1).powi(2) >= NPC_SPACING.powi(2));
+        }
+        assert_ne!(placed[0], placed[1]);
+    }
+
+    /// 클라이언트가 spawn한 플레이어는 다른 entity와 겹치면 빈 자리로 옮기고, 서 있는 자리가 빈 것을 본 step에서 놓기를 마친다.
+    #[test]
+    fn a_spawned_player_moves_off_an_occupied_spot_and_settles_where_it_is_free() {
+        let mut game = Visualizer;
+        let npc = (
+            1,
+            520.0,
+            400.0,
+            Player {
+                hp: MAX_HP,
+                kind: Some(EntityKind::Npc(Npc::default())),
+                ..Default::default()
+            },
+        );
+        let spawn = |game: &mut Visualizer| {
+            (
+                520.0,
+                400.0,
+                game.spawn(520.0, 400.0, Bytes::new(), true, String::new()),
+            )
+        };
+        let mut player = spawn(&mut game);
+        step_among(&mut game, 7, &mut player, std::slice::from_ref(&npc), 100);
+        let moved = (player.0, player.1);
+        assert!((moved.0 - 520.0).powi(2) + (moved.1 - 400.0).powi(2) >= NPC_SPACING.powi(2));
+        assert!(player.2.placing);
+        step_among(&mut game, 7, &mut player, std::slice::from_ref(&npc), 101);
+        assert_eq!((player.0, player.1), moved);
+        assert!(!player.2.placing);
+
+        let mut alone = spawn(&mut game);
+        step_among(&mut game, 7, &mut alone, &[], 100);
+        assert_eq!((alone.0, alone.1), (520.0, 400.0));
+        assert!(!alone.2.placing);
+    }
+
+    /// 같은 tick에 한 자리에 놓인 두 플레이어는 id가 작은 쪽이 서고 큰 쪽이 옮긴다.
+    #[test]
+    fn of_two_players_placed_on_one_spot_the_smaller_id_stays() {
+        let mut game = Visualizer;
+        let state = game.spawn(520.0, 400.0, Bytes::new(), true, String::new());
+        let [mut small, mut large] = [(); 2].map(|_| (520.0, 400.0, state.clone()));
+        step_among(
+            &mut game,
+            7,
+            &mut small,
+            &[(8, 520.0, 400.0, state.clone())],
+            100,
+        );
+        step_among(&mut game, 8, &mut large, &[(7, 520.0, 400.0, state)], 100);
+        assert_eq!((small.0, small.1, small.2.placing), (520.0, 400.0, false));
+        assert!((large.0 - 520.0).powi(2) + (large.1 - 400.0).powi(2) >= NPC_SPACING.powi(2));
     }
 
     /// 쫓던 플레이어가 죽거나 월드 뷰에서 보이지 않으면 치지 않고 쫓기를 그만둔다.

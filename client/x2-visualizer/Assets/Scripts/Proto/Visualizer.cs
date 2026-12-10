@@ -24,7 +24,7 @@ namespace X2.Visualizer {
     static VisualizerReflection() {
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
-            "ChB2aXN1YWxpemVyLnByb3RvEg14Mi52aXN1YWxpemVyIroDCgZQbGF5ZXIS",
+            "ChB2aXN1YWxpemVyLnByb3RvEg14Mi52aXN1YWxpemVyIssDCgZQbGF5ZXIS",
             "EAoIbmlja25hbWUYCyABKAkSDgoGc3ByaXRlGAwgASgNEisKCWRpcmVjdGlv",
             "bhgBIAEoDjIYLngyLnZpc3VhbGl6ZXIuRGlyZWN0aW9uEiEKA25wYxgCIAEo",
             "CzISLngyLnZpc3VhbGl6ZXIuTnBjSAASKQoHbW9uc3RlchgDIAEoCzIWLngy",
@@ -34,68 +34,68 @@ namespace X2.Visualizer {
             "aXplci5EaXJlY3Rpb24SCgoCaHAYBiABKA0SEgoKcmVzcGF3bl9hdBgHIAEo",
             "BBILCgNleHAYCCABKA0SGgoSaW52dWxuZXJhYmxlX3VudGlsGAkgASgEEhoK",
             "DWF0dGFja19oaXRfYXQYCiABKARIAYgBARIUCgxwZW5kaW5nX2hlYWwYDyAB",
-            "KA1CBgoEa2luZEIQCg5fYXR0YWNrX2hpdF9hdCJpCgNOcGMSDgoGaG9tZV94",
-            "GAEgASgCEg4KBmhvbWVfeRgCIAEoAhINCgV0aWNrcxgDIAEoDRIMCgRzZWVk",
-            "GAQgASgNEiUKBnBhdHJvbBgFIAEoCzIVLngyLnZpc3VhbGl6ZXIuUGF0cm9s",
-            "IjYKBlBhdHJvbBINCgVyb3V0ZRgBIAEoDRIMCgRuZXh0GAIgASgNEg8KB2pv",
-            "aW5pbmcYAyABKAgi4QEKB01vbnN0ZXISDgoGZ3JvdW5kGAEgASgNEg0KBXRp",
-            "Y2tzGAIgASgNEgwKBHNlZWQYAyABKA0SEwoGdGFyZ2V0GAQgASgNSACIAQES",
-            "GgoNYXR0YWNrX3RhcmdldBgFIAEoDUgBiAEBEi4KB3NwZWNpZXMYByABKA4y",
-            "HS54Mi52aXN1YWxpemVyLk1vbnN0ZXJTcGVjaWVzEisKCWtub2NrYmFjaxgG",
-            "IAEoDjIYLngyLnZpc3VhbGl6ZXIuRGlyZWN0aW9uQgkKB190YXJnZXRCEAoO",
-            "X2F0dGFja190YXJnZXQiQgoKUHJvamVjdGlsZRIPCgdzaG9vdGVyGAEgASgN",
-            "EgoKAmR4GAIgASgCEgoKAmR5GAMgASgCEgsKA2FnZRgEIAEoDSITCgRJdGVt",
-            "EgsKA2FnZRgBIAEoDSI6CgtQbGF5ZXJJbnB1dBIrCglkaXJlY3Rpb24YASAB",
-            "KA4yGC54Mi52aXN1YWxpemVyLkRpcmVjdGlvbiLZAQoOTWVzc2FnZUNvbnRl",
-            "bnQSJwoGYXR0YWNrGAEgASgLMhUueDIudmlzdWFsaXplci5BdHRhY2tIABIn",
-            "CgZkYW1hZ2UYAiABKAsyFS54Mi52aXN1YWxpemVyLkRhbWFnZUgAEiMKBGtp",
-            "bGwYAyABKAsyEy54Mi52aXN1YWxpemVyLktpbGxIABIjCgRtb3ZlGAQgASgL",
-            "MhMueDIudmlzdWFsaXplci5Nb3ZlSAASIwoEaGVhbBgFIAEoCzITLngyLnZp",
-            "c3VhbGl6ZXIuSGVhbEgAQgYKBGtpbmQiCAoGQXR0YWNrIgYKBEhlYWwiUAoG",
-            "RGFtYWdlEgwKBGZyb20YASABKA0SKAoGZmFjaW5nGAIgASgOMhgueDIudmlz",
-            "dWFsaXplci5EaXJlY3Rpb24SDgoGYW1vdW50GAMgASgNIhMKBEtpbGwSCwoD",
-            "ZXhwGAEgASgNIhwKBE1vdmUSCQoBeBgBIAEoAhIJCgF5GAIgASgCIpABCghU",
-            "aWxlU3BlYxIlCgRraW5kGAEgASgOMhcueDIudmlzdWFsaXplci5UaWxlS2lu",
-            "ZBINCgV3aWR0aBgCIAEoDRIOCgZoZWlnaHQYAyABKA0SJwoGZ3JvdW5kGAQg",
-            "ASgOMhcueDIudmlzdWFsaXplci5UaWxlS2luZBIVCg1ibG9ja2VkX2NlbGxz",
-            "GAYgASgNIpkBCgtNb25zdGVyU3BlYxIsCgZhdHRhY2sYASABKA4yHC54Mi52",
-            "aXN1YWxpemVyLk1vbnN0ZXJBdHRhY2sSDgoGcmFkaXVzGAIgASgCEhUKDXBy",
-            "ZXBhcmVfdGlja3MYAyABKAQSDgoGZGFtYWdlGAQgASgNEg4KBm1heF9ocBgF",
-            "IAEoDRIVCg1yZXNwYXduX3RpY2tzGAYgASgEIpoBCg1IdW50aW5nR3JvdW5k",
-            "EgoKAmlkGAEgASgNEgoKAngwGAIgASgCEgoKAnkwGAMgASgCEgoKAngxGAQg",
-            "ASgCEgoKAnkxGAUgASgCEi4KB3NwZWNpZXMYBiABKA4yHS54Mi52aXN1YWxp",
-            "emVyLk1vbnN0ZXJTcGVjaWVzEg4KBnNwcml0ZRgHIAEoDRINCgVjb3VudBgI",
-            "IAEoDSIgCghXYXlwb2ludBIJCgF4GAEgASgCEgkKAXkYAiABKAIiNgoLUGF0",
-            "cm9sUm91dGUSJwoGcG9pbnRzGAEgAygLMhcueDIudmlzdWFsaXplci5XYXlw",
-            "b2ludCL+AgoKTWFwQ29udGVudBItCgdncm91bmRzGA4gAygLMhwueDIudmlz",
-            "dWFsaXplci5IdW50aW5nR3JvdW5kEioKBnJvdXRlcxgQIAMoCzIaLngyLnZp",
-            "c3VhbGl6ZXIuUGF0cm9sUm91dGUSJgoFa2luZHMYASADKAsyFy54Mi52aXN1",
-            "YWxpemVyLlRpbGVTcGVjEg0KBXRpbGVzGAIgASgMEg0KBXdpZHRoGAMgASgN",
-            "Eg4KBmhlaWdodBgEIAEoDRIPCgdzdGFydF94GAUgASgNEg8KB3N0YXJ0X3kY",
-            "BiABKA0SDQoFc3BlZWQYByABKAISEAoIc2ltX3RpY2sYCCABKAISFAoMYXR0",
-            "YWNrX3RpY2tzGAkgASgNEg4KBm1heF9ocBgKIAEoDRITCgtleHBfc2VnbWVu",
-            "dBgLIAEoDRITCgtucGNfc3BhY2luZxgMIAEoAhIsCghtb25zdGVycxgPIAMo",
-            "CzIaLngyLnZpc3VhbGl6ZXIuTW9uc3RlclNwZWMqbgoJRGlyZWN0aW9uEhIK",
-            "DkRJUkVDVElPTl9OT05FEAASEAoMRElSRUNUSU9OX1VQEAESEgoORElSRUNU",
-            "SU9OX0RPV04QAhISCg5ESVJFQ1RJT05fTEVGVBADEhMKD0RJUkVDVElPTl9S",
-            "SUdIVBAEKtgCCghUaWxlS2luZBITCg9USUxFX0tJTkRfR1JBU1MQABISCg5U",
-            "SUxFX0tJTkRfUk9BRBABEhMKD1RJTEVfS0lORF9XQVRFUhACEhQKEFRJTEVf",
-            "S0lORF9GTE9XRVIQAxISCg5USUxFX0tJTkRfVFVGVBAEEhIKDlRJTEVfS0lO",
-            "RF9CVVNIEAUSEgoOVElMRV9LSU5EX1JPQ0sQBhISCg5USUxFX0tJTkRfVFJF",
-            "RRAHEhYKElRJTEVfS0lORF9CSUdfVFJFRRAIEhMKD1RJTEVfS0lORF9IT1VT",
-            "RRAJEhIKDlRJTEVfS0lORF9TSE9QEAoSEwoPVElMRV9LSU5EX1NUQUxMEAsS",
-            "FAoQVElMRV9LSU5EX0JBUlJFTBAMEhIKDlRJTEVfS0lORF9GTEFHEA0SFAoQ",
-            "VElMRV9LSU5EX1NUQVRVRRAOEhIKDlRJTEVfS0lORF9HQVRFEA8qgQEKDk1v",
-            "bnN0ZXJTcGVjaWVzEhkKFU1PTlNURVJfU1BFQ0lFU19NRUxFRRAAEhoKFk1P",
-            "TlNURVJfU1BFQ0lFU19SQU5HRUQQARIYChRNT05TVEVSX1NQRUNJRVNfQVJF",
-            "QRACEh4KGk1PTlNURVJfU1BFQ0lFU19XT1JMRF9CT1NTEAMqXQoNTW9uc3Rl",
-            "ckF0dGFjaxIYChRNT05TVEVSX0FUVEFDS19NRUxFRRAAEhkKFU1PTlNURVJf",
-            "QVRUQUNLX1JBTkdFRBABEhcKE01PTlNURVJfQVRUQUNLX0FSRUEQAmIGcHJv",
-            "dG8z"));
+            "KA0SDwoHcGxhY2luZxgQIAEoCEIGCgRraW5kQhAKDl9hdHRhY2tfaGl0X2F0",
+            "ImkKA05wYxIOCgZob21lX3gYASABKAISDgoGaG9tZV95GAIgASgCEg0KBXRp",
+            "Y2tzGAMgASgNEgwKBHNlZWQYBCABKA0SJQoGcGF0cm9sGAUgASgLMhUueDIu",
+            "dmlzdWFsaXplci5QYXRyb2wiNgoGUGF0cm9sEg0KBXJvdXRlGAEgASgNEgwK",
+            "BG5leHQYAiABKA0SDwoHam9pbmluZxgDIAEoCCLhAQoHTW9uc3RlchIOCgZn",
+            "cm91bmQYASABKA0SDQoFdGlja3MYAiABKA0SDAoEc2VlZBgDIAEoDRITCgZ0",
+            "YXJnZXQYBCABKA1IAIgBARIaCg1hdHRhY2tfdGFyZ2V0GAUgASgNSAGIAQES",
+            "LgoHc3BlY2llcxgHIAEoDjIdLngyLnZpc3VhbGl6ZXIuTW9uc3RlclNwZWNp",
+            "ZXMSKwoJa25vY2tiYWNrGAYgASgOMhgueDIudmlzdWFsaXplci5EaXJlY3Rp",
+            "b25CCQoHX3RhcmdldEIQCg5fYXR0YWNrX3RhcmdldCJCCgpQcm9qZWN0aWxl",
+            "Eg8KB3Nob290ZXIYASABKA0SCgoCZHgYAiABKAISCgoCZHkYAyABKAISCwoD",
+            "YWdlGAQgASgNIhMKBEl0ZW0SCwoDYWdlGAEgASgNIjoKC1BsYXllcklucHV0",
+            "EisKCWRpcmVjdGlvbhgBIAEoDjIYLngyLnZpc3VhbGl6ZXIuRGlyZWN0aW9u",
+            "ItkBCg5NZXNzYWdlQ29udGVudBInCgZhdHRhY2sYASABKAsyFS54Mi52aXN1",
+            "YWxpemVyLkF0dGFja0gAEicKBmRhbWFnZRgCIAEoCzIVLngyLnZpc3VhbGl6",
+            "ZXIuRGFtYWdlSAASIwoEa2lsbBgDIAEoCzITLngyLnZpc3VhbGl6ZXIuS2ls",
+            "bEgAEiMKBG1vdmUYBCABKAsyEy54Mi52aXN1YWxpemVyLk1vdmVIABIjCgRo",
+            "ZWFsGAUgASgLMhMueDIudmlzdWFsaXplci5IZWFsSABCBgoEa2luZCIICgZB",
+            "dHRhY2siBgoESGVhbCJQCgZEYW1hZ2USDAoEZnJvbRgBIAEoDRIoCgZmYWNp",
+            "bmcYAiABKA4yGC54Mi52aXN1YWxpemVyLkRpcmVjdGlvbhIOCgZhbW91bnQY",
+            "AyABKA0iEwoES2lsbBILCgNleHAYASABKA0iHAoETW92ZRIJCgF4GAEgASgC",
+            "EgkKAXkYAiABKAIikAEKCFRpbGVTcGVjEiUKBGtpbmQYASABKA4yFy54Mi52",
+            "aXN1YWxpemVyLlRpbGVLaW5kEg0KBXdpZHRoGAIgASgNEg4KBmhlaWdodBgD",
+            "IAEoDRInCgZncm91bmQYBCABKA4yFy54Mi52aXN1YWxpemVyLlRpbGVLaW5k",
+            "EhUKDWJsb2NrZWRfY2VsbHMYBiABKA0imQEKC01vbnN0ZXJTcGVjEiwKBmF0",
+            "dGFjaxgBIAEoDjIcLngyLnZpc3VhbGl6ZXIuTW9uc3RlckF0dGFjaxIOCgZy",
+            "YWRpdXMYAiABKAISFQoNcHJlcGFyZV90aWNrcxgDIAEoBBIOCgZkYW1hZ2UY",
+            "BCABKA0SDgoGbWF4X2hwGAUgASgNEhUKDXJlc3Bhd25fdGlja3MYBiABKAQi",
+            "mgEKDUh1bnRpbmdHcm91bmQSCgoCaWQYASABKA0SCgoCeDAYAiABKAISCgoC",
+            "eTAYAyABKAISCgoCeDEYBCABKAISCgoCeTEYBSABKAISLgoHc3BlY2llcxgG",
+            "IAEoDjIdLngyLnZpc3VhbGl6ZXIuTW9uc3RlclNwZWNpZXMSDgoGc3ByaXRl",
+            "GAcgASgNEg0KBWNvdW50GAggASgNIiAKCFdheXBvaW50EgkKAXgYASABKAIS",
+            "CQoBeRgCIAEoAiI2CgtQYXRyb2xSb3V0ZRInCgZwb2ludHMYASADKAsyFy54",
+            "Mi52aXN1YWxpemVyLldheXBvaW50Iv4CCgpNYXBDb250ZW50Ei0KB2dyb3Vu",
+            "ZHMYDiADKAsyHC54Mi52aXN1YWxpemVyLkh1bnRpbmdHcm91bmQSKgoGcm91",
+            "dGVzGBAgAygLMhoueDIudmlzdWFsaXplci5QYXRyb2xSb3V0ZRImCgVraW5k",
+            "cxgBIAMoCzIXLngyLnZpc3VhbGl6ZXIuVGlsZVNwZWMSDQoFdGlsZXMYAiAB",
+            "KAwSDQoFd2lkdGgYAyABKA0SDgoGaGVpZ2h0GAQgASgNEg8KB3N0YXJ0X3gY",
+            "BSABKA0SDwoHc3RhcnRfeRgGIAEoDRINCgVzcGVlZBgHIAEoAhIQCghzaW1f",
+            "dGljaxgIIAEoAhIUCgxhdHRhY2tfdGlja3MYCSABKA0SDgoGbWF4X2hwGAog",
+            "ASgNEhMKC2V4cF9zZWdtZW50GAsgASgNEhMKC25wY19zcGFjaW5nGAwgASgC",
+            "EiwKCG1vbnN0ZXJzGA8gAygLMhoueDIudmlzdWFsaXplci5Nb25zdGVyU3Bl",
+            "YypuCglEaXJlY3Rpb24SEgoORElSRUNUSU9OX05PTkUQABIQCgxESVJFQ1RJ",
+            "T05fVVAQARISCg5ESVJFQ1RJT05fRE9XThACEhIKDkRJUkVDVElPTl9MRUZU",
+            "EAMSEwoPRElSRUNUSU9OX1JJR0hUEAQq2AIKCFRpbGVLaW5kEhMKD1RJTEVf",
+            "S0lORF9HUkFTUxAAEhIKDlRJTEVfS0lORF9ST0FEEAESEwoPVElMRV9LSU5E",
+            "X1dBVEVSEAISFAoQVElMRV9LSU5EX0ZMT1dFUhADEhIKDlRJTEVfS0lORF9U",
+            "VUZUEAQSEgoOVElMRV9LSU5EX0JVU0gQBRISCg5USUxFX0tJTkRfUk9DSxAG",
+            "EhIKDlRJTEVfS0lORF9UUkVFEAcSFgoSVElMRV9LSU5EX0JJR19UUkVFEAgS",
+            "EwoPVElMRV9LSU5EX0hPVVNFEAkSEgoOVElMRV9LSU5EX1NIT1AQChITCg9U",
+            "SUxFX0tJTkRfU1RBTEwQCxIUChBUSUxFX0tJTkRfQkFSUkVMEAwSEgoOVElM",
+            "RV9LSU5EX0ZMQUcQDRIUChBUSUxFX0tJTkRfU1RBVFVFEA4SEgoOVElMRV9L",
+            "SU5EX0dBVEUQDyqBAQoOTW9uc3RlclNwZWNpZXMSGQoVTU9OU1RFUl9TUEVD",
+            "SUVTX01FTEVFEAASGgoWTU9OU1RFUl9TUEVDSUVTX1JBTkdFRBABEhgKFE1P",
+            "TlNURVJfU1BFQ0lFU19BUkVBEAISHgoaTU9OU1RFUl9TUEVDSUVTX1dPUkxE",
+            "X0JPU1MQAypdCg1Nb25zdGVyQXR0YWNrEhgKFE1PTlNURVJfQVRUQUNLX01F",
+            "TEVFEAASGQoVTU9OU1RFUl9BVFRBQ0tfUkFOR0VEEAESFwoTTU9OU1RFUl9B",
+            "VFRBQ0tfQVJFQRACYgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::X2.Visualizer.Direction), typeof(global::X2.Visualizer.TileKind), typeof(global::X2.Visualizer.MonsterSpecies), typeof(global::X2.Visualizer.MonsterAttack), }, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Player), global::X2.Visualizer.Player.Parser, new[]{ "Nickname", "Sprite", "Direction", "Npc", "Monster", "Item", "Projectile", "Facing", "Hp", "RespawnAt", "Exp", "InvulnerableUntil", "AttackHitAt", "PendingHeal" }, new[]{ "Kind", "AttackHitAt" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Player), global::X2.Visualizer.Player.Parser, new[]{ "Nickname", "Sprite", "Direction", "Npc", "Monster", "Item", "Projectile", "Facing", "Hp", "RespawnAt", "Exp", "InvulnerableUntil", "AttackHitAt", "PendingHeal", "Placing" }, new[]{ "Kind", "AttackHitAt" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Npc), global::X2.Visualizer.Npc.Parser, new[]{ "HomeX", "HomeY", "Ticks", "Seed", "Patrol" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Patrol), global::X2.Visualizer.Patrol.Parser, new[]{ "Route", "Next", "Joining" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::X2.Visualizer.Monster), global::X2.Visualizer.Monster.Parser, new[]{ "Ground", "Ticks", "Seed", "Target", "AttackTarget", "Species", "Knockback" }, new[]{ "Target", "AttackTarget" }, null, null, null),
@@ -230,6 +230,7 @@ namespace X2.Visualizer {
       invulnerableUntil_ = other.invulnerableUntil_;
       attackHitAt_ = other.attackHitAt_;
       pendingHeal_ = other.pendingHeal_;
+      placing_ = other.placing_;
       switch (other.KindCase) {
         case KindOneofCase.Npc:
           Npc = other.Npc.Clone();
@@ -458,6 +459,21 @@ namespace X2.Visualizer {
       }
     }
 
+    /// <summary>Field number for the "placing" field.</summary>
+    public const int PlacingFieldNumber = 16;
+    private bool placing_;
+    /// <summary>
+    /// 클라이언트가 spawn했거나 되살아난 플레이어가 아직 겹치지 않는 자리에 서지 않았다. 서 있는 자리가 비었다고 본 step이 지운다
+    /// </summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Placing {
+      get { return placing_; }
+      set {
+        placing_ = value;
+      }
+    }
+
     private object kind_;
     /// <summary>Enum of possible cases for the "kind" oneof.</summary>
     public enum KindOneofCase {
@@ -510,6 +526,7 @@ namespace X2.Visualizer {
       if (InvulnerableUntil != other.InvulnerableUntil) return false;
       if (AttackHitAt != other.AttackHitAt) return false;
       if (PendingHeal != other.PendingHeal) return false;
+      if (Placing != other.Placing) return false;
       if (KindCase != other.KindCase) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
@@ -532,6 +549,7 @@ namespace X2.Visualizer {
       if (InvulnerableUntil != 0UL) hash ^= InvulnerableUntil.GetHashCode();
       if (HasAttackHitAt) hash ^= AttackHitAt.GetHashCode();
       if (PendingHeal != 0) hash ^= PendingHeal.GetHashCode();
+      if (Placing != false) hash ^= Placing.GetHashCode();
       hash ^= (int) kindCase_;
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
@@ -607,6 +625,10 @@ namespace X2.Visualizer {
         output.WriteRawTag(120);
         output.WriteUInt32(PendingHeal);
       }
+      if (Placing != false) {
+        output.WriteRawTag(128, 1);
+        output.WriteBool(Placing);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -673,6 +695,10 @@ namespace X2.Visualizer {
         output.WriteRawTag(120);
         output.WriteUInt32(PendingHeal);
       }
+      if (Placing != false) {
+        output.WriteRawTag(128, 1);
+        output.WriteBool(Placing);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -725,6 +751,9 @@ namespace X2.Visualizer {
       if (PendingHeal != 0) {
         size += 1 + pb::CodedOutputStream.ComputeUInt32Size(PendingHeal);
       }
+      if (Placing != false) {
+        size += 2 + 1;
+      }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -766,6 +795,9 @@ namespace X2.Visualizer {
       }
       if (other.PendingHeal != 0) {
         PendingHeal = other.PendingHeal;
+      }
+      if (other.Placing != false) {
+        Placing = other.Placing;
       }
       switch (other.KindCase) {
         case KindOneofCase.Npc:
@@ -889,6 +921,10 @@ namespace X2.Visualizer {
             PendingHeal = input.ReadUInt32();
             break;
           }
+          case 128: {
+            Placing = input.ReadBool();
+            break;
+          }
         }
       }
     #endif
@@ -982,6 +1018,10 @@ namespace X2.Visualizer {
           }
           case 120: {
             PendingHeal = input.ReadUInt32();
+            break;
+          }
+          case 128: {
+            Placing = input.ReadBool();
             break;
           }
         }

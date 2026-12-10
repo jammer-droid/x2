@@ -240,6 +240,7 @@ pub(crate) fn step(
                 }
             } else {
                 (*x, *y) = (START.0 as f32, START.1 as f32);
+                player.placing = true;
             }
         }
         return true;
