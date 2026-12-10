@@ -1412,23 +1412,28 @@ mod tests {
     }
 
     #[test]
-    fn knockback_requires_a_free_landing_body_but_no_walking_margin() {
-        for (blocker_x, expected_x) in [(501.875, 500.), (502.125, 501.)] {
-            let mut prey = (500., 400., monster(&mut Visualizer));
-            let player = Player {
-                hp: MAX_HP,
+    fn boss_knockback_leaves_room_for_a_player_walking_into_its_landing() {
+        for (player_x, boss_x) in [(502.625, 500.), (502.75, 501.)] {
+            let mut boss = Player {
+                hp: 100,
+                attack_hit_at: Some(110),
+                kind: Some(EntityKind::Monster(Monster {
+                    species: MonsterSpecies::WorldBoss as i32,
+                    ..Default::default()
+                })),
                 ..Default::default()
             };
-            let others = [
-                (7, 499., 400., player.clone()),
-                (8, blocker_x, 400.875, player),
-            ];
-            step_among(&mut Visualizer, 3, &mut prey, &others, 100);
-            assert_eq!(prey.2.attack_hit_at, Some(110));
-            Visualizer.message(&mut prey.2, damage(7, Direction::Right), false, 109);
-            step_among(&mut Visualizer, 3, &mut prey, &others, 109);
-            assert_eq!((prey.0, prey.1), (expected_x, 400.));
-            assert_eq!(prey.2.attack_hit_at, None);
+            Visualizer.message(&mut boss, damage(7, Direction::Right), false, 109);
+            let player = Player {
+                hp: MAX_HP,
+                direction: Direction::Left as i32,
+                ..Default::default()
+            };
+            let mut pair = [(500., 400., boss), (player_x, 400., player)];
+            step_pair(&mut pair, 109);
+            assert!(pair[1].0 - pair[0].0 >= 1.5);
+            assert_eq!((pair[0].0, pair[1].0), (boss_x, player_x - 0.25));
+            assert_eq!(pair[0].2.attack_hit_at, None);
         }
     }
 
