@@ -88,7 +88,7 @@ public partial class X2Client
             case ("POST", "/spawn" or "/bots"):
                 bool bot = c.Request.Url.AbsolutePath == "/bots", point = q["x"] != null;
                 if (!int.TryParse(q[bot ? "total" : "n"], out int count)
-                    || (bot ? count < 0 || count > 255 : count < 1 || count > 9999)
+                    || (bot ? count < 0 || count > MaxBots : count < 1 || count > 9999)
                     || point != (q["y"] != null) || q["kind"] != null || q["r"] != null)
                 {
                     Reply(c, 400, "개수와 좌표를 확인하세요");
@@ -108,7 +108,7 @@ public partial class X2Client
                 string error = null;
                 if (bot) error = SetBots(count, point);
                 else SpawnNpcs(count, point);
-                Reply(c, error == null ? 200 : 409, error ?? "ok");
+                Reply(c, error == null ? 200 : 500, error ?? "ok");
                 break;
             case ("POST", "/split"):
                 Request(new Packet { Split = new Split { Zone = uint.Parse(q["zone"]) } });

@@ -4,7 +4,7 @@
 
 - Editor의 Play 모드에서는 `X2Client`의 `controlPort`(기본 9010)에 연다. Play 모드를 끄면 닫힌다.
 - 빌드한 클라이언트는 실행 인자 `-control <포트>`를 받았을 때만 그 포트에 연다.
-- 봇을 쓰려면 저장소에서 `cargo build --release -p x2-game --bin bots`로 호스트 실행 파일을 만든다. Editor는 `target/release/bots`를 쓰고, 빌드에는 `-bots <실행 파일 경로>`를 준다. `-bots-log <파일 경로>`를 주면 발생기의 표준 출력과 오류를 그 파일에 쓴다. Unity가 첫 증원 때 발생기를 띄우고 종료할 때 stdin을 닫는다.
+- 봇을 쓰려면 저장소에서 `cargo build --release -p x2-game --bin bots`로 호스트 실행 파일을 만든다. Editor는 `target/release/bots`를 쓰고, 빌드에는 `-bots <실행 파일 경로>`를 준다. `-bots-log <파일 경로>`를 주면 발생기의 표준 출력과 오류를 그 파일 끝에 덧붙인다. Unity는 첫 봇 요청이 0개여도 발생기를 띄워 `bots_ready`를 관측할 수 있게 하고, 종료할 때 stdin을 닫는다.
 - 구현: `client/x2-visualizer/Assets/Scripts/X2Client.Control.cs`
 
 ## 요청
@@ -67,6 +67,7 @@ curl '127.0.0.1:9010/screenshot' -o shot.png          # Game 뷰
 - `/split`, `/merge`의 `ok`는 요청을 보냈다는 뜻이다. 결과는 `/zones`로 확인한다. 요청은 관리자용 경로(`operatorHost:operatorPort`)로 가고 로그인한 주소를 따르지 않는다.
 - 구역 줄은 맵 화면을 켠 동안만 바뀐다. 두 보기 모두 최근 2초 안에 공격이나 피해가 있었던 사냥터를 빨갛게 표시한다. 전체 보기의 점선은 사냥터 확대 범위(280~710)다.
 - `/map`, `/spawn`, `/bots`는 맵을 받기 전이면 503이다. `/spawn`, `/bots`는 내 플레이어가 spawn되기 전이면 409다.
+- 봇 발생기 실행 파일이 없으면 `/bots`는 500과 오류 메시지를 돌려준다. 실행기는 이 요청을 재시도하지 않는다.
 - `/spawn`의 `n`은 패널처럼 1~9999다. `/spawn`, `/bots`는 개수가 범위를 벗어나거나 `x`, `y` 중 하나만 주거나 좌표가 월드 밖이면 400이다.
 - 패널의 개수는 **추가할 수**이고 `/bots`의 `total`은 **요청할 총수**(0~255)다. 줄일 때는 남은 봇을 옮기지 않는다. `ok`는 목표를 발생기에 넘겼다는 뜻이지 접속 완료가 아니다.
 - `/move`가 겹치면 마지막 요청의 방향을 따르고, 실제 키가 눌려 있으면 키를 따른다.

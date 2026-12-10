@@ -155,6 +155,7 @@ public partial class X2Client : MonoBehaviour
     Image preview;
     Text loginStatus;
     uint? mine; // 첫 Spawned로 받은 내 entity id
+    uint npcSerial;
     Prediction prediction; // 내 플레이어의 예측. 첫 Spawned를 받으면 만든다.
     AudioSource combatAudio;
     Facing myFacing = Facing.Down; // 내 플레이어를 그린 보는 쪽. 예측하는 동안 로컬 입력의 방향으로 바꾼다.
@@ -173,6 +174,7 @@ public partial class X2Client : MonoBehaviour
     Process bots;
     TextWriter botsLog;
     int botTotal;
+    const int MaxBots = 255;
     readonly ZoneView zones = new(); // 받은 구역 배치
     // 그리고 있는 구역과 이번 frame에 그릴 구역. 구역 번호 순이다.
     List<(ZoneInfo info, bool pending)> drawnZones = new(), shownZones = new();
@@ -381,21 +383,27 @@ public partial class X2Client : MonoBehaviour
     (float x, float y)[] Positions(int count, bool point) =>
         point ? view.Scatter(pickedAt.x, pickedAt.y, count, 40) : view.Spread(count);
 
+    public static string NpcNickname(uint owner, uint serial)
+    {
+        ulong id = ((ulong)owner << 32) | serial;
+        return "주" + Convert.ToBase64String(BitConverter.GetBytes(id)).TrimEnd('=');
+    }
+
     /// 자리마다 NPC 하나를 spawn 요청한다. 내용에는 종류만 적고 게임 상태는 게임이 만든다(docs/adr/0021).
     void SpawnNpcs(int count, bool point)
     {
         var npc = new Player { Npc = new Npc() }.ToByteArray();
         foreach (var (x, y) in Positions(count, point))
-            x2_spawn(client, $"주민{UnityEngine.Random.Range(10000, 100000)}", x, y, npc, (UIntPtr)npc.Length);
+            x2_spawn(client, NpcNickname(mine.Value, npcSerial++), x, y, npc, (UIntPtr)npc.Length);
     }
 
     string SetBots(int total, bool point)
     {
-        if (total < 0 || total > 255) return "관측 클라이언트를 제외한 봇 목표 수는 0~255다";
+        if (total < 0 || total > MaxBots) return $"관측 클라이언트를 제외한 봇 목표 수는 0~{MaxBots}다";
         try
         {
             if (bots != null && bots.HasExited) CloseBots();
-            if (total == botTotal) return null;
+            if (bots != null && total == botTotal) return null;
             var line = new System.Text.StringBuilder().Append(total);
             if (total > botTotal)
             {
@@ -414,7 +422,7 @@ public partial class X2Client : MonoBehaviour
                     UseShellExecute = false, RedirectStandardInput = true,
                     RedirectStandardOutput = log != null, RedirectStandardError = log != null
                 };
-                if (log != null) botsLog = TextWriter.Synchronized(new StreamWriter(log) { AutoFlush = true });
+                if (log != null) botsLog = TextWriter.Synchronized(new StreamWriter(log, append: true) { AutoFlush = true });
                 bots = Process.Start(info);
                 if (botsLog != null)
                 {
