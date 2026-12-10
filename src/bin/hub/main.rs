@@ -166,6 +166,7 @@ fn layout_packet(zones: &Zones, tick: u64, nodes: &HashMap<PeerId, Node>) -> Byt
 }
 
 /// 구역 배치를 모든 운영자와 gw에 보낸다. gw는 풀지 않고 모든 클라이언트에 넘긴다.
+/// 구역 수와 대기 node 수도 여기서 지표로 낸다. node가 내는 zone_bound를 세면, 은퇴한 node의 시계열이 Prometheus에 남을 때 구역이 더 세어진다(X2-255).
 fn send_layout(
     zones: &Zones,
     tick: u64,
@@ -173,6 +174,14 @@ fn send_layout(
     gws: &HashMap<PeerId, PeerSender>,
     operators: &HashMap<PeerId, PeerSender>,
 ) {
+    // 소유 변경을 정할 때 옛 구역의 until_tick과 새 구역의 born이 함께 정해지니, 사라질 구역을 빼면 바뀐 뒤의 구역 수다.
+    gauge!("zones").set(
+        zones
+            .layout(tick)
+            .filter(|z| z.until_tick.is_none())
+            .count() as f64,
+    );
+    gauge!("standby_nodes").set(zones.standby_count());
     let packet = layout_packet(zones, tick, nodes);
     for (peers, channel) in [(gws, Channel::Ordered), (operators, Channel::Large)] {
         for (peer, tx) in peers {

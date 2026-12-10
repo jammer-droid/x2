@@ -16,7 +16,8 @@ initial = "구역 하나, 소유 node 하나, 대기 node 둘. 컨트롤러 켬(
 spawn = "봇 발생기가 봇 10개를 붙인 뒤, 부하 전용 클라이언트가 entity 2400개를 16곳에 나눠 spawn 요청하고, 분할이 멈춘 뒤 끝냄"
 
 [metrics."구역 수"]
-expr = 'count(zone_bound{edge="x_min"})'
+# hub가 정한 구역 배치의 구역 수. 은퇴한 node의 시계열이 Prometheus에 남아도 더 세지 않는다(X2-255).
+expr = "zones"
 unit = "개"
 aggregation = "마지막"
 target = "월드"
@@ -28,8 +29,8 @@ aggregation = "마지막"
 target = "월드"
 
 [metrics."대기 node 수"]
-# 구역을 받은 node만 node_entities를 낸다.
-expr = 'count(up{process=~"node-.*"} == 1) - count(node_entities)'
+# hub가 구역을 맡기지 않고 쥔 node 수.
+expr = "standby_nodes"
 unit = "개"
 aggregation = "마지막"
 target = "월드"
