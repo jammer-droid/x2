@@ -56,7 +56,9 @@ pub async fn start() -> Result<(PeerSender, mpsc::UnboundedReceiver<Event>)> {
         None,
     ));
     let proxy_addr = spawn_proxy("127.0.0.1:0", server_addr).await?;
-    let (tx, _) = connect("127.0.0.1:0", proxy_addr).await?;
+    let (tx, mut client_events) = connect("127.0.0.1:0", proxy_addr).await?;
+    // 로컬 예제는 서버 이벤트를 검사하지만, 클라이언트도 LargeAcked를 보낼 수 있어야 한다.
+    tokio::spawn(async move { while client_events.recv().await.is_some() {} });
     Ok((tx, server_events))
 }
 
