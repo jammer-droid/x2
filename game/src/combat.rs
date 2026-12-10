@@ -190,6 +190,7 @@ fn respawn_if_due(player: &mut Player, tick: u64) -> bool {
         return false;
     }
     player.hp = player.max_hp();
+    player.placing = true;
     if let Some(EntityKind::Monster(monster)) = &mut player.kind {
         monster.target = None;
     }
@@ -242,7 +243,6 @@ pub(crate) fn step(
                 }
             } else {
                 (*x, *y) = (START.0 as f32, START.1 as f32);
-                player.placing = true;
             }
         }
         return true;

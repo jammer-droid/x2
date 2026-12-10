@@ -3,7 +3,7 @@ use x2::world::{View, WORLD_MAX};
 use crate::map::blocked;
 use crate::proto::{Direction, Player, player::Kind};
 
-/// 플레이어를 놓을 자리를 찾는 칸 수. 몸까지 포함한 조회 범위가 halo보다 좁아야 한다(docs/adr/0022).
+/// 캐릭터를 놓을 자리를 찾는 칸 수. 몸까지 포함한 조회 범위가 halo보다 좁아야 한다(docs/adr/0022).
 const PLACE_RANGE: u32 = 8;
 
 /// 걷는 속도. 1초에 가는 타일 수다. 맵 파일에 실어 클라이언트도 이 값으로 예측한다.
@@ -23,7 +23,7 @@ pub(crate) struct Movement {
 }
 
 /// 살아 있는 캐릭터의 몸 크기와 걷는 속도.
-fn body(p: &Player) -> Option<(f32, f32)> {
+pub(crate) fn body(p: &Player) -> Option<(f32, f32)> {
     if p.hp == 0 {
         return None;
     }
@@ -101,14 +101,17 @@ pub(crate) fn free_at(
             })
 }
 
-/// 놓이는 중(`placing`)인 플레이어 id의 이번 tick 자리와, 다음 tick에도 놓이는 중인지.
-/// (x, y)에서 가로세로로 정수 칸만큼 옮긴 자리 가운데 막히지 않고 살아 있는 캐릭터와 겹치지 않는 가장 가까운 자리로 옮긴다.
-/// 같은 tick에 옮기는 플레이어끼리는 서로의 새 자리를 보지 못해 같은 자리로 갈 수 있어, 옮겼으면 다음 tick에 다시 본다.
-/// 놓이는 중인 둘이 겹치면 id가 작은 쪽이 서고 큰 쪽이 옮긴다. 같은 거리의 칸은 id가 정한 칸부터 봐서 함께 옮기는 플레이어끼리 엇갈리게 한다.
+/// 같은 tick에 놓이는 캐릭터는 서로의 새 위치를 보지 못하므로 옮긴 뒤 다음 tick에 다시 본다.
+/// 겹친 둘 중 작은 id가 서고 큰 id가 옮긴다. 같은 거리의 칸은 id가 정한 칸부터 본다.
 /// PLACE_RANGE 안에 빈 자리가 없으면 (x, y)에 서고 놓기를 마친다.
-pub(crate) fn place(id: u32, (x, y): (f32, f32), view: &View<Player>) -> ((f32, f32), bool) {
+pub(crate) fn place(
+    id: u32,
+    (x, y): (f32, f32),
+    size: f32,
+    view: &View<Player>,
+) -> ((f32, f32), bool) {
     let free = |at| {
-        free_at(at, BODY_SIZE, view, |other, p| {
+        free_at(at, size, view, |other, p| {
             other == id || (p.placing && other > id)
         })
     };
