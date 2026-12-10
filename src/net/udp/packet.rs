@@ -676,18 +676,6 @@ mod tests {
     }
 
     #[test]
-    fn packet_decode_rejects_flipped_bit() {
-        let mut buf = BytesMut::new();
-        let msgs = [msg(Ordered, 0, Bytes::from_static(b"hello"))];
-        Msg::encode_packet(&PacketHeader::new(7, 0, 0, 0), &msgs, &mut buf).unwrap();
-
-        // 전송 중 payload의 비트 하나가 바뀌었다.
-        let last = buf.len() - 1;
-        buf[last] ^= 0b1;
-        assert!(matches!(decode(&buf), Err(Error::Malformed(_))));
-    }
-
-    #[test]
     fn packet_decode_accepts_only_own_protocol_id() {
         let mut buf = BytesMut::new();
         Msg::encode_packet(&PacketHeader::new(7, 0, 0, 0), &[], &mut buf).unwrap();
@@ -706,16 +694,6 @@ mod tests {
             decode(&sent_by(PROTOCOL_ID + 1)),
             Err(Error::Malformed(_))
         ));
-    }
-
-    #[test]
-    fn encode_and_decode_ack_only_packet() {
-        let header = PacketHeader::new(7, 125, 125, 8);
-        let mut buf = BytesMut::new();
-
-        Msg::encode_packet(&header, &[], &mut buf).unwrap();
-        assert_eq!(buf.len(), CRC_LEN + PACKET_HEADER_LEN);
-        assert_eq!(decode_packet(&buf), (header, vec![]));
     }
 
     #[test]

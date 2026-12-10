@@ -105,6 +105,7 @@ class CheckTest(unittest.TestCase):
             ("criteria.시간 제한.steps", lambda d: d["criteria"]["시간 제한"].update(steps=[3])),
             ("criteria", lambda d: d["criteria"]["시간 제한"].update(event="분할")),
             ("criteria", lambda d: d["metrics"]["대기 조건 초과"].update(expr="1")),
+            ("run.spawns", lambda d: d["run"].update(spawns="../config/spawns.bin")),
             ("kind", lambda d: d.update(kind="smoke")),
             ("run.quantity", lambda d: d["run"].update(quantity="없는 지표")),
             ("terms", lambda d: d["terms"].append("없는 표제어")),
@@ -116,6 +117,14 @@ class CheckTest(unittest.TestCase):
                 with self.assertRaises(ValueError) as e:
                     runner.check(scenario, "시험.toml")
                 self.assertIn(where, str(e.exception))
+
+
+class ClientTest(unittest.TestCase):
+    def test_small_spawn_requests_only_populated_centers(self):
+        client = runner.Client.__new__(runner.Client)
+        with mock.patch.object(runner, "instant", return_value=1000), mock.patch.object(client, "call") as send:
+            client.request(["spawn", "3"])
+        self.assertEqual(send.call_args_list, [mock.call("POST", "/spawn", x=x, y=125, n=1) for x in (125, 375, 625)])
 
 
 class Environment:
@@ -219,11 +228,6 @@ class RunTest(unittest.TestCase):
         })
         self.assertEqual(get.call_args.args[0], "http://127.0.0.1:9090/metrics")
 
-    def test_small_spawn_requests_only_populated_centers(self):
-        self.env.series.update({f'max(zone_bound{{edge="{axis}_max"}})': [1000] for axis in "xy"})
-        self.summary(ONE_STEP.replace("map on", "spawn 3"))
-        self.assertEqual([q["n"] for _, path, q in self.env.calls if path == "/spawn"], [1, 1, 1])
-
     def test_unity_permanent_error_returns_its_body_without_retry(self):
         client = runner.Client.__new__(runner.Client)
         client.url = "http://localhost"
@@ -238,12 +242,6 @@ class RunTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.env.run(SCENARIO.replace("구역 수 = 1", "구역 수 == 1"))
         self.assertEqual(self.env.commands, [])
-
-    def test_spawn_list_must_be_a_config_filename_not_a_path(self):
-        scenario = tomllib.loads(SCENARIO)
-        scenario["run"]["spawns"] = "../config/spawns.bin"
-        with self.assertRaisesRegex(ValueError, "run.spawns"):
-            runner.check(scenario, "시험.toml")
 
     def summary(self, scenario):
         directory, passed = self.env.run(scenario)

@@ -1515,9 +1515,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn serve_resets_peer_on_new_token() {
+    async fn serve_resets_peer_on_new_token_when_full() {
         let (server_addr, mut events_rx, shutdown_tx, handle) =
-            spawn_serve(Duration::from_secs(5), Duration::from_millis(50)).await;
+            spawn_serve_capped(Duration::from_secs(5), Duration::from_millis(50), Some(1)).await;
 
         let client = client_socket(server_addr).await;
         let old_token = handshake(&client, 1).await;
@@ -1599,29 +1599,6 @@ mod tests {
         });
         assert!(accept.await.is_none(), "accept sent past the peer limit");
         assert_no_event(&mut events_rx).await;
-
-        let _ = shutdown_tx.send(());
-        handle.await.unwrap().unwrap();
-    }
-
-    #[tokio::test]
-    async fn serve_replaces_peer_when_full() {
-        let (server_addr, mut events_rx, shutdown_tx, handle) =
-            spawn_serve_capped(Duration::from_secs(5), Duration::from_millis(50), Some(1)).await;
-
-        let client = client_socket(server_addr).await;
-        handshake(&client, 1).await;
-        expect_connected(&mut events_rx).await;
-
-        handshake(&client, 2).await;
-        assert!(matches!(
-            recv_event(&mut events_rx).await.unwrap(),
-            Event::Disconnected {
-                reason: DisconnectReason::Replaced,
-                ..
-            }
-        ));
-        expect_connected(&mut events_rx).await;
 
         let _ = shutdown_tx.send(());
         handle.await.unwrap().unwrap();

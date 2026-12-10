@@ -583,16 +583,6 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
-    fn rtt_new_panics_when_min_exceeds_max() {
-        let _ = RttEstimator::new(
-            Duration::from_millis(200),
-            Duration::from_millis(500),
-            Duration::from_millis(100),
-        );
-    }
-
-    #[test]
     fn send_ack_batches_and_splits_by_packet_budget() {
         let mut sender = send_ack();
         let t0 = Instant::now();

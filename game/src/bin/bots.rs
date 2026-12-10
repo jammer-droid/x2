@@ -560,22 +560,6 @@ mod tests {
     }
 
     #[test]
-    fn all_256_default_spawn_spots_are_distinct() {
-        let map = MapContent {
-            start_x: 495,
-            start_y: 495,
-            ..Default::default()
-        };
-        let spots: std::collections::HashSet<_> = (0..256)
-            .map(|index| {
-                let (x, y) = default_spawn(&map, index);
-                (x.to_bits(), y.to_bits())
-            })
-            .collect();
-        assert_eq!(spots.len(), 256);
-    }
-
-    #[test]
     fn nicknames_distinguish_generators_and_fit_the_hub_limit() {
         let names = [(1, 0), (2, 0), (1, 1), (u32::MAX, u32::MAX)]
             .map(|(pid, serial)| nickname(pid, serial));

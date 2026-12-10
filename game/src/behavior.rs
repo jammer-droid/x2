@@ -228,3 +228,31 @@ fn homeward(hx: f32, hy: f32, walking: Direction, open: impl Fn(Direction) -> bo
         away
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proto::{Monster, Npc};
+    use std::collections::HashMap;
+    use x2::world::Entity;
+
+    #[test]
+    fn a_monster_cannot_keep_a_roaming_npc_outside_its_home_range() {
+        let mut npc = Player {
+            kind: Some(EntityKind::Npc(Npc {
+                home_x: 500.,
+                home_y: 400.,
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let monster = Player {
+            hp: 1,
+            kind: Some(EntityKind::Monster(Monster::default())),
+            ..Default::default()
+        };
+        let world = HashMap::from([(3, Entity::new(510., 400., monster))]);
+        let action = decide(2, (509., 400.), &mut npc, &View::new(&world, 100));
+        assert!(matches!(action, Action::Step((x, _)) if x < 509.));
+    }
+}

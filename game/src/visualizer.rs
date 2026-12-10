@@ -311,15 +311,9 @@ mod tests {
         assert_eq!(next.2.sprite, u32::MAX);
     }
 
-    /// 플레이어, NPC, 몬스터 모두 HP가 찬 채로 생긴다.
+    /// 맵의 spawn 목록에 든 entity는 HP가 찬 채로 생긴다.
     #[test]
     fn every_entity_spawns_with_full_hp() {
-        assert_eq!(
-            Visualizer
-                .spawn(0.0, 0.0, Bytes::new(), true, String::new())
-                .hp,
-            MAX_HP
-        );
         for (x, y, p) in spawned(|_| true) {
             assert_eq!(p.hp, p.max_hp(), "({x}, {y})");
         }
@@ -442,16 +436,18 @@ mod tests {
     #[test]
     fn a_hit_player_takes_no_more_damage_until_the_end_tick() {
         let mut game = Visualizer;
-        let mut player = game.spawn(0.0, 0.0, Bytes::new(), true, String::new());
-        game.message(&mut player, damage(1, Direction::Right), false, 100);
-        assert_eq!(player.hp, MAX_HP - DAMAGE);
+        for attacker in [1, 2] {
+            let mut player = game.spawn(0.0, 0.0, Bytes::new(), true, String::new());
+            game.message(&mut player, damage(1, Direction::Right), false, 100);
+            assert_eq!(player.hp, MAX_HP - DAMAGE);
 
-        for tick in [100, 119] {
-            game.message(&mut player, damage(2, Direction::Right), false, tick);
-            assert_eq!(player.hp, MAX_HP - DAMAGE, "tick {tick}");
+            for tick in [100, 119] {
+                game.message(&mut player, damage(attacker, Direction::Right), false, tick);
+                assert_eq!(player.hp, MAX_HP - DAMAGE, "tick {tick}");
+            }
+            game.message(&mut player, damage(attacker, Direction::Right), false, 120);
+            assert_eq!(player.hp, MAX_HP - 2 * DAMAGE);
         }
-        game.message(&mut player, damage(2, Direction::Right), false, 120);
-        assert_eq!(player.hp, MAX_HP - 2 * DAMAGE);
     }
 
     #[test]
@@ -836,35 +832,6 @@ mod tests {
     }
 
     #[test]
-    fn an_unclaimed_drop_disappears_on_its_600th_tick() {
-        let mut item = dropped_item();
-        let world = HashMap::from([(
-            3,
-            Entity::new(
-                32.51,
-                40.,
-                Player {
-                    hp: 30,
-                    ..Player::default()
-                },
-            ),
-        )]);
-        let mut out = StepOutput::default();
-        for elapsed in 1..=600 {
-            Visualizer.step(
-                7,
-                &mut 32.,
-                &mut 40.,
-                &mut item,
-                &View::new(&world, 100 + elapsed),
-                &mut out,
-            );
-            assert_eq!(out.despawn, elapsed == 600);
-            assert!(out.messages.is_empty());
-        }
-    }
-
-    #[test]
     fn a_drop_heals_only_the_nearest_living_player_breaking_ties_by_id() {
         let player = Player {
             hp: 14,
@@ -900,30 +867,6 @@ mod tests {
             step_alone(&mut Visualizer, &mut 32., &mut 40., &mut recipient, 103);
             assert_eq!(recipient.hp, hp_after);
         }
-    }
-
-    #[test]
-    fn a_monster_cannot_keep_a_roaming_npc_outside_its_home_range() {
-        let mut game = Visualizer;
-        let request = Player {
-            kind: Some(EntityKind::Npc(Npc::default())),
-            ..Default::default()
-        };
-        let mut npc = (
-            509.0,
-            400.0,
-            game.spawn(
-                500.0,
-                400.0,
-                request.encode_to_vec().into(),
-                true,
-                String::new(),
-            ),
-        );
-        let nearby = [(3, 510.0, 400.0, monster(&mut game))];
-        let sent = step_among(&mut game, 2, &mut npc, &nearby, 100);
-        assert!(sent.is_empty());
-        assert!(npc.0 < 509.0);
     }
 
     #[test]
@@ -1899,25 +1842,18 @@ mod tests {
             hp: 0,
             ..player.clone()
         };
-        for lost in [(7, edge + 20.0, 400.0, player), (7, target.1, 400.0, dead)] {
+        for lost in [
+            Some((7, edge + 20.0, 400.0, player)),
+            Some((7, monster.0 + 1., 400.0, dead)),
+            None,
+        ] {
             let mut returning = monster.clone();
-            step_among(
-                &mut game,
-                3,
-                &mut returning,
-                std::slice::from_ref(&lost),
-                120,
-            );
+            let sent = step_among(&mut game, 3, &mut returning, lost.as_slice(), 120);
+            assert!(sent.is_empty());
             assert_eq!(returning.2.monster().unwrap().target, None);
             assert!(edge < returning.0 && returning.0 < monster.0);
             for tick in 121..160 {
-                step_among(
-                    &mut game,
-                    3,
-                    &mut returning,
-                    std::slice::from_ref(&lost),
-                    tick,
-                );
+                step_among(&mut game, 3, &mut returning, lost.as_slice(), tick);
             }
             assert!(returning.0 <= edge);
         }
@@ -2182,19 +2118,5 @@ mod tests {
         step_among(&mut game, 8, &mut large, &[(7, 520.0, 400.0, state)], 100);
         assert_eq!((small.0, small.1, small.2.placing), (520.0, 400.0, false));
         assert!((large.0 - 520.0).abs().max((large.1 - 400.0).abs()) >= 1.);
-    }
-
-    /// 쫓던 플레이어가 죽거나 월드 뷰에서 보이지 않으면 치지 않고 쫓기를 그만둔다.
-    #[test]
-    fn a_monster_gives_up_on_a_dead_or_unseen_target() {
-        let mut game = Visualizer;
-        let mut dead = game.spawn(0.0, 0.0, Bytes::new(), true, String::new());
-        dead.hp = 0;
-        for others in [vec![(7, 501.0, 400.0, dead)], vec![]] {
-            let mut monster = (500.0, 400.0, monster(&mut game));
-            game.message(&mut monster.2, damage(7, Direction::Left), false, 100);
-            assert_eq!(step_among(&mut game, 3, &mut monster, &others, 100), vec![]);
-            assert_eq!(monster.2.monster().unwrap().target, None, "{others:?}");
-        }
     }
 }

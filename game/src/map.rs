@@ -641,12 +641,11 @@ mod tests {
 
     #[test]
     fn every_tile_kind_has_one_spec() {
-        let mut kinds: Vec<i32> = MAP.kinds.iter().map(|s| s.kind).collect();
-        kinds.sort();
-        let all: Vec<i32> = (0..)
-            .take_while(|&i| TileKind::try_from(i).is_ok())
-            .collect();
-        assert_eq!(kinds, all);
+        for (index, spec) in MAP.kinds.iter().enumerate() {
+            assert_eq!(spec.kind, index as i32);
+            assert!(TileKind::try_from(spec.kind).is_ok());
+        }
+        assert!(TileKind::try_from(MAP.kinds.len() as i32).is_err());
     }
 
     #[test]

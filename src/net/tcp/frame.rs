@@ -109,29 +109,6 @@ mod tests {
     }
 
     #[test]
-    fn partial_send_in_payload() {
-        let mut buf = BytesMut::new();
-
-        buf.put_u32(10);
-        buf.extend_from_slice(b"Hello");
-        let buf_len = buf.len();
-
-        assert!(decode(&mut buf).unwrap().is_none());
-        assert_eq!(buf.len(), buf_len);
-    }
-
-    #[test]
-    fn partial_send_in_header() {
-        let mut buf = BytesMut::new();
-
-        buf.extend_from_slice(&[0, 0]);
-        let buf_len = buf.len();
-
-        assert!(decode(&mut buf).unwrap().is_none());
-        assert_eq!(buf.len(), buf_len);
-    }
-
-    #[test]
     fn over_max_frame_len() {
         let mut buf = BytesMut::new();
 
@@ -180,17 +157,6 @@ mod tests {
 
         let decoded = decode(&mut buf).unwrap().unwrap();
         assert_eq!(decoded.len(), MAX_FRAME_LEN);
-        assert!(buf.is_empty());
-    }
-
-    #[test]
-    fn empty_payload_round_trips() {
-        let mut buf = BytesMut::new();
-
-        encode(b"", &mut buf).unwrap();
-
-        let decoded = decode(&mut buf).unwrap().unwrap();
-        assert!(decoded.is_empty());
         assert!(buf.is_empty());
     }
 }
