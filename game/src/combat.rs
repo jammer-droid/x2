@@ -2,9 +2,8 @@ use prost::Message;
 use prost::bytes::Bytes;
 use x2::world::{StepOutput, View, WORLD_MAX};
 
-use crate::map::ground_bounds;
-use crate::map::{START, blocked};
-use crate::movement::{BODY_SIZE, BOSS_BODY_SIZE, free_at, toward};
+use crate::map::{START, VILLAGE, blocked, ground_bounds};
+use crate::movement::{BODY_SIZE, BOSS_BODY_SIZE, PLACE_RANGE, WORLD, free_at, place, toward};
 use crate::proto::message_content::Kind;
 use crate::proto::player::Kind as EntityKind;
 use crate::proto::{
@@ -14,7 +13,7 @@ use crate::visualizer::{MAX_HP, NPC_ROAM, xorshift};
 
 /// 플레이어와 NPC의 공격이 닿는 반경. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다(docs/adr/0022).
 pub(crate) const REACH: f32 = 2.0;
-const KNOCKBACK_DISTANCE: f32 = 1.0;
+pub(crate) const KNOCKBACK_DISTANCE: f32 = 1.0;
 /// 몬스터 한 마리를 잡은 플레이어가 얻는 경험치
 pub(crate) const KILL_EXP: u32 = 10;
 
@@ -22,7 +21,7 @@ pub(crate) const KILL_EXP: u32 = 10;
 pub(crate) const DAMAGE: u32 = 10;
 /// 맞은 플레이어가 다시 피해를 받기까지의 tick 수
 const INVULNERABLE_TICKS: u64 = 20;
-/// 죽은 뒤 되살아날 때까지의 tick 수
+/// 죽은 뒤 되살아날 수 있을 때까지의 최소 tick 수
 pub(crate) const RESPAWN_TICKS: u64 = 60;
 /// 공격이 이어지는 tick 수. 맵 파일에 실어 클라이언트도 이 동안 그린다.
 pub(crate) const ATTACK_TICKS: u64 = 8;
@@ -171,6 +170,7 @@ fn apply_damage(player: &mut Player, damage: Damage, tick: u64) {
             }
         }
         if player.hp == 0 {
+            player.placing = false;
             monster.knockback = Direction::None as i32;
         }
     } else if !player.is_npc() {
@@ -186,15 +186,31 @@ fn died_this_tick(player: &Player, tick: u64) -> bool {
 }
 
 fn respawn_if_due(player: &mut Player, tick: u64) -> bool {
-    if player.hp != 0 || tick < player.respawn_at {
+    if tick < player.respawn_at || (player.is_monster() && player.placing) {
         return false;
     }
-    player.hp = player.max_hp();
     player.placing = true;
     if let Some(EntityKind::Monster(monster)) = &mut player.kind {
         monster.target = None;
+    } else {
+        player.hp = player.max_hp();
     }
     true
+}
+
+pub(crate) fn settle(id: u32, x: &mut f32, y: &mut f32, player: &mut Player, view: &View<Player>) {
+    let start = (*x, *y);
+    let bounds = player.monster().map_or(WORLD, |m| ground_bounds(m.ground));
+    if let Some(at) = place(id, start, player, bounds, view) {
+        (*x, *y) = at;
+        player.placing = at != start;
+        if !player.placing && player.hp == 0 {
+            player.hp = player.max_hp();
+        }
+    } else {
+        // 죽은 몬스터는 다음 tick에 사냥터 안의 다른 자리에서 다시 놓는다.
+        player.placing = false;
+    }
 }
 
 /// 죽음·넉백·공격 순으로 처리한다. 이번 tick에 행동과 걸음을 건너뛰면 true.
@@ -242,7 +258,20 @@ pub(crate) fn step(
                     }
                 }
             } else {
-                (*x, *y) = (START.0 as f32, START.1 as f32);
+                const RADIUS: i32 = VILLAGE - PLACE_RANGE as i32;
+                const SIDE: u32 = (2 * RADIUS + 1) as u32;
+                let mut seed = id ^ tick as u32;
+                xorshift(&mut seed);
+                let start = seed % (SIDE * SIDE);
+                for offset in 0..SIDE * SIDE {
+                    let cell = (start + offset) % (SIDE * SIDE);
+                    let nx = (START.0 - RADIUS + (cell % SIDE) as i32) as f32;
+                    let ny = (START.1 - RADIUS + (cell / SIDE) as i32) as f32;
+                    if !blocked(nx, ny) {
+                        (*x, *y) = (nx, ny);
+                        break;
+                    }
+                }
             }
         }
         return true;
@@ -264,7 +293,13 @@ pub(crate) fn step(
                 monster.species().spec().body_size,
                 KNOCKBACK_DISTANCE,
                 view,
-                |other, _| other == id,
+                |other, p| {
+                    if other == id {
+                        None
+                    } else {
+                        crate::movement::body(p)
+                    }
+                },
             ) {
                 (*x, *y) = to;
             }
@@ -384,22 +419,6 @@ mod tests {
             apply_damage(&mut monster, hit(7), tick);
             assert_eq!(attack_phase(&monster, tick), expected, "tick {tick}");
         }
-    }
-
-    #[test]
-    fn monster_respawns_at_the_deadline_without_a_chase_target() {
-        let mut monster = Player {
-            hp: 1,
-            kind: Some(EntityKind::Monster(Monster::default())),
-            ..Player::default()
-        };
-        apply_damage(&mut monster, hit(7), 100);
-        assert!(!respawn_if_due(&mut monster, 159));
-        assert_eq!(monster.hp, 0);
-        assert!(respawn_if_due(&mut monster, 160));
-        assert_eq!(monster.hp, 30);
-        assert_eq!(monster.monster().unwrap().target, None);
-        assert!(!respawn_if_due(&mut monster, 161));
     }
 
     #[test]

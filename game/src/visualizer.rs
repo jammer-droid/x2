@@ -72,14 +72,8 @@ impl Game for Visualizer {
         }
         let start = (*x, *y);
         let skip = combat::step(id, x, y, player, view, out);
-        if player.placing
-            && (*x, *y) == start
-            && let Some((size, _)) = crate::movement::body(player)
-        {
-            let bounds = player.monster().map_or(crate::movement::WORLD, |m| {
-                crate::map::ground_bounds(m.ground)
-            });
-            ((*x, *y), player.placing) = crate::movement::place(id, start, size, bounds, view);
+        if player.placing && (*x, *y) == start && (player.hp > 0 || player.is_monster()) {
+            combat::settle(id, x, y, player, view);
         }
         if skip {
             return;
@@ -491,10 +485,133 @@ mod tests {
         }
 
         step(&mut game, &mut monster, 100 + RESPAWN_TICKS);
+        assert_eq!(monster.2.hp, 0);
+        step(&mut game, &mut monster, 101 + RESPAWN_TICKS);
         let (x0, y0, x1, y1) = ground_bounds(0);
         assert_eq!(monster.2.hp, MAX_HP);
         assert!((x0..=x1).contains(&monster.0) && (y0..=y1).contains(&monster.1));
         assert_eq!(monster.2.monster().unwrap().target, None);
+    }
+
+    #[test]
+    fn monster_reviving_during_knockback_stays_clear_of_the_landing() {
+        let (x, y, _, _) = ground_bounds(0);
+        let mut reviving = monster(&mut Visualizer);
+        reviving.hp = 0;
+        let mut knocked = monster(&mut Visualizer);
+        knocked.placing = false;
+        knocked.attack_hit_at = Some(110);
+        Visualizer.message(&mut knocked, damage(7, Direction::Left), false, 109);
+
+        let mut pair = [(x, y, reviving), (x + 1.5, y, knocked)];
+        step_pair(&mut pair, 109);
+        assert_eq!(pair[1].0, x + 0.5);
+        for tick in 109..=111 {
+            if pair[0].2.hp > 0 {
+                break;
+            }
+            step_pair(&mut pair, tick + 1);
+        }
+        let [(rx, ry, revived), (kx, ky, _)] = pair;
+        assert_eq!(revived.hp, MAX_HP);
+        assert!((rx - kx).abs().max((ry - ky).abs()) >= 1.);
+    }
+
+    #[test]
+    fn departing_corpse_leaves_its_spot_free_for_revival() {
+        let (x, y, _, _) = ground_bounds(0);
+        let mut reviving = monster(&mut Visualizer);
+        reviving.hp = 0;
+        let mut departing = reviving.clone();
+        departing.placing = false;
+        let mut pair = [(x + 1., y, departing), (x + 1., y, reviving)];
+        step_pair(&mut pair, 109);
+        assert_ne!((pair[0].0, pair[0].1), (x + 1., y));
+        assert_eq!((pair[1].0, pair[1].1, pair[1].2.hp), (x + 1., y, MAX_HP));
+    }
+
+    #[test]
+    fn monsters_respawning_together_settle_apart() {
+        let mut pair = [(); 2].map(|_| {
+            (
+                20.,
+                40.,
+                Player {
+                    kind: Some(EntityKind::Monster(Monster {
+                        seed: 7,
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                },
+            )
+        });
+        for tick in 100..=104 {
+            step_pair(&mut pair, tick);
+            if pair.iter().all(|(_, _, p)| p.hp > 0) {
+                break;
+            }
+        }
+        let [(x, y, a), (ox, oy, b)] = pair;
+        assert_eq!((a.hp, b.hp), (MAX_HP, MAX_HP));
+        assert!(!a.placing && !b.placing);
+        assert!((x - ox).abs().max((y - oy).abs()) >= 1.);
+    }
+
+    #[test]
+    fn a_crowded_ground_defers_respawn_and_rewards_only_the_death_tick() {
+        let (x0, y0, x1, y1) = ground_bounds(7);
+        let mut crowd = HashMap::new();
+        for x in x0 as u32..=x1 as u32 {
+            for y in y0 as u32..=y1 as u32 {
+                let player = Player {
+                    hp: MAX_HP,
+                    ..Default::default()
+                };
+                crowd.insert(x * 1000 + y, Entity::new(x as f32, y as f32, player));
+            }
+        }
+        let mut boss = spawned(|p| p.monster().is_some_and(|m| m.ground == 7))
+            .pop()
+            .unwrap();
+        boss.2.hp = 1;
+        Visualizer.message(&mut boss.2, damage(7, Direction::Right), false, 100);
+        let due = boss.2.respawn_at;
+        let mut first_attempt = None;
+        let mut retried_elsewhere = false;
+        for tick in 100..=due + 4 {
+            let mut out = StepOutput::default();
+            Visualizer.step(
+                0,
+                &mut boss.0,
+                &mut boss.1,
+                &mut boss.2,
+                &View::new(&crowd, tick),
+                &mut out,
+            );
+            if tick == 100 {
+                assert_eq!(out.messages, [(7, kill())]);
+                assert_eq!(
+                    out.spawns,
+                    [(boss.0, boss.1, crate::pickup::drop_content())]
+                );
+            } else {
+                assert!(out.messages.is_empty() && out.spawns.is_empty());
+            }
+            assert_eq!(boss.2.hp, 0, "tick {tick}");
+            if tick >= due {
+                let at = (boss.0, boss.1);
+                retried_elsewhere |= *first_attempt.get_or_insert(at) != at;
+            }
+        }
+        assert!(retried_elsewhere);
+        for tick in due + 5..=due + 7 {
+            step(&mut Visualizer, &mut boss, tick);
+            if boss.2.hp > 0 {
+                break;
+            }
+        }
+        assert_eq!(boss.2.hp, 300);
+        assert!((x0..=x1).contains(&boss.0) && (y0..=y1).contains(&boss.1));
     }
 
     /// Space를 연달아 눌러도 공격이 끝나기 전에 닿은 공격은 무시하고, 끝난 tick부터 다시 공격한다.
@@ -862,6 +979,7 @@ mod tests {
                     assert_eq!(prey.2.hp, 0);
                     assert_eq!(sent, [(2, kill())]);
                     step(&mut game, &mut prey, tick + 1 + RESPAWN_TICKS);
+                    step(&mut game, &mut prey, tick + 2 + RESPAWN_TICKS);
                     let (x0, y0, x1, y1) = ground_bounds(0);
                     assert_eq!(prey.2.hp, MAX_HP);
                     assert!((x0..=x1).contains(&prey.0) && (y0..=y1).contains(&prey.1));
@@ -1806,9 +1924,9 @@ mod tests {
     }
 
     /// 플레이어는 피해로 HP를 잃고 0이면 죽는다. 죽은 동안 입력이 있어도 움직이지 않고, Space를 눌러도 공격하지 않으며,
-    /// RESPAWN_TICKS 뒤에 맵의 시작 지점에서 HP가 찬 채로 되살아나 다시 걷는다.
+    /// RESPAWN_TICKS 뒤에 시작 마을에서 HP가 찬 채로 되살아나 다시 걷는다.
     #[test]
-    fn a_dead_player_stays_still_then_respawns_full_at_the_start() {
+    fn a_dead_player_stays_still_then_respawns_full_in_the_start_village() {
         let mut game = Visualizer;
         let mut player = (
             520.0,
@@ -1843,10 +1961,11 @@ mod tests {
             std::slice::from_ref(&monster),
             100 + RESPAWN_TICKS,
         );
-        assert_eq!((player.0, player.1), (START.0 as f32, START.1 as f32));
+        let (x, y) = (player.0, player.1);
+        assert!((x - START.0 as f32).abs() <= 18. && (y - START.1 as f32).abs() <= 18.);
         assert_eq!(player.2.hp, MAX_HP);
         step_among(&mut game, 7, &mut player, &[], 101 + RESPAWN_TICKS);
-        assert!(player.0 > START.0 as f32);
+        assert!(player.0 > x);
     }
 
     #[test]
@@ -1931,7 +2050,9 @@ mod tests {
 
     #[test]
     fn reviving_in_place_leaves_room_for_an_approaching_player() {
-        let (x, y) = (START.0 as f32, START.1 as f32);
+        let mut destination = (520., 400., Player::default());
+        step_among(&mut Visualizer, 0, &mut destination, &[], 1);
+        let (x, y) = (destination.0, destination.1);
         let walker = Player {
             hp: MAX_HP,
             direction: Direction::Left as i32,
@@ -1942,46 +2063,38 @@ mod tests {
         assert!((pair[0].0 - pair[1].0).abs().max((pair[0].1 - y).abs()) >= 1.);
     }
 
-    /// 시작 지점에 다른 플레이어가 서 있으면, 같은 tick에 되살아나는 두 플레이어는 그 플레이어와도 서로와도 겹치지 않는 자리에 선다.
     #[test]
-    fn players_respawning_at_an_occupied_start_stand_apart() {
-        let mut game = Visualizer;
-        let start = (START.0 as f32, START.1 as f32);
-        let standing = (
-            1,
-            start.0,
-            start.1,
-            Player {
-                hp: MAX_HP,
-                ..Default::default()
-            },
-        );
-        let placed = [7, 8].map(|id| {
-            let mut dead = (
-                520.0,
-                400.0,
+    fn players_killed_on_the_same_tick_respawn_at_different_positions() {
+        let mut pair = [520., 521.].map(|x| {
+            (
+                x,
+                400.,
                 Player {
-                    respawn_at: 100,
+                    hp: DAMAGE,
                     ..Default::default()
                 },
-            );
-            step_among(&mut game, id, &mut dead, &[], 100);
-            assert_eq!((dead.0, dead.1), start);
-            step_among(
-                &mut game,
-                id,
-                &mut dead,
-                std::slice::from_ref(&standing),
-                101,
-            );
-            assert_eq!(dead.2.hp, MAX_HP);
-            (dead.0, dead.1)
+            )
         });
-        for (x, y) in placed {
-            assert!(!blocked(x, y));
-            assert!((x - start.0).abs().max((y - start.1).abs()) >= 1.);
+        for (_, _, player) in &mut pair {
+            Visualizer.message(player, damage(3, Direction::Right), false, 100);
         }
-        assert_ne!(placed[0], placed[1]);
+        step_pair(&mut pair, 100 + RESPAWN_TICKS);
+        let [first, second] = pair.map(|(x, y, player)| {
+            assert_eq!(player.hp, MAX_HP);
+            (x, y)
+        });
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn respawning_players_land_on_open_tiles_inside_the_start_village() {
+        for tick in 100..164 {
+            let mut dead = (520., 400., Player::default());
+            step_among(&mut Visualizer, 7, &mut dead, &[], tick);
+            let (x, y, _) = dead;
+            assert!((x - START.0 as f32).abs() <= 18. && (y - START.1 as f32).abs() <= 18.);
+            assert!(!blocked(x, y), "tick {tick}: ({x}, {y})");
+        }
     }
 
     #[test]

@@ -18,7 +18,7 @@ use crate::{
     clock::{Clock, Sample, micros},
     error::{Error, Result},
     net::{Channel, Event, PeerSender, udp},
-    proto::{EntityMessage, Input, Packet, Spawn, Update, packet::Body},
+    proto::{EntityMessage, Input, Packet, Spawn, packet::Body},
 };
 
 pub struct HubClock {
@@ -35,32 +35,8 @@ pub struct InputFrame {
 }
 
 /// gw가 보내는 단일 body Packet에서 EntityState(tag 2)의 key만 본다.
-pub fn is_entity_state(packet: &[u8]) -> bool {
+fn is_entity_state(packet: &[u8]) -> bool {
     packet.first() == Some(&(2 << 3 | 2))
-}
-
-/// hub가 붙인 EntityState 머리와 Update의 첫 필드(id)만 보고, 자기 Update만 푼다.
-pub fn player_update(packet: Bytes, player: u32) -> Option<Update> {
-    use prost::encoding::decode_varint;
-
-    let mut state = packet.strip_prefix(&[2 << 3 | 2])?;
-    let len = decode_varint(&mut state).ok()? as usize;
-    let mut state = state.get(..len)?;
-    if let Some(mut zone) = state.strip_prefix(&[2 << 3]) {
-        decode_varint(&mut zone).ok()?;
-        state = zone;
-    }
-    let mut update = state.strip_prefix(&[1 << 3 | 2])?;
-    let len = decode_varint(&mut update).ok()? as usize;
-    let update = update.get(..len)?;
-    let id = match update.strip_prefix(&[1 << 3]) {
-        Some(mut value) => decode_varint(&mut value).ok()?,
-        None => 0, // proto3은 기본값인 id를 쓰지 않는다.
-    };
-    if id != u64::from(player) {
-        return None;
-    }
-    Update::decode(packet.slice_ref(update)).ok()
 }
 
 struct Received {
@@ -277,49 +253,6 @@ impl Inputs {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn player_update_follows_its_id_across_zone_changes() {
-        use crate::proto::{EntityState, Update};
-        use bytes::BytesMut;
-
-        let update = Update {
-            id: 300,
-            tick: 7,
-            x: 12.,
-            y: 15.,
-            ..Default::default()
-        };
-        for zone in [0, 3] {
-            let mut packet = BytesMut::new();
-            EntityState { update: None, zone }.encode_head(update.encoded_len(), &mut packet);
-            update.encode(&mut packet).unwrap();
-            let packet = packet.freeze();
-            assert_eq!(player_update(packet.clone(), 44), None);
-            assert_eq!(player_update(packet, 300), Some(update.clone()));
-        }
-    }
-
-    #[test]
-    fn fast_path_reads_prost_encoded_entity_states() {
-        for id in [0, 300] {
-            let update = Update {
-                id,
-                tick: 42,
-                ..Default::default()
-            };
-            let packet = Packet {
-                body: Some(Body::EntityState(crate::proto::EntityState {
-                    zone: 700,
-                    update: Some(update.clone()),
-                })),
-            };
-            let bytes = Bytes::from(packet.encode_to_vec());
-            assert!(is_entity_state(&bytes));
-            assert_eq!(player_update(bytes.clone(), id + 1), None);
-            assert_eq!(player_update(bytes, id), Some(update));
-        }
-    }
 
     #[test]
     fn missing_ticks_carry_recent_inputs_but_a_long_pause_starts_a_fresh_bundle() {

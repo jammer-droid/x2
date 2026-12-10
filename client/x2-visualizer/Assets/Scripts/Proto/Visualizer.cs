@@ -360,7 +360,7 @@ namespace X2.Visualizer {
     public const int HpFieldNumber = 6;
     private uint hp_;
     /// <summary>
-    /// 0이면 죽어 있다. 죽은 entity는 움직이지 않고 맞지 않는다
+    /// 0이면 죽어 있어 피해를 받지 않는다
     /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
@@ -375,7 +375,7 @@ namespace X2.Visualizer {
     public const int RespawnAtFieldNumber = 7;
     private ulong respawnAt_;
     /// <summary>
-    /// 죽었으면 되살아나는 tick 번호
+    /// 죽은 캐릭터가 되살아날 수 있는 가장 이른 tick 번호
     /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
@@ -465,7 +465,7 @@ namespace X2.Visualizer {
     public const int PlacingFieldNumber = 16;
     private bool placing_;
     /// <summary>
-    /// spawn했거나 되살아난 캐릭터가 자기 자리에서 놓기를 끝내기를 기다린다
+    /// spawn 또는 되살아나기 위해 자리를 잡는 중이다. 죽은 몬스터는 옮긴 자리에서 놓기를 끝내야 되살아난다
     /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]

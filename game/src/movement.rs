@@ -4,7 +4,7 @@ use crate::map::blocked;
 use crate::proto::{Direction, Player, player::Kind};
 
 /// 캐릭터를 놓을 자리를 찾는 칸 수. 몸까지 포함한 조회 범위가 halo보다 좁아야 한다(docs/adr/0022).
-const PLACE_RANGE: u32 = 8;
+pub(crate) const PLACE_RANGE: u32 = 8;
 
 /// 걷는 속도. 1초에 가는 타일 수다. 맵 파일에 실어 클라이언트도 이 값으로 예측한다.
 pub(crate) const SPEED: f32 = 5.0;
@@ -89,7 +89,7 @@ pub(crate) fn free_at(
     size: f32,
     knockback: f32,
     view: &View<Player>,
-    ignore: impl Fn(u32, &Player) -> bool,
+    occupant: impl Fn(u32, &Player) -> Option<(f32, f32)>,
 ) -> bool {
     let stride_time = x2::SIM_TICK.as_secs_f32();
     !blocked(x, y)
@@ -100,31 +100,45 @@ pub(crate) fn free_at(
                 search_radius(size, (SPEED * stride_time).max(knockback)),
             )
             .any(|(other, ox, oy, p)| {
-                !ignore(other, p)
-                    && body(p).is_some_and(|(other_size, speed)| {
-                        let mut margin = speed * stride_time;
-                        if p.monster().is_some() {
-                            margin = margin.max(knockback);
-                        }
-                        let separation = (size + other_size) * 0.5 + margin;
-                        overlaps((x, y), (ox, oy), separation)
-                    })
+                occupant(other, p).is_some_and(|(other_size, speed)| {
+                    let mut margin = speed * stride_time;
+                    if p.hp > 0 && p.is_monster() {
+                        margin = margin.max(knockback);
+                    }
+                    let separation = (size + other_size) * 0.5 + margin;
+                    overlaps((x, y), (ox, oy), separation)
+                })
             })
 }
 
 /// 같은 tick에 놓이는 캐릭터는 서로의 새 위치를 보지 못하므로 옮긴 뒤 다음 tick에 다시 본다.
 /// 겹친 둘 중 작은 id가 서고 큰 id가 옮긴다. 같은 거리의 칸은 id가 정한 칸부터 본다.
-/// PLACE_RANGE 안에 빈 자리가 없으면 (x, y)에 서고 놓기를 마친다.
 pub(crate) fn place(
     id: u32,
     (x, y): (f32, f32),
-    size: f32,
+    player: &Player,
     (x0, y0, x1, y1): (f32, f32, f32, f32),
     view: &View<Player>,
-) -> ((f32, f32), bool) {
+) -> Option<(f32, f32)> {
+    let size = player
+        .monster()
+        .map_or(BODY_SIZE, |m| m.species().spec().body_size);
+    let knockback = if player.hp == 0 {
+        crate::combat::KNOCKBACK_DISTANCE
+    } else {
+        0.
+    };
     let free = |at| {
-        free_at(at, size, 0., view, |other, p| {
-            other == id || (p.placing && other > id)
+        free_at(at, size, knockback, view, |other, p| {
+            if other == id || (player.hp > 0 && p.placing && other > id) {
+                return None;
+            }
+            // 같은 tick에 되살아나려는 몬스터끼리는 작은 id가 먼저 선다.
+            if player.hp == 0 && p.placing && p.hp == 0 && other < id && view.tick() >= p.respawn_at
+            {
+                return p.monster().map(|m| (m.species().spec().body_size, 0.));
+            }
+            body(p)
         })
     };
     for d in 0..=PLACE_RANGE {
@@ -133,11 +147,11 @@ pub(crate) fn place(
             let (dx, dy) = ring_cell(d, (id % ring + k) % ring);
             let at = (x + dx as f32, y + dy as f32);
             if (x0..=x1).contains(&at.0) && (y0..=y1).contains(&at.1) && free(at) {
-                return (at, d != 0);
+                return Some(at);
             }
         }
     }
-    ((x, y), false)
+    None
 }
 
 /// 가운데에서 가로세로로 d칸 떨어진 정사각형 둘레의 i번째 칸. 둘레의 칸은 8d개이고, d가 0이면 가운데다.
