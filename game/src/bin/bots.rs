@@ -293,7 +293,12 @@ async fn main() -> Result<()> {
                 })?;
                 stops.truncate(target.into());
             }
-            Some(result) = bots.join_next(), if !bots.is_empty() => states += result?,
+            Some(result) = bots.join_next(), if !bots.is_empty() => {
+                states += result?;
+                if !managed && bots.is_empty() {
+                    break;
+                }
+            }
             signal = tokio::signal::ctrl_c() => { signal?; break; }
         }
     }

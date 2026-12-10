@@ -403,7 +403,6 @@ public partial class X2Client : MonoBehaviour
         try
         {
             if (bots != null && bots.HasExited) CloseBots();
-            if (bots != null && total == botTotal) return null;
             var line = new System.Text.StringBuilder().Append(total);
             if (total > botTotal)
             {
