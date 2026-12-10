@@ -288,6 +288,10 @@ pub struct MapContent {
     /// 1초에 걷는 칸 수
     #[prost(float, tag = "7")]
     pub speed: f32,
+    #[prost(float, tag = "18")]
+    pub npc_speed: f32,
+    #[prost(float, tag = "19")]
+    pub monster_speed: f32,
     /// sim tick의 길이(초)
     #[prost(float, tag = "8")]
     pub sim_tick: f32,

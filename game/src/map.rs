@@ -8,7 +8,7 @@ use x2::proto::{Spawn, Spawns};
 use x2::world::WORLD_MAX;
 
 use crate::combat::ATTACK_TICKS;
-use crate::movement::{BODY_SIZE, SPEED};
+use crate::movement::{BODY_SIZE, MONSTER_SPEED, NPC_SPEED, SPEED};
 use crate::proto::TileKind::{self, *};
 use crate::proto::{
     HuntingGround, MapContent, Monster, MonsterSpecies, Npc, Patrol, PatrolRoute, Player, TileSpec,
@@ -184,6 +184,8 @@ fn generate_with(grounds: &[HuntingGround]) -> MapContent {
         start_x: START.0 as u32,
         start_y: START.1 as u32,
         speed: SPEED,
+        npc_speed: NPC_SPEED,
+        monster_speed: MONSTER_SPEED,
         sim_tick: SIM_TICK.as_secs_f32(),
         attack_ticks: ATTACK_TICKS as u32,
         monsters: (0..)
@@ -360,6 +362,13 @@ fn blocked_cells(map: &MapContent) -> Vec<bool> {
 pub(crate) fn blocked(x: f32, y: f32) -> bool {
     let cell = |v: f32| (v as i32).min(SIZE - 1);
     BLOCKED[(cell(y) * SIZE + cell(x)) as usize]
+}
+
+/// 몸 때문에 막힌 봇은 기다리고, 지형이 다음 걸음을 막을 때만 돌아간다.
+pub fn terrain_blocks_player_step(x: f32, y: f32, direction: crate::proto::Direction) -> bool {
+    let (dx, dy) = crate::movement::toward(direction);
+    let stride = SPEED * SIM_TICK.as_secs_f32();
+    blocked(x + dx * stride, y + dy * stride)
 }
 
 struct Map<'a> {

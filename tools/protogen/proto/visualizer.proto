@@ -202,6 +202,8 @@ message MapContent {
   uint32 start_x = 5; // 시작 지점
   uint32 start_y = 6;
   float speed = 7; // 1초에 걷는 칸 수
+  float npc_speed = 18;
+  float monster_speed = 19;
   float sim_tick = 8; // sim tick의 길이(초)
   uint32 attack_ticks = 9; // 공격이 닿은 뒤 이어지는 tick 수
   uint32 max_hp = 10; // 가득 찬 HP. HP 막대가 이것에 대한 비율이다

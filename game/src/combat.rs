@@ -262,7 +262,7 @@ pub(crate) fn step(
             if free_at(
                 to,
                 monster.species().spec().body_size,
-                x2::SIM_TICK.as_secs_f32(),
+                KNOCKBACK_DISTANCE,
                 view,
                 |other, _| other == id,
             ) {

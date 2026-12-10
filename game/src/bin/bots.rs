@@ -55,14 +55,17 @@ impl Hunt {
         if self.position.replace((x, y)) != Some((x, y)) {
             self.moved_at = tick;
         } else if tick - self.moved_at >= 12 {
-            // 같은 위치가 이어지면 옆으로 비켜 간 뒤 목적지를 다시 향한다.
-            self.direction = match (self.direction, fastrand::bool()) {
-                (Direction::Left | Direction::Right, true) => Direction::Up,
-                (Direction::Left | Direction::Right, false) => Direction::Down,
-                (_, true) => Direction::Right,
-                (_, false) => Direction::Left,
+            self.detour_until = if x2_game::map::terrain_blocks_player_step(x, y, self.direction) {
+                self.direction = match (self.direction, fastrand::bool()) {
+                    (Direction::Left | Direction::Right, true) => Direction::Up,
+                    (Direction::Left | Direction::Right, false) => Direction::Down,
+                    (_, true) => Direction::Right,
+                    (_, false) => Direction::Left,
+                };
+                tick + fastrand::u64(20..100)
+            } else {
+                tick
             };
-            self.detour_until = tick + fastrand::u64(20..100);
             self.moved_at = tick;
         }
         if tick < self.detour_until {
@@ -314,6 +317,21 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hunt_stalled_on_open_terrain_keeps_facing_its_target() {
+        let mut hunt = Hunt::new(HuntingGround {
+            x0: 510.,
+            x1: 510.,
+            y0: 495.,
+            y1: 495.,
+            ..Default::default()
+        });
+        for tick in 1..=30 {
+            hunt.observe(tick, 495., 495.);
+            assert_eq!(hunt.direction, Direction::Right);
+        }
+    }
 
     #[test]
     fn all_256_default_spawn_spots_are_distinct() {

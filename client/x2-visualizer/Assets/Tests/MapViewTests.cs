@@ -228,6 +228,7 @@ public class MapViewTests
     {
         Kinds = { new TileSpec { Kind = TileKind.Grass, Width = 1, Height = 1 } },
         Tiles = ByteString.CopyFrom(new byte[width * height]), Width = (uint)width, Height = (uint)height, Speed = 4, SimTick = 0.0625f,
+        NpcSpeed = 3, MonsterSpeed = 4,
         PlayerBodySize = 1, NpcBodySize = 1,
         Monsters = { new MonsterSpec { BodySize = 1 }, new MonsterSpec { BodySize = 1 },
             new MonsterSpec { BodySize = 1 }, new MonsterSpec { BodySize = 2 } },
@@ -241,12 +242,12 @@ public class MapViewTests
     public void MonsterBlocksWithItsSquareBodyAndOneMonsterStep(MonsterSpecies species, float expected)
     {
         var map = Field(10, 10);
-        new EntityView(map).Receive(State(8, 6.82f, 6.55f), new Player { Hp = 1, Monster = new Monster { Species = species } }, 0);
+        new EntityView(map).Receive(State(8, 6.9f, 6.55f), new Player { Hp = 1, Monster = new Monster { Species = species } }, 0);
         Assert.AreEqual((expected, 5f), map.Step(5, 5, Direction.Right));
     }
 
-    [TestCase(6.374f, 5f)]
-    [TestCase(6.375f, 5.25f)]
+    [TestCase(6.437f, 5f)]
+    [TestCase(6.4375f, 5.25f)]
     public void NpcMarginEndsExactlyOneNpcStepBeyondTouching(float x, float expected)
     {
         var map = Field(10, 10);

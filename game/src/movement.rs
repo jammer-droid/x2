@@ -83,21 +83,30 @@ pub(crate) fn try_step(
     (!crowded).then_some((nx, ny))
 }
 
-/// 넉백은 도착 자리에서 상대의 한 걸음을 비워 두고, 놓기는 몸만 검사한다.
+/// 넉백 도착 자리에는 상대가 같은 tick에 걷거나 밀려올 거리까지 비워 둔다.
 pub(crate) fn free_at(
     (x, y): (f32, f32),
     size: f32,
-    stride_time: f32,
+    knockback: f32,
     view: &View<Player>,
     ignore: impl Fn(u32, &Player) -> bool,
 ) -> bool {
+    let stride_time = x2::SIM_TICK.as_secs_f32();
     !blocked(x, y)
         && !view
-            .near(x, y, search_radius(size, SPEED * stride_time))
+            .near(
+                x,
+                y,
+                search_radius(size, (SPEED * stride_time).max(knockback)),
+            )
             .any(|(other, ox, oy, p)| {
                 !ignore(other, p)
                     && body(p).is_some_and(|(other_size, speed)| {
-                        let separation = (size + other_size) * 0.5 + speed * stride_time;
+                        let mut margin = speed * stride_time;
+                        if p.monster().is_some() {
+                            margin = margin.max(knockback);
+                        }
+                        let separation = (size + other_size) * 0.5 + margin;
                         overlaps((x, y), (ox, oy), separation)
                     })
             })
@@ -110,6 +119,7 @@ pub(crate) fn place(
     id: u32,
     (x, y): (f32, f32),
     size: f32,
+    (x0, y0, x1, y1): (f32, f32, f32, f32),
     view: &View<Player>,
 ) -> ((f32, f32), bool) {
     let free = |at| {
@@ -121,11 +131,8 @@ pub(crate) fn place(
         let ring = (8 * d).max(1);
         for k in 0..ring {
             let (dx, dy) = ring_cell(d, (id % ring + k) % ring);
-            let at = (
-                (x + dx as f32).clamp(0.0, WORLD_MAX),
-                (y + dy as f32).clamp(0.0, WORLD_MAX),
-            );
-            if free(at) {
+            let at = (x + dx as f32, y + dy as f32);
+            if (x0..=x1).contains(&at.0) && (y0..=y1).contains(&at.1) && free(at) {
                 return (at, d != 0);
             }
         }
