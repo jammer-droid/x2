@@ -1,7 +1,7 @@
 # 시나리오 1-2: 1-1의 분할을 컨트롤러가 한다. 봇이 붙은 동안 사람 요청 없이 분할을 거듭해 node 수가 max_nodes(8)에 닿으면 멈추는지 본다(X2-178).
 # 컨트롤러는 대기 node가 둘 이상일 때만 분할하고, hub는 소유 node 수 + 2를 띄우되 max_nodes를 넘기지 않는다(ADR 0025).
 # 그래서 소유 node 7, 대기 node 1에서 분할이 멈춘다. spawn 2400(실제 약 2,200)이면 구역 일곱의 평균이 256을 넘어 컨트롤러는 끝까지 분할하려 한다.
-# 봇은 10개다. gw는 상태를 모든 클라이언트에 그대로 보내, entity 2,000여 개에 봇 50개면 node보다 gw와 봇 발생기가 먼저 한계에 닿는다.
+# 봇은 10개다. gw가 상태를 모든 클라이언트에 보내던 때(X2-108 전) entity 2,000여 개에 봇 50개면 node보다 gw와 봇 발생기가 먼저 한계에 닿아 정한 수다.
 name = "시나리오 1-2: 컨트롤러의 자동 분할"
 question = "봇 10개가 붙은 동안 컨트롤러가 사람 요청 없이 분할을 거듭해 max_nodes에서 멈추고, 그동안 봇이 모두 붙어 있고 2를 넘은 tick 공백이 없으며, 멈춘 뒤 예산을 넘긴 tick이 없는가?"
 kind = "verify"
@@ -164,7 +164,7 @@ unit = "개/초"
 aggregation = "평균"
 target = "gw → 클라이언트"
 
-# gw가 다 보내면 전체 entity 수 × 20이다.
+# 봇의 관심 범위 안의 entity 수 × 20이다(ADR 0031).
 [metrics."봇 하나가 받은 상태"]
 expr = "rate(bot_entity_states_received_total[$window]) / (avg_over_time(bots_ready[$window]) > 0)"
 unit = "개/초"

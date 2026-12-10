@@ -1,5 +1,5 @@
 # 시나리오 1-1: 봇이 붙은 동안 구역 하나를 손으로 분할했다가 병합하며, 이양이 봇을 끊거나 entity를 멈추게 하는지와 서버 부하를 본다. 1-2는 컨트롤러가 분할한다.
-# entity가 수백이라 봇 50개(4와 같은 수)를 붙인다. gw는 상태를 모든 클라이언트에 그대로 보내, 보내는 양이 entity 수 × 클라이언트 수로 는다.
+# entity가 수백이라 봇 50개(4와 같은 수)를 붙인다. gw는 클라이언트마다 관심 범위 안의 상태만 보내, 보내는 양이 클라이언트 수 × 관심 범위 안의 entity 수로 는다(ADR 0031).
 name = "시나리오 1-1: 분할과 병합"
 question = "봇 50개가 붙은 동안 손으로 분할하고 병합해도 봇이 모두 붙어 있고, 2를 넘은 tick 공백이 없으며, 분할 전과 병합 뒤에 예산을 넘긴 tick이 없는가?"
 kind = "verify"
@@ -155,7 +155,7 @@ unit = "개/초"
 aggregation = "평균"
 target = "gw → 클라이언트"
 
-# gw가 다 보내면 전체 entity 수 × 20이다.
+# 봇의 관심 범위 안의 entity 수 × 20이다(ADR 0031).
 [metrics."봇 하나가 받은 상태"]
 expr = "rate(bot_entity_states_received_total[$window]) / (avg_over_time(bots_ready[$window]) > 0)"
 unit = "개/초"

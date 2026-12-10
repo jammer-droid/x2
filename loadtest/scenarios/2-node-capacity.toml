@@ -1,6 +1,6 @@
 # 시나리오 2: 구역 하나와 소유 node 하나에서 봇 10개가 붙은 동안 NPC를 단계마다 더 spawn해, 판정 기준을 처음 어기기 직전의 전체 entity 수를 잰다.
 # 판정 기준은 자리마다 하나다: node는 예산을 넘긴 tick, hub와 gw는 수신 버퍼 넘침, 클라이언트는 봇 동접. 처음 어긴 기준이 먼저 한계에 닿은 자리다.
-# 봇은 10개다. gw는 상태를 모든 클라이언트에 그대로 보내, 보내는 양이 전체 entity 수 × 클라이언트 수로 는다.
+# 봇은 10개다. gw는 클라이언트마다 관심 범위 안의 상태만 보내, 보내는 양이 클라이언트 수 × 관심 범위 안의 entity 수로 는다(ADR 0031).
 name = "시나리오 2: node 하나의 최대 수량"
 question = "봇 10개가 붙은 동안 node 하나의 최대 수량은 얼마이고, 어느 자리가 먼저 한계에 닿는가?"
 kind = "capacity"
@@ -214,7 +214,7 @@ unit = "개/초"
 aggregation = "평균"
 target = "gw → 클라이언트"
 
-# gw가 다 보내면 전체 entity 수 × 20이다.
+# 봇의 관심 범위 안의 entity 수 × 20이다(ADR 0031).
 [metrics."봇 하나가 받은 상태"]
 expr = "rate(bot_entity_states_received_total[$window]) / (avg_over_time(bots_ready[$window]) > 0)"
 unit = "개/초"

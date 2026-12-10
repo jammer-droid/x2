@@ -214,7 +214,7 @@ unit = "개/초"
 aggregation = "평균"
 target = "gw → 클라이언트"
 
-# gw가 다 보내면 전체 entity 수 × 20이다.
+# 봇의 관심 범위 안의 entity 수 × 20이다(ADR 0031).
 [metrics."봇 하나가 받은 상태"]
 expr = "rate(bot_entity_states_received_total[$window]) / (avg_over_time(bots_ready[$window]) > 0)"
 unit = "개/초"
