@@ -5,10 +5,12 @@
 • run: name, start(ISO 8601), duration(초), commit, vm, limits(프로세스 제한), initial(처음
   구역 배치), spawn(방식과 수). 수치만 보고 다른 측정 조건의 실행과 비교하지 않게 한다.
   start는 Prometheus 시각이고, prometheus_offset_s의 min과 max는 단계 양끝에서 잰 Prometheus−맥북 시계 차이(초)다.
+  시계 차이를 한 번도 재지 못하면 start는 호스트 시각이고 prometheus_offset_s는 null이다.
 • question, kind, criteria, answer: 비교 op는 = != < <= > >=. 지표명으로 단위·집계·대상을
   공유해 표와 그림의 뜻을 맞춘다. criteria마다 verdict와 results={"단계 번호": 판정}를
   둔다. results가 가리키는 단계의 해당 지표만 판정값이고 나머지는 참고 관측이다.
   answer={verdict, reasons:[{criterion,step}]}는 답을 가른 기준과 실제 실행한 단계를 가리킨다.
+  요청 시간 초과는 판정 기준 위반이 아니다. 이때 reason은 step만 담고 같은 단계의 error.request가 시간 초과한 조회 식이나 경로다.
   capacity는 last_pass, first_failure(없으면 null)를 더해 첫 실패와 미확정을 구별한다.
   두 경계가 있으면 바로 이웃하며, 그 단계의 quantity는 run.quantity가 가리키는 지표의 값이다(생략하면 전체 entity 수). 판정과 경계는 다시 계산하지 않는다.
   실패 단계에서 수량을 측정하지 못하면 quantity는 null이다.
@@ -163,6 +165,10 @@ def validate(d, definitions):
 
     for i, r in enumerate(answer["reasons"]):
         p = f"answer.reasons[{i}]"
+        if "criterion" not in r:
+            fields(r, p, step=int)
+            require(any(e.get("kind") == "error" and e.get("step") == r["step"] for e in d["evidence"]), p, "요청 오류 근거가 필요하다")
+            continue
         require(reference(r, p)["verdict"] != "실행 안 됨", p + ".step", "실행한 단계가 필요하다")
     if d["kind"] == "capacity":
         fields(answer, "answer", last_pass=(int, NULL), first_failure=(int, NULL))
@@ -178,6 +184,10 @@ def validate(d, definitions):
     events = set()
     for i, e in enumerate(d["evidence"]):
         p = f"evidence[{i}]"
+        if e.get("kind") == "error":
+            fields(e, p, step=int, request=str)
+            require(step_ref(e["step"], p)["verdict"] == "실패", p, "실패한 단계가 필요하다")
+            continue
         s = reference(e, p)
         fields(e, p, kind=str, at=NUMBER)
         require(s["verdict"] != "실행 안 됨" and 0 <= e["at"] <= duration, p + ".at", "실행한 단계의 시각이 필요하다")
@@ -467,6 +477,10 @@ def render(d, directory, definitions, events):
 
     facts = []
     for r in answer["reasons"]:
+        if "criterion" not in r:
+            error = next(e for e in d["evidence"] if e["kind"] == "error" and e["step"] == r["step"])
+            facts.append(f"{r['step']}단계 요청 시간 초과: {h(error['request'])}")
+            continue
         n, name = r["step"], r["criterion"]
         c = criteria[name]
         fact = f"{n}단계 {h(name)}"
@@ -484,7 +498,8 @@ def render(d, directory, definitions, events):
             count = num(steps[last - 1]["quantity"])
             headline = f"최대 수량 {count}" if first else f"{count}까지 통과, 최대 수량 미확정"
         lead = f"<strong>{headline}</strong>"
-        reasons += " 위반." if first else " 통과."
+        if all("criterion" in r for r in answer["reasons"]):
+            reasons += " 위반." if first else " 통과."
         boundary = [(n, title) for n, title in [(last, "마지막 통과"), (first, "첫 위반")] if n]
     else:
         lead = badge(answer["verdict"])
