@@ -242,7 +242,20 @@ pub(crate) fn step(
                     }
                 }
             } else {
-                (*x, *y) = (START.0 as f32, START.1 as f32);
+                const RADIUS: i32 = 18; // 시작 마을 반폭 26칸에서 놓기 범위 8칸을 남긴다.
+                const SIDE: u32 = (2 * RADIUS + 1) as u32;
+                let mut seed = id ^ tick as u32;
+                xorshift(&mut seed);
+                let start = seed % (SIDE * SIDE);
+                for offset in 0..SIDE * SIDE {
+                    let cell = (start + offset) % (SIDE * SIDE);
+                    let nx = (START.0 - RADIUS + (cell % SIDE) as i32) as f32;
+                    let ny = (START.1 - RADIUS + (cell / SIDE) as i32) as f32;
+                    if !blocked(nx, ny) {
+                        (*x, *y) = (nx, ny);
+                        break;
+                    }
+                }
             }
         }
         return true;
