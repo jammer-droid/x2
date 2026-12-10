@@ -259,7 +259,7 @@ threshold = 0
 metric = "봇 동접 최저"
 op = "="
 threshold = 10
-steps = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+steps = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
 
 [[steps]]
 request = "map on"
@@ -475,4 +475,310 @@ text = "13단계 · NPC 1000을 16곳에 더 spawn합니다"
 [[steps.captions]]
 at = "충족"
 text = "13단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "14단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "14단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "15단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "15단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "16단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "16단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "17단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "17단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "18단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "18단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "19단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "19단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "20단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "20단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "21단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "21단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "22단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "22단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "23단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "23단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "24단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "24단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "25단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "25단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "26단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "26단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "27단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "27단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "28단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "28단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "29단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "29단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "30단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "30단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
+pause = 2
+
+[[steps]]
+request = "spawn 1000"
+wait = "전체 entity 수 >= 이전 값 + 700"
+limit = 30
+hold = 30
+measure = "단계 전체"
+capture = ["화면"]
+
+[[steps.captions]]
+at = "요청"
+text = "31단계 · NPC 1000을 16곳에 더 spawn합니다"
+
+[[steps.captions]]
+at = "충족"
+text = "31단계 · 소유 node 두 개가 맡습니다. 예산을 넘긴 tick과 수신 버퍼 넘침을 봅니다"
 pause = 2
