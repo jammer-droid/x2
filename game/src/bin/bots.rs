@@ -125,6 +125,13 @@ fn nickname(pid: u32, serial: u32) -> String {
     name
 }
 
+fn default_spawn(map: &MapContent, index: u16) -> (f32, f32) {
+    (
+        map.start_x as f32 + f32::from(index % 16) * 2. - 15.,
+        map.start_y as f32 + f32::from(index / 16) * 2. - 15.,
+    )
+}
+
 async fn bot(
     gw: SocketAddr,
     index: u16,
@@ -193,13 +200,7 @@ async fn bot(
             match Packet::decode(packet)?.body {
                 Some(Body::Map(map)) => {
                     let map = MapContent::decode(map.content)?;
-                    let (x, y) = position.unwrap_or_else(|| {
-                        // 광장에서는 여러 봇을 구별할 수 있게 자리를 나눈다.
-                        (
-                            map.start_x as f32 + f32::from(index % 5) - 2.,
-                            map.start_y as f32 + f32::from(index / 5 % 5) - 2.,
-                        )
-                    });
+                    let (x, y) = position.unwrap_or_else(|| default_spawn(&map, index));
                     hunt = Some(Hunt::new(choose_ground(&map.grounds, destination, (x, y))?));
                     session.spawn(nickname.clone(), x, y, Default::default())?;
                 }
@@ -313,6 +314,22 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_256_default_spawn_spots_are_distinct() {
+        let map = MapContent {
+            start_x: 495,
+            start_y: 495,
+            ..Default::default()
+        };
+        let spots: std::collections::HashSet<_> = (0..256)
+            .map(|index| {
+                let (x, y) = default_spawn(&map, index);
+                (x.to_bits(), y.to_bits())
+            })
+            .collect();
+        assert_eq!(spots.len(), 256);
+    }
 
     #[test]
     fn nicknames_distinguish_generators_and_fit_the_hub_limit() {
