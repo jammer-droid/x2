@@ -770,8 +770,12 @@ mod tests {
         x_max: f32,
         spawns: &[(u32, f32, f32)],
     ) -> Body {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         loop {
-            match handshake(next(hub).await, x_max, spawns) {
+            let packet = tokio::time::timeout_at(deadline, next(hub))
+                .await
+                .expect("node did not send a game packet");
+            match handshake(packet, x_max, spawns) {
                 Ok(replies) => {
                     for body in replies {
                         node.send(from_hub(body)).unwrap();

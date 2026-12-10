@@ -122,9 +122,10 @@ class CheckTest(unittest.TestCase):
 class ClientTest(unittest.TestCase):
     def test_small_spawn_requests_only_populated_centers(self):
         client = runner.Client.__new__(runner.Client)
-        with mock.patch.object(runner, "instant", return_value=1000), mock.patch.object(client, "call") as send:
+        bounds = {'max(zone_bound{edge="x_max"})': 1000, 'max(zone_bound{edge="y_max"})': 800}
+        with mock.patch.object(runner, "instant", side_effect=bounds.__getitem__), mock.patch.object(client, "call") as send:
             client.request(["spawn", "3"])
-        self.assertEqual(send.call_args_list, [mock.call("POST", "/spawn", x=x, y=125, n=1) for x in (125, 375, 625)])
+        self.assertEqual(send.call_args_list, [mock.call("POST", "/spawn", x=x, y=100, n=1) for x in (125, 375, 625)])
 
 
 class Environment:

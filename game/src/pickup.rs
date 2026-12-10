@@ -35,7 +35,10 @@ mod tests {
 
     #[test]
     fn an_unclaimed_drop_disappears_on_its_600th_tick() {
-        let mut item = Item::default();
+        let Some(player::Kind::Item(mut item)) = Player::decode(drop_content()).unwrap().kind
+        else {
+            panic!("expected a dropped item")
+        };
         let world = HashMap::from([(
             3,
             Entity::new(

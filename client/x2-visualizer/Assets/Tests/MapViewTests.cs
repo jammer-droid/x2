@@ -240,12 +240,15 @@ public class MapViewTests
             var roof = (TileBase)type.GetField("gateRoof", fields).GetValue(client);
             generated = UnityEditor.EditorUtility.CollectDependencies(tiles.SelectMany(row => row).Append(roof).ToArray())
                 .Where(o => (o is TileBase || o is Sprite) && !UnityEditor.EditorUtility.IsPersistent(o)).ToArray();
+            var plant = (Texture2D)type.GetField("plant", fields).GetValue(client);
             foreach (var flower in tiles[(int)TileKind.Flower])
             {
                 var cell = Vector3Int.zero;
                 map.SetTile(cell, flower);
                 var data = new TileAnimationData();
                 Assert.IsTrue(flower.GetTileAnimationData(cell, null, ref data));
+                foreach (var sprite in data.animatedSprites)
+                    Assert.AreSame(plant, sprite.texture);
                 Assert.Greater(data.animationSpeed, 0f);
                 Assert.IsFalse(data.flags.HasFlag(TileAnimationFlags.PauseAnimation));
                 map.SetAnimationTime(cell, 0f);

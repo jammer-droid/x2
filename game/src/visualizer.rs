@@ -311,9 +311,8 @@ mod tests {
         assert_eq!(next.2.sprite, u32::MAX);
     }
 
-    /// 맵의 spawn 목록에 든 entity는 HP가 찬 채로 생긴다.
     #[test]
-    fn every_entity_spawns_with_full_hp() {
+    fn every_map_spawn_starts_with_full_hp() {
         for (x, y, p) in spawned(|_| true) {
             assert_eq!(p.hp, p.max_hp(), "({x}, {y})");
         }
