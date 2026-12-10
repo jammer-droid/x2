@@ -83,20 +83,22 @@ pub(crate) fn try_step(
     (!crowded).then_some((nx, ny))
 }
 
-/// 놓기와 넉백의 도착 자리는 걷는 여유 없이 몸만 검사한다.
+/// 넉백은 도착 자리에서 상대의 한 걸음을 비워 두고, 놓기는 몸만 검사한다.
 pub(crate) fn free_at(
     (x, y): (f32, f32),
     size: f32,
+    stride_time: f32,
     view: &View<Player>,
     ignore: impl Fn(u32, &Player) -> bool,
 ) -> bool {
     !blocked(x, y)
         && !view
-            .near(x, y, search_radius(size, 0.))
+            .near(x, y, search_radius(size, SPEED * stride_time))
             .any(|(other, ox, oy, p)| {
                 !ignore(other, p)
-                    && body(p).is_some_and(|(other_size, _)| {
-                        overlaps((x, y), (ox, oy), (size + other_size) * 0.5)
+                    && body(p).is_some_and(|(other_size, speed)| {
+                        let separation = (size + other_size) * 0.5 + speed * stride_time;
+                        overlaps((x, y), (ox, oy), separation)
                     })
             })
 }
@@ -111,7 +113,7 @@ pub(crate) fn place(
     view: &View<Player>,
 ) -> ((f32, f32), bool) {
     let free = |at| {
-        free_at(at, size, view, |other, p| {
+        free_at(at, size, 0., view, |other, p| {
             other == id || (p.placing && other > id)
         })
     };

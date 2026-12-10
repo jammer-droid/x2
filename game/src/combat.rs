@@ -259,9 +259,13 @@ pub(crate) fn step(
                 (*x + dx * KNOCKBACK_DISTANCE).clamp(0., WORLD_MAX),
                 (*y + dy * KNOCKBACK_DISTANCE).clamp(0., WORLD_MAX),
             );
-            if free_at(to, monster.species().spec().body_size, view, |other, _| {
-                other == id
-            }) {
+            if free_at(
+                to,
+                monster.species().spec().body_size,
+                x2::SIM_TICK.as_secs_f32(),
+                view,
+                |other, _| other == id,
+            ) {
                 (*x, *y) = to;
             }
             return true;
