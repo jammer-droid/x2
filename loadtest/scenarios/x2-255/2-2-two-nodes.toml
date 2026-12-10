@@ -10,7 +10,7 @@ terms = ["분할", "최대 수량", "봇", "봇 발생기", "spawn", "전체 ent
 [run]
 limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB, hub·gw·node와 호스트의 봇 발생기·Unity의 UDP 수신 버퍼 4 MiB. 봇 발생기는 호스트에서 돈다"
 initial = "구역 하나, 소유 node 하나, 대기 node 둘. 컨트롤러 끔. spawn 목록(spawns.bin)의 NPC와 몬스터"
-spawn = "봇 발생기가 봇 10개를 붙인 뒤, 부하 전용 클라이언트가 단계마다 entity 1000개를 16곳에 나눠 spawn 요청"
+spawn = "봇 발생기가 봇 10개를 붙인 뒤, 부하 전용 클라이언트가 단계마다 NPC 1000개를 16곳에 나눠 spawn 요청"
 
 [metrics."구역 수"]
 # hub가 정한 구역 배치의 구역 수. 은퇴한 node의 시계열이 Prometheus에 남아도 더 세지 않는다(X2-255).
@@ -301,7 +301,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "3단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "3단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -318,7 +318,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "4단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "4단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -335,7 +335,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "5단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "5단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -371,7 +371,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "7단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "7단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -388,7 +388,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "8단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "8단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -405,7 +405,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "9단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "9단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -422,7 +422,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "10단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "10단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -439,7 +439,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "11단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "11단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -456,7 +456,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "12단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "12단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -473,7 +473,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "13단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "13단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -490,7 +490,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "14단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "14단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -507,7 +507,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "15단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "15단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -524,7 +524,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "16단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "16단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -541,7 +541,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "17단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "17단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -558,7 +558,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "18단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "18단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -575,7 +575,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "19단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "19단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -592,7 +592,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "20단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "20단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -609,7 +609,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "21단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "21단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -626,7 +626,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "22단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "22단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -643,7 +643,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "23단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "23단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -660,7 +660,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "24단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "24단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -677,7 +677,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "25단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "25단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -694,7 +694,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "26단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "26단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -711,7 +711,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "27단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "27단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -728,7 +728,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "28단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "28단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -745,7 +745,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "29단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "29단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -762,7 +762,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "30단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "30단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"
@@ -779,7 +779,7 @@ capture = ["화면"]
 
 [[steps.captions]]
 at = "요청"
-text = "31단계 · 부하 전용 클라이언트가 entity 1000개를 16곳에 더 spawn합니다"
+text = "31단계 · 부하 전용 클라이언트가 NPC 1000개를 16곳에 더 spawn합니다"
 
 [[steps.captions]]
 at = "충족"

@@ -11,13 +11,14 @@ use x2::net::tcp::{FrameReader, FrameWriter};
 use x2::net::{Channel, Event, PeerSender, udp};
 use x2::proto::packet::Body;
 use x2::proto::{EntityState, Merge, Packet, Replace, Spawn, Split, ZoneInfo, ZoneLayout};
+use x2_game::proto::{Npc, Player, player};
 
 const GW_TIMEOUT: Duration = Duration::from_secs(10);
 const GW_NET_TICK: Duration = Duration::from_millis(50);
 
 /// gw에 붙어 표준 입력의 명령을 한 줄씩 보내고, 받은 메시지를 출력한다. Unity 없이 서버 쪽 경로를 따로 확인한다.
 /// 명령:
-///   spawn x y [n]  (x, y)부터 1 간격 격자에 entity n개(기본 1)를 spawn한다
+///   spawn x y [n]  (x, y)부터 1 간격 격자에 NPC n개(기본 1)를 spawn한다
 ///   split zone     구역 zone의 분할을 요청한다
 ///   merge a b      구역 a와 b의 병합을 요청한다
 #[tokio::main]
@@ -162,12 +163,20 @@ fn commands(tx: PeerSender, requests: mpsc::UnboundedSender<Vec<u8>>) {
             {
                 let n: usize = arg(3).parse().unwrap_or(1);
                 let side = (n as f32).sqrt().ceil() as usize;
+                // Unity의 spawn처럼 NPC를 만든다. 내용이 비면 게임은 서 있기만 하는 플레이어를 만들어 node의 부담이 작게 잡힌다(X2-255).
+                let npc: bytes::Bytes = Player {
+                    kind: Some(player::Kind::Npc(Npc::default())),
+                    ..Default::default()
+                }
+                .encode_to_vec()
+                .into();
                 (0..n).all(|i| {
                     name = name.wrapping_add(1);
                     let body = Body::Spawn(Spawn {
                         nickname: format!("{:012x}", name & 0xffff_ffff_ffff),
                         x: x + (i % side) as f32,
                         y: y + (i / side) as f32,
+                        content: npc.clone(),
                         ..Default::default()
                     });
                     tx.send_now(Channel::Ordered, encode(body).into()).is_ok()

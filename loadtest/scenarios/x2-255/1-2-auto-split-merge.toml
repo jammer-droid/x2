@@ -13,7 +13,7 @@ controller = true
 [run]
 limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB, hub·gw·node와 호스트의 봇 발생기·Unity의 UDP 수신 버퍼 4 MiB. 봇 발생기는 호스트에서 돈다"
 initial = "구역 하나, 소유 node 하나, 대기 node 둘. 컨트롤러 켬(분할 256, 병합 115, 5초 유지), max_nodes 8. spawn 목록(spawns.bin)의 NPC와 몬스터"
-spawn = "봇 발생기가 봇 10개를 붙인 뒤, 부하 전용 클라이언트가 entity 2400개를 16곳에 나눠 spawn 요청하고, 분할이 멈춘 뒤 끝냄"
+spawn = "봇 발생기가 봇 10개를 붙인 뒤, 부하 전용 클라이언트가 NPC 2400개를 16곳에 나눠 spawn 요청하고, 분할이 멈춘 뒤 끝냄"
 
 [metrics."구역 수"]
 # hub가 정한 구역 배치의 구역 수. 은퇴한 node의 시계열이 Prometheus에 남아도 더 세지 않는다(X2-255).
@@ -290,7 +290,7 @@ measure = "단계 전체"
 
 [[steps.captions]]
 at = "요청"
-text = "3단계 · 부하 전용 클라이언트가 entity 2400개를 16곳에 나눠 spawn합니다"
+text = "3단계 · 부하 전용 클라이언트가 NPC 2400개를 16곳에 나눠 spawn합니다"
 pause = 2
 
 [[steps.captions]]
