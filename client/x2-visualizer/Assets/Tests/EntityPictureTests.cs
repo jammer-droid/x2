@@ -21,22 +21,27 @@ public class EntityPictureTests
         var picture = sheets.Create(42, monster, view, map.transform);
         try
         {
-            picture.Received.Receive(new X2.EntityState { Update = new X2.Update { Tick = 9 } }, monster, 0);
+            picture.Received.Receive(new X2.EntityState { Update = new X2.Update { Tick = 5 } }, monster, 0);
             var body = map.scene.GetRootGameObjects().Except(before).Single();
             var origin = new Vector2(10, 20);
             void Draw(float now) => picture.Draw(origin, picture.Received.Facing, picture.Received.Attacked(now), now, true, false);
             Draw(0);
-            Assert.Less(Vector2.Dot((Vector2)body.transform.position - origin, new Vector2(dx, dy)), 0f);
-            Assert.AreNotEqual(Color.white, body.GetComponent<SpriteRenderer>().color);
+            Assert.AreEqual((Vector3)origin, body.transform.position);
             Draw(view.SimTick);
+            var early = Vector2.Dot((Vector2)body.transform.position - origin, new Vector2(dx, dy));
+            Assert.Less(early, 0f);
+            Draw(4 * view.SimTick);
+            Assert.Less(Vector2.Dot((Vector2)body.transform.position - origin, new Vector2(dx, dy)), early);
+            Assert.AreNotEqual(Color.white, body.GetComponent<SpriteRenderer>().color);
+            Draw(5 * view.SimTick);
             Assert.AreEqual((Vector3)origin, body.transform.position);
             Assert.AreEqual(Color.white, body.GetComponent<SpriteRenderer>().color);
-            Draw(2.5f * view.SimTick);
+            Draw(6.5f * view.SimTick);
             Assert.AreEqual(new Vector3(10 + dx, 20 + dy), body.transform.position);
             Assert.IsFalse(body.GetComponentsInChildren<SpriteRenderer>().Any(r => r.enabled && r.sprite == slash));
-            Draw(4 * view.SimTick);
+            Draw(8 * view.SimTick);
             Assert.AreEqual((Vector3)origin, body.transform.position);
-            Draw(5 * view.SimTick);
+            Draw(9 * view.SimTick);
             Assert.AreEqual((Vector3)origin, body.transform.position);
         }
         finally

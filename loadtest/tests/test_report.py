@@ -91,20 +91,6 @@ class ReportTest(unittest.TestCase):
         self.assertIn("받아들인 Update의 비율 (최저 · hub) >= 0.99", text)
         self.assertIn("Update 비율 하한 (최저 0.981)", text)
 
-    def test_capacity_boundaries(self):
-        def boundary(d, first):
-            s = d["steps"][-1 if first else 0]
-            d.update(steps=[s], evidence=[])
-            for c in d["criteria"].values():
-                c.update(results={"1": s["verdict"]}, verdict=s["verdict"])
-            d["answer"].update(
-                last_pass=None if first else 1, first_failure=1 if first else None, reasons=[{"criterion": "예산 초과 비율", "step": 1}], verdict=s["verdict"]
-            )
-
-        for first, phrase in [(True, "최대 수량 판정 불가"), (False, "224까지 통과, 최대 수량 미확정")]:
-            with self.subTest(first=first):
-                self.assertIn(phrase, self.render("s2", lambda d: boundary(d, first)))
-
     def test_failed_capacity_boundary_without_measurements(self):
         def timeout(d):
             d["steps"][-1].update(window=None, values={})

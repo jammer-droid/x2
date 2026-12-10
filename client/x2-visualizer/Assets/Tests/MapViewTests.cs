@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Google.Protobuf;
 using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.Tilemaps;
 using X2.Visualizer;
 
 public class MapViewTests
@@ -219,8 +222,48 @@ public class MapViewTests
     [Test]
     public void EveryFlowerUsesAnAnimatedPlant()
     {
-        foreach (var picture in X2Client.pictures[(int)TileKind.Flower])
-            Assert.AreEqual(X2Client.Sheet.Plant, picture.sheet);
+        // Use the scene's sheets without starting the client's network connection.
+        var scene = UnityEditor.SceneManagement.EditorSceneManager.OpenPreviewScene("Assets/Scenes/SampleScene.unity");
+        var client = scene.GetRootGameObjects().Select(o => o.GetComponent<X2Client>()).Single(c => c != null);
+        var grid = new GameObject("Flower tiles", typeof(Grid));
+        var layer = new GameObject("Flowers", typeof(Tilemap), typeof(TilemapRenderer));
+        layer.transform.SetParent(grid.transform);
+        var map = layer.GetComponent<Tilemap>();
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = typeof(X2Client);
+        UnityEngine.Object[] generated = Array.Empty<UnityEngine.Object>();
+        try
+        {
+            type.GetField("view", fields).SetValue(client, Map("*"));
+            type.GetMethod("Props", fields).Invoke(client, null);
+            var tiles = (TileBase[][])type.GetField("props", fields).GetValue(client);
+            var roof = (TileBase)type.GetField("gateRoof", fields).GetValue(client);
+            generated = UnityEditor.EditorUtility.CollectDependencies(tiles.SelectMany(row => row).Append(roof).ToArray())
+                .Where(o => (o is TileBase || o is Sprite) && !UnityEditor.EditorUtility.IsPersistent(o)).ToArray();
+            foreach (var flower in tiles[(int)TileKind.Flower])
+            {
+                var cell = Vector3Int.zero;
+                map.SetTile(cell, flower);
+                var data = new TileAnimationData();
+                Assert.IsTrue(flower.GetTileAnimationData(cell, null, ref data));
+                Assert.Greater(data.animationSpeed, 0f);
+                Assert.IsFalse(data.flags.HasFlag(TileAnimationFlags.PauseAnimation));
+                map.SetAnimationTime(cell, 0f);
+                var first = data.animatedSprites[map.GetAnimationFrame(cell)].rect;
+                for (int frame = 1; frame < map.GetAnimationFrameCount(cell); frame++)
+                {
+                    map.SetAnimationTime(cell, frame / map.animationFrameRate);
+                    if (first != data.animatedSprites[map.GetAnimationFrame(cell)].rect) break;
+                }
+                Assert.AreNotEqual(first, data.animatedSprites[map.GetAnimationFrame(cell)].rect);
+            }
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(grid);
+            foreach (var o in generated) UnityEngine.Object.DestroyImmediate(o);
+            UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene);
+        }
     }
 
     /// width×height 풀밭. 한 tick에 0.25칸 간다.

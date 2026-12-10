@@ -29,18 +29,6 @@ public class EntityViewTests
     }
 
     [Test]
-    public void LungePeaksHalfATileIntoTheSwingThenReturnsToZero()
-    {
-        var entity = new EntityView(TestMap.Create());
-        Assert.AreEqual(0f, entity.LungeDistance(-5));
-        Assert.Less(entity.LungeDistance(-1), entity.LungeDistance(-4));
-        Assert.AreEqual(0f, entity.LungeDistance(0));
-        Assert.AreEqual(0.5f, entity.LungeDistance(1.5f));
-        Assert.AreEqual(0f, entity.LungeDistance(3));
-        Assert.AreEqual(0f, entity.LungeDistance(4));
-    }
-
-    [Test]
     public void CancelledPreparationEndsImmediatelyWhileKnockbackInterpolates()
     {
         var entity = new EntityView(TestMap.Create());

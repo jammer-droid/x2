@@ -1240,14 +1240,19 @@ mod tests {
         // 구역 0은 x 0 이상 300 미만이다. entity 2는 entity 1에서 멀리 있어, entity 1이 지워진 뒤에도 tick마다 Update를 보낸다.
         let spawns = [(1, 10.0, 10.0), (2, 200.0, 10.0)];
         let mut stepped = 0; // 받은 entity 1의 Update 수
+        let mut after_exit = Vec::new();
         let mut exit = None; // 벗어나는 Update의 tick
         loop {
             let reply = match handshake(next(&mut hub).await, 300.0, &spawns) {
                 Ok(reply) => reply,
                 Err(Body::Update(u)) => match exit {
-                    Some(t) if u.tick > t => {
-                        assert_eq!(u.id, 2, "the exited entity is still stepped");
+                    Some(t) if u.tick > t + 1 => {
+                        assert_eq!(after_exit, [2], "updates on the first tick after exit");
                         break;
+                    }
+                    Some(t) if u.tick == t + 1 => {
+                        after_exit.push(u.id);
+                        vec![]
                     }
                     Some(_) => vec![],
                     None if u.id == 1 => {

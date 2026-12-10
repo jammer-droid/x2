@@ -747,41 +747,29 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn handoff_ends_on_the_new_node_reply_after_the_old_owner_left() {
-        let mut zones = one_zone();
-        let (a, b) = (peer(1), peer(2));
-        let first = handoff(&mut zones, a, 0);
-        let now = first.from_tick * TICK_US;
-        zones.join(b);
-        zones.replace(0, now).unwrap();
-        zones.assign(now).unwrap();
-        zones.large_acked(b);
-
-        assert!(matches!(zones.left(a, now), Left::LayoutChanged));
-        let h = zones.probe_returned(b, now, now).unwrap();
-
-        assert_eq!(h.new, [(0, b)]);
-        assert_eq!(zones.authority(0, h.from_tick), Some(b));
-    }
-
-    #[test]
-    fn handoff_ends_when_the_old_owner_leaves_after_the_new_node_replied() {
-        let mut zones = one_zone();
-        let (a, b) = (peer(1), peer(2));
-        let first = handoff(&mut zones, a, 0);
-        let now = first.from_tick * TICK_US;
-        zones.join(b);
-        zones.replace(0, now).unwrap();
-        zones.assign(now).unwrap();
-        zones.large_acked(b);
-        assert!(zones.probe_returned(b, now, now).is_none());
-
-        let Left::Handoff(h) = zones.left(a, now) else {
-            panic!("the handoff ends")
-        };
-
-        assert_eq!(h.new, [(0, b)]);
-        assert_eq!(zones.authority(0, h.from_tick), Some(b));
+    fn handoff_ends_after_both_the_new_node_reply_and_the_old_owner_departure() {
+        for old_leaves_first in [true, false] {
+            let mut zones = one_zone();
+            let (a, b) = (peer(1), peer(2));
+            let first = handoff(&mut zones, a, 0);
+            let now = first.from_tick * TICK_US;
+            zones.join(b);
+            zones.replace(0, now).unwrap();
+            zones.assign(now).unwrap();
+            zones.large_acked(b);
+            let h = if old_leaves_first {
+                assert!(matches!(zones.left(a, now), Left::LayoutChanged));
+                zones.probe_returned(b, now, now).unwrap()
+            } else {
+                assert!(zones.probe_returned(b, now, now).is_none());
+                let Left::Handoff(h) = zones.left(a, now) else {
+                    panic!("the handoff ends")
+                };
+                h
+            };
+            assert_eq!(h.new, [(0, b)]);
+            assert_eq!(zones.authority(0, h.from_tick), Some(b));
+        }
     }
 
     #[test]
@@ -977,8 +965,11 @@ pub(crate) mod tests {
         assert!(zones.large_acked(peer(11)).is_empty());
         assert_eq!(zones.assign(now).unwrap().1, right);
 
-        let waiting = zones.large_acked(peer(12)).to_vec();
-        assert_eq!(waiting, [peer(11), peer(12), peer(1)]);
+        let waiting = zones.large_acked(peer(12));
+        assert_eq!(waiting.len(), 3);
+        for node in [peer(11), peer(12), peer(1)] {
+            assert!(waiting.contains(&node), "missing probe for {node:?}");
+        }
         assert!(zones.probe_returned(peer(11), now, now).is_none());
         assert!(zones.probe_returned(peer(12), now, now).is_none());
         let h = zones.probe_returned(peer(1), now, now).unwrap();

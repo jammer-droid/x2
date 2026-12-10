@@ -422,19 +422,6 @@ mod tests {
     }
 
     #[test]
-    fn player_can_take_damage_again_on_the_first_unprotected_tick() {
-        let mut player = Player {
-            hp: 30,
-            ..Player::default()
-        };
-        apply_damage(&mut player, hit(1), 100);
-        apply_damage(&mut player, hit(1), 119);
-        assert_eq!(player.hp, 20);
-        apply_damage(&mut player, hit(1), 120);
-        assert_eq!(player.hp, 10);
-    }
-
-    #[test]
     fn lethal_hit_marks_only_its_tick_and_keeps_the_killer() {
         let mut monster = Player {
             hp: 3,

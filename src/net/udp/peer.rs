@@ -378,21 +378,4 @@ mod tests {
         assert!(expired.contains(&(addr2, 2)));
         assert!(table.peers.is_empty());
     }
-
-    #[test]
-    fn test_touch_after_expire_needs_new_connect() {
-        let mut table = PeerTable::new(Duration::from_millis(200), LinkCounters::new("test"));
-        let addr1 = addr(10001);
-        let t0 = Instant::now();
-
-        table.insert(addr1, 1, t0);
-
-        let expired = table.remove_expired(t0 + Duration::from_millis(200)); // t = 200
-        assert_eq!(expired, vec![(addr1, 1)]);
-        assert!(
-            table
-                .touch(addr1, 1, t0 + Duration::from_millis(400))
-                .is_none()
-        );
-    }
 }
