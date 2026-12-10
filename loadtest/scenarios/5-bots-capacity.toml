@@ -1,0 +1,168 @@
+name = "시나리오 5: 구역 하나의 최대 봇 수"
+question = "마을마다 NPC 100개가 있는 구역 하나에서 봇을 몇 개까지 유지하며, 어느 자리가 먼저 한계에 닿는가?"
+kind = "capacity"
+terms = ["최대 수량", "봇", "봇 발생기", "spawn", "예산을 넘긴 tick", "판정 기준", "대기 조건"]
+
+[run]
+spawns = "spawns-crowd.bin"
+quantity = "봇 동접"
+limits = "hub, gw, node마다 CPU 1, node마다 메모리 32 MiB. UDP 수신 버퍼 4 MiB. 봇 발생기는 호스트에서 돈다"
+initial = "구역 하나, 소유 node 하나, 대기 node 둘. 컨트롤러 끔. 마을마다 NPC 100개"
+spawn = "Unity가 맵 전체에 봇을 고르게 놓는다. 목표 동접 수를 25씩 늘리고, 250 다음에는 255까지 늘린다"
+
+[metrics."봇 동접"]
+expr = "bots_ready"
+unit = "개"
+aggregation = "마지막"
+target = "봇 발생기"
+
+[metrics."전체 entity 수"]
+expr = "entities"
+unit = "개"
+aggregation = "마지막"
+target = "월드"
+
+[metrics."대기 조건 초과"]
+expr = "elapsed > limit"
+unit = "회"
+aggregation = "합계"
+target = "단계"
+
+[metrics."예산을 넘긴 tick"]
+expr = 'max(1 - sum by (zone) (rate(sim_tick_duration_seconds_bucket{le="0.05"}[$window])) / sum by (zone) (rate(sim_tick_duration_seconds_count[$window]))) * 100'
+unit = "%"
+aggregation = "평균"
+target = "구역별 최댓값"
+
+[metrics."hub 수신 버퍼가 넘쳐 버린 datagram"]
+expr = 'increase(rcvbuf_drops_total{process="hub",link="node"}[$window])'
+unit = "개"
+aggregation = "합계"
+target = "node → hub"
+
+[metrics."gw 수신 버퍼가 넘쳐 버린 datagram"]
+expr = 'increase(rcvbuf_drops_total{process="gw",link="hub"}[$window])'
+unit = "개"
+aggregation = "합계"
+target = "hub → gw"
+
+[metrics."봇 하나가 받은 상태"]
+expr = "rate(bot_entity_states_received_total[$window]) / (avg_over_time(bots_ready[$window]) > 0)"
+unit = "개/초"
+aggregation = "평균"
+target = "봇 발생기"
+
+[metrics."봇 발생기 CPU"]
+expr = 'rate(process_cpu_seconds_total{process="bots"}[$window]) * 100'
+unit = "%"
+aggregation = "평균"
+target = "봇 발생기"
+
+# 목표에 닿기 전의 증원 구간은 최저값에서 뺀다. hold 30초 동안 봇 동접이 단계의 최댓값(목표) 아래로 떨어지면 실패다.
+[metrics."유지 중 부족한 봇 수"]
+expr = "max_over_time(bots_ready[$window]) - min_over_time(bots_ready[30s])"
+unit = "개"
+aggregation = "최대"
+target = "봇 발생기"
+
+[criteria."시간 제한"]
+metric = "대기 조건 초과"
+op = "="
+threshold = 0
+
+[criteria."예산 초과 비율"]
+metric = "예산을 넘긴 tick"
+op = "="
+threshold = 0
+
+[criteria."hub 수신 버퍼 넘침"]
+metric = "hub 수신 버퍼가 넘쳐 버린 datagram"
+op = "="
+threshold = 0
+
+[criteria."gw 수신 버퍼 넘침"]
+metric = "gw 수신 버퍼가 넘쳐 버린 datagram"
+op = "="
+threshold = 0
+
+[criteria."봇 동접 유지"]
+metric = "유지 중 부족한 봇 수"
+op = "="
+threshold = 0
+
+[[steps]]
+request = "bots 25"
+wait = "봇 동접 = 25"
+limit = 60
+hold = 30
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 50"
+wait = "봇 동접 = 50"
+limit = 60
+hold = 30
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 75"
+wait = "봇 동접 = 75"
+limit = 60
+hold = 30
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 100"
+wait = "봇 동접 = 100"
+limit = 60
+hold = 30
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 125"
+wait = "봇 동접 = 125"
+limit = 60
+hold = 30
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 150"
+wait = "봇 동접 = 150"
+limit = 60
+hold = 30
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 175"
+wait = "봇 동접 = 175"
+limit = 60
+hold = 30
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 200"
+wait = "봇 동접 = 200"
+limit = 60
+hold = 30
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 225"
+wait = "봇 동접 = 225"
+limit = 60
+hold = 30
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 250"
+wait = "봇 동접 = 250"
+limit = 60
+hold = 30
+measure = "단계 전체"
+
+[[steps]]
+request = "bots 255"
+wait = "봇 동접 = 255"
+limit = 60
+hold = 30
+measure = "단계 전체"

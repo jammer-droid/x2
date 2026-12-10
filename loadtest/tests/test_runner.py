@@ -104,6 +104,7 @@ class CheckTest(unittest.TestCase):
             ("criteria", lambda d: d["criteria"]["시간 제한"].update(event="분할")),
             ("criteria", lambda d: d["metrics"]["대기 조건 초과"].update(expr="1")),
             ("kind", lambda d: d.update(kind="smoke")),
+            ("run.quantity", lambda d: d["run"].update(quantity="없는 지표")),
             ("terms", lambda d: d["terms"].append("없는 표제어")),
             ("run.limits", lambda d: d["run"].pop("limits")),
         ]:
@@ -151,13 +152,27 @@ class Environment:
         folder = Path(tempfile.mkdtemp(dir=self.folder))  # 실행 디렉터리 이름은 초 단위라 실행마다 저장소를 따로 둔다.
         path = folder / "시험.toml"
         path.write_text(scenario, encoding="utf-8")
-        client = mock.Mock(**{"return_value.call.return_value": "[]"})
+        self.calls = []
+
+        def call(client, method, path, **query):
+            self.calls.append((method, path, query))
+            if path == "/bots":
+                Path(self.client_cmd[self.client_cmd.index("-bots-log") + 1]).touch()
+            return "[]"
+
+        def launch(cmd, **_):
+            if cmd[0] == "client":
+                self.client_cmd = cmd
+                self.repo = folder
+            self.commands.append(cmd)
+            return mock.Mock()
+
         with (
             mock.patch.object(runner, "REPO", folder),
             mock.patch.object(runner.subprocess, "run", self.command),
-            mock.patch.object(runner.subprocess, "Popen", **{"return_value.poll.return_value": None}),
+            mock.patch.object(runner.subprocess, "Popen", launch),
             mock.patch.object(runner, "prometheus", self.prometheus),
-            mock.patch.object(runner, "Client", client),
+            mock.patch.object(runner.Client, "call", call),
             mock.patch.object(runner, "Screen", mock.Mock(return_value=self.screen, window=[])),
             mock.patch.object(runner, "time", self.clock),
         ):
@@ -227,6 +242,10 @@ class RunTest(unittest.TestCase):
                 summary, result = self.summary(scenario)
                 self.assertEqual(result, passed)
                 self.assertEqual(summary["steps"][0]["verdict"], "통과" if passed else "실패")
+                self.assertIn(("POST", "/bots", {"total": "20"}), self.env.calls)
+                cmd = self.env.client_cmd
+                self.assertEqual(Path(cmd[cmd.index("-bots") + 1]), self.env.repo / "target/release/bots")
+                self.assertIn("logs/bots.log", summary["files"])
 
     def test_timeout_stops_the_run_whatever_the_timeout_criterion_covers(self):
         timed_out = SCENARIO + TIMEOUT_STEPS
@@ -280,6 +299,13 @@ class RunTest(unittest.TestCase):
                 self.assertEqual("<figcaption>1단계 · 구역 수" in report, bool(files))
                 for p in files:
                     self.assertIn(f'<img src="./{quote(p)}"', report)
+
+    def test_capacity_reports_the_selected_count_instead_of_entities(self):
+        scenario = ONE_STEP.replace('kind = "verify"', 'kind = "capacity"').replace("[run]", '[run]\nquantity = "봇 동접"')
+        scenario += '\n[metrics."봇 동접"]\nexpr = "bots_ready"\nunit = "개"\naggregation = "마지막"\ntarget = "봇 발생기"\n'
+        self.env.series.update(entities=[224], bots_ready=[25])
+        summary, _ = self.summary(scenario)
+        self.assertEqual(summary["steps"][0]["quantity"], 25)
 
     def test_capacity_run_puts_the_boundary_around_the_first_violation(self):
         self.env.series["entities"] = [224]
