@@ -287,11 +287,12 @@ text = "2단계 · 봇 발생기가 봇 10개를 붙입니다. 봇마다 사냥�
 pause = 2
 
 # 요청한 수보다 적게 생기고 단계가 갈수록 준다(첫 실행에서 934, 926, 911, 898). 대기 조건은 spawn이 끝났는지만 가르도록 넉넉히 잡는다.
+# 게임은 새 캐릭터를 다른 몸과 겹치지 않는 칸에 놓아, spawn 자리가 붐비면 놓이는 데 오래 걸린다. 15,000개를 넘으면 700개에 30초를 넘겨 limit을 90초로 둔다(X2-255).
 # hold는 측정 구간에서 spawn 순간이 차지하는 몫을 줄여 값이 덜 흔들리게 한다.
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -308,7 +309,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -325,7 +326,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -361,7 +362,7 @@ pause = 3
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -378,7 +379,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -395,7 +396,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -412,7 +413,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -429,7 +430,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -446,7 +447,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -463,7 +464,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -480,7 +481,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -497,7 +498,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -514,7 +515,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -531,7 +532,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -548,7 +549,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -565,7 +566,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -582,7 +583,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -599,7 +600,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -616,7 +617,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -633,7 +634,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -650,7 +651,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -667,7 +668,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -684,7 +685,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -701,7 +702,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -718,7 +719,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -735,7 +736,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -752,7 +753,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
@@ -769,7 +770,7 @@ pause = 2
 [[steps]]
 request = "spawn 1000"
 wait = "전체 entity 수 >= 이전 값 + 700"
-limit = 30
+limit = 90
 hold = 30
 measure = "단계 전체"
 capture = ["화면"]
