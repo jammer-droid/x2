@@ -1,6 +1,7 @@
-//! 사용: cargo run -p x2-game --bin bots -- <gw IP:포트> <봇 수> [목적지 사냥터 id]
-//! 실행기의 `--stdin` 모드는 줄마다 목표 동접 수를 받고 EOF에 끝난다.
-use std::{env, error::Error, io::BufRead, net::SocketAddr, process, time::Duration};
+//! 사용: cargo run -p x2-game --bin bots -- <gw IP:포트> <봇 수 | --stdin> [목적지 사냥터 id]
+//! `--stdin`은 줄마다 `<목표 수> [x y]...`를 받고 EOF에 끝난다. 새 봇은 차례로 지정한 자리에,
+//! 자리가 모자라면 시작 광장에 spawn한다. 사냥터를 지정하지 않으면 가장 가까운 사냥터로 간다.
+use std::{env, error::Error, io::BufRead, net::SocketAddr, time::Duration};
 
 use prost::Message;
 use prost::bytes::Bytes;
@@ -91,14 +92,40 @@ fn waypoint(g: HuntingGround) -> (f32, f32) {
     )
 }
 
+fn choose_ground(
+    grounds: &[HuntingGround],
+    destination: Option<u32>,
+    (x, y): (f32, f32),
+) -> Result<HuntingGround> {
+    if let Some(id) = destination {
+        return grounds
+            .iter()
+            .find(|g| g.id == id)
+            .copied()
+            .ok_or_else(|| format!("unknown hunting ground: {id}").into());
+    }
+    let distance_squared = |g: &HuntingGround| {
+        let dx = x - x.clamp(g.x0, g.x1);
+        let dy = y - y.clamp(g.y0, g.y1);
+        dx * dx + dy * dy
+    };
+    grounds
+        .iter()
+        .min_by(|a, b| distance_squared(a).total_cmp(&distance_squared(b)))
+        .copied()
+        .ok_or_else(|| "map has no hunting grounds".into())
+}
+
 async fn bot(
     gw: SocketAddr,
     index: u16,
+    serial: u32,
+    position: Option<(f32, f32)>,
     destination: Option<u32>,
     mut stop: oneshot::Receiver<()>,
 ) -> Result<u64> {
     let mut session = Session::connect(gw).await?;
-    let nickname = format!("b{:x}{index:02x}", process::id());
+    let nickname = format!("봇{serial}");
     let mut states = 0;
     let received = metrics::counter!("bot_entity_states_received_total");
     let mut published = 0;
@@ -156,20 +183,14 @@ async fn bot(
         match Packet::decode(packet)?.body {
             Some(Body::Map(map)) => {
                 let map = MapContent::decode(map.content)?;
-                let ground = match destination {
-                    Some(id) => map
-                        .grounds
-                        .iter()
-                        .find(|g| g.id == id)
-                        .ok_or_else(|| format!("unknown hunting ground: {id}"))?,
-                    None => {
-                        fastrand::choice(map.grounds.iter()).ok_or("map has no hunting grounds")?
-                    }
-                };
-                hunt = Some(Hunt::new(*ground));
-                // 시작 지점의 광장에서 관찰자가 여러 플레이어를 구별할 수 있게 한다.
-                let x = map.start_x as f32 + f32::from(index % 5) - 2.;
-                let y = map.start_y as f32 + f32::from(index / 5 % 5) - 2.;
+                let (x, y) = position.unwrap_or_else(|| {
+                    // 광장에서는 여러 봇을 구별할 수 있게 자리를 나눈다.
+                    (
+                        map.start_x as f32 + f32::from(index % 5) - 2.,
+                        map.start_y as f32 + f32::from(index / 5 % 5) - 2.,
+                    )
+                });
+                hunt = Some(Hunt::new(choose_ground(&map.grounds, destination, (x, y))?));
                 session.spawn(nickname.clone(), x, y, Default::default())?;
             }
             Some(Body::SpawnRejected(reason)) => {
@@ -186,6 +207,26 @@ async fn bot(
     Ok(states)
 }
 
+fn apply_target(
+    line: &str,
+    current: u16,
+    mut add: impl FnMut(u16, Option<(f32, f32)>),
+) -> Result<u16> {
+    let mut words = line.split_whitespace();
+    let target = words.next().ok_or("missing bot target")?.parse()?;
+    if target > 256 {
+        return Err("bot target must be 0..256".into());
+    }
+    for index in current..target {
+        let position = match words.next() {
+            Some(x) => Some((x.parse()?, words.next().ok_or("missing spawn y")?.parse()?)),
+            None => None,
+        };
+        add(index, position);
+    }
+    Ok(target)
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let usage = "usage: bots <gw IP:port> <count: 1..256 | --stdin> [destination ground id]";
@@ -198,7 +239,7 @@ async fn main() -> Result<()> {
     }
     let managed = mode == "--stdin";
     let (tx, mut targets) = mpsc::unbounded_channel();
-    let mut target: u16 = if managed {
+    if managed {
         x2::metrics::init("0.0.0.0:9120".parse()?)?;
         metrics::gauge!("bots_ready").set(0.);
         metrics::counter!("bot_entity_states_received_total").absolute(0);
@@ -209,31 +250,28 @@ async fn main() -> Result<()> {
                 }
             }
         });
-        0
     } else {
-        let count = mode.parse()?;
+        let count: u16 = mode.parse()?;
         if !(1..=256).contains(&count) {
             return Err(usage.into());
         }
-        count
-    };
+        tx.send(Ok(mode))?;
+    }
     let mut stops = Vec::new();
     let mut bots = JoinSet::new();
     let mut states = 0;
+    let mut serial = 0;
     loop {
-        stops.truncate(target.into());
-        for index in stops.len() as u16..target {
-            let (stop, stopping) = oneshot::channel();
-            stops.push(stop);
-            bots.spawn(bot(gw, index, destination, stopping));
-        }
         tokio::select! {
-            line = targets.recv(), if managed => {
+            line = targets.recv() => {
                 let Some(line) = line else { break };
-                target = line?.parse()?;
-                if target > 256 {
-                    return Err("bot target must be 0..256".into());
-                }
+                let target = apply_target(&line?, stops.len() as u16, |index, position| {
+                    let (stop, stopping) = oneshot::channel();
+                    stops.push(stop);
+                    bots.spawn(bot(gw, index, serial, position, destination, stopping));
+                    serial += 1;
+                })?;
+                stops.truncate(target.into());
             }
             Some(result) = bots.join_next(), if !bots.is_empty() => states += result??,
             signal = tokio::signal::ctrl_c() => { signal?; break; }
@@ -245,4 +283,52 @@ async fn main() -> Result<()> {
     }
     println!("received EntityState: {states}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn target_line_places_only_new_bots_in_order() {
+        let mut added = Vec::new();
+        let target = apply_target("4 300 300 700.5 700", 1, |index, position| {
+            added.push((index, position));
+        })
+        .unwrap();
+        assert_eq!(target, 4);
+        assert_eq!(
+            added,
+            [(1, Some((300., 300.))), (2, Some((700.5, 700.))), (3, None)]
+        );
+        assert_eq!(
+            apply_target("2 unused", target, |_, _| unreachable!()).unwrap(),
+            2
+        );
+    }
+
+    #[test]
+    fn destination_uses_ground_bounds_unless_an_id_is_given() {
+        let grounds = [
+            HuntingGround {
+                id: 1,
+                x0: 4.,
+                x1: 5.,
+                y0: 1.,
+                y1: 2.,
+                ..Default::default()
+            },
+            HuntingGround {
+                id: 2,
+                x0: 0.,
+                x1: 100.,
+                y0: 3.,
+                y1: 4.,
+                ..Default::default()
+            },
+        ];
+        assert_eq!(choose_ground(&grounds, None, (1., 1.)).unwrap().id, 2);
+        assert_eq!(choose_ground(&grounds, None, (5., 1.)).unwrap().id, 1);
+        assert_eq!(choose_ground(&grounds, Some(1), (1., 1.)).unwrap().id, 1);
+    }
 }
