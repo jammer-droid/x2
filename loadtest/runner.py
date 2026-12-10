@@ -123,10 +123,9 @@ def zone_bound_mismatch(at):
         return None
     series = [{"zone": s["metric"]["zone"], "process": s["metric"]["process"], "last_sample": float(s["value"][1])} for s in samples]
     counter = "prometheus_tsdb_out_of_order_samples_total"
-    prefixes = (counter + "{").encode(), (counter + " ").encode()
     with urlopen(f"{PROMETHEUS}/metrics", timeout=5) as response:
-        values = [float(line.split()[1]) for line in response if line.startswith(prefixes)]
-    return {"series": series, counter: sum(values) if values else None}
+        total = sum(float(line.split()[1]) for line in response if line.startswith((counter + "{").encode()))
+    return {"series": series, counter: total}
 
 
 def layout():
