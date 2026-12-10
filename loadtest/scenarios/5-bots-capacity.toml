@@ -91,6 +91,25 @@ unit = "개/초"
 aggregation = "평균"
 target = "gw → 클라이언트"
 
+# 메시지를 실은 Data 패킷이 최대 크기(1200바이트)의 몇 %를 채우는지. ack만 담은 패킷은 빠진다(X2-237).
+[metrics."hub → gw 패킷 채움"]
+expr = 'sum(rate(data_packet_bytes_sent_total{process="hub",link="gw"}[$window])) / sum(rate(data_packets_sent_total{process="hub",link="gw"}[$window])) / 1200 * 100'
+unit = "%"
+aggregation = "평균"
+target = "hub → gw"
+
+[metrics."gw → 클라이언트 패킷 채움"]
+expr = 'sum(rate(data_packet_bytes_sent_total{process="gw",link="client"}[$window])) / sum(rate(data_packets_sent_total{process="gw",link="client"}[$window])) / 1200 * 100'
+unit = "%"
+aggregation = "평균"
+target = "gw → 클라이언트"
+
+[metrics."gw가 클라이언트로 보낸 Data 패킷"]
+expr = 'sum(rate(data_packets_sent_total{process="gw",link="client"}[$window]))'
+unit = "개/초"
+aggregation = "평균"
+target = "gw → 클라이언트"
+
 [metrics."hub CPU"]
 expr = 'rate(process_cpu_seconds_total{process="hub"}[$window]) * 100'
 unit = "%"

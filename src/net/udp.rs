@@ -17,7 +17,7 @@ use crate::net::{Channel, DisconnectReason, Event, PeerId, PeerSender};
 use bytes::{Bytes, BytesMut};
 use metrics::{Counter, counter, gauge};
 use packet::{Control, MAX_MSGS_PER_PACKET, Packet};
-use peer::{Peer, PeerTable, Retransmits};
+use peer::{LinkCounters, Peer, PeerTable};
 use rcvbuf::Rcvbuf;
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
@@ -236,7 +236,7 @@ pub async fn serve<F: Future>(
     let socket = Socket::new(socket, peer_kind);
     let secret = RandomState::new(); // server secret key
     let started = Instant::now(); // challenge epoch의 기준
-    let mut table = PeerTable::new(timeout, Retransmits::new(peer_kind));
+    let mut table = PeerTable::new(timeout, LinkCounters::new(peer_kind));
     // 상한에 막혀 버린 response. 첫 거절에 시계열이 생기면 increase가 그 1을 보지 못하므로 시작할 때 만든다.
     let refused = counter!("responses_refused_total", "link" => peer_kind);
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Out)>();
@@ -489,7 +489,7 @@ pub async fn connect<F: Future>(
         }
     };
 
-    let mut peer = Peer::new(server, token, Instant::now(), &Retransmits::new(peer_kind));
+    let mut peer = Peer::new(server, token, Instant::now(), &LinkCounters::new(peer_kind));
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Out)>();
     let mut large_interval = tokio::time::interval(large::LARGE_TICK);
     large_interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
