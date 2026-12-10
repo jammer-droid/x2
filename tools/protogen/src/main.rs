@@ -10,11 +10,12 @@ use prost_types::FileDescriptorSet;
 use prost_types::field_descriptor_proto::Type;
 
 /// 엔벨로프마다 (메시지, payload로 볼 필드). 스키마에는 어느 필드가 payload인지 적혀 있지 않다.
-const HEADS: [(&str, &str); 4] = [
+const HEADS: [(&str, &str); 5] = [
     ("Update", "state"),
     ("EntityState", "update"),
     ("FromClient", "payload"),
     ("ToClient", "payload"),
+    ("ToClients", "payload"),
 ];
 
 fn main() {

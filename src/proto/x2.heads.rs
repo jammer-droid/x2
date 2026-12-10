@@ -53,3 +53,17 @@ impl ToClient {
         }
     }
 }
+impl ToClients {
+    /// `Packet`에 담은 이 메시지를 `payload` 앞까지 buf에 쓴다. `payload`는 비워 두고, 길이 len짜리 `payload`를 뒤에 이어 쓰면 `Packet` 하나가 된다.
+    pub fn encode_head(&self, len: usize, buf: &mut impl ::prost::bytes::BufMut) {
+        use ::prost::encoding::{encode_key, encode_varint, encoded_len_varint, key_len, WireType};
+        let field = if len == 0 { 0 } else { key_len(2) + encoded_len_varint(len as u64) + len };
+        encode_key(25, WireType::LengthDelimited, buf);
+        encode_varint((::prost::Message::encoded_len(self) + field) as u64, buf);
+        ::prost::Message::encode(self, buf).expect("buf has room for the head");
+        if len != 0 {
+            encode_key(2, WireType::LengthDelimited, buf);
+            encode_varint(len as u64, buf);
+        }
+    }
+}

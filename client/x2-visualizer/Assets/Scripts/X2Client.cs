@@ -143,6 +143,7 @@ public partial class X2Client : MonoBehaviour
     readonly byte[] buf = new byte[1024 * 1024];
     readonly Dictionary<uint, EntityPictures.Picture> entities = new();
     readonly HashSet<uint> despawned = new(); // 같은 세션에서는 hub가 id를 다시 쓰지 않는다.
+    readonly List<uint> stale = new(); // 이번 frame에 지울, 관심 범위를 벗어난 entity의 id
     readonly List<Direction> held = new(); // 눌려 있는 방향 키. 누른 순서대로다.
     readonly HashSet<Vector2Int> filled = new(); // 타일을 채운 조각의 번호
     IntPtr client;
@@ -595,11 +596,7 @@ public partial class X2Client : MonoBehaviour
                     break;
                 case Packet.BodyOneofCase.Despawn:
                     despawned.Add(packet.Despawn.Id);
-                    if (entities.Remove(packet.Despawn.Id, out var gone))
-                    {
-                        view.Npcs.Remove(gone.Received);
-                        gone.Despawn();
-                    }
+                    Forget(packet.Despawn.Id);
                     break;
                 case Packet.BodyOneofCase.ZoneLayout:
                     standbyLabel.text = $"대기 node: {packet.ZoneLayout.StandbyNodes}";
@@ -625,6 +622,7 @@ public partial class X2Client : MonoBehaviour
         // 맵을 받기 전에는 게임 화면에 들어가지 않는다(docs/adr/0017).
         if (view == null)
             return;
+        ForgetStale();
         if (mine == null)
         {
             if (sendLogin)
@@ -867,6 +865,27 @@ public partial class X2Client : MonoBehaviour
             hpHud.Show(e.Received, view);
             prediction.Receive(u, player);
         }
+    }
+
+    /// entity의 그림을 없애고 NPC 목록에서 뺀다.
+    void Forget(uint id)
+    {
+        if (entities.Remove(id, out var gone))
+        {
+            view.Npcs.Remove(gone.Received);
+            gone.Despawn();
+        }
+    }
+
+    /// EntityState가 끊긴 entity를 지운다(EntityView.Stale). despawned에는 넣지 않아, 관심 범위에 다시 들어와 받은 EntityState가 다시 만든다(docs/adr/0031).
+    void ForgetStale()
+    {
+        foreach (var (id, e) in entities)
+            if (e.Received.Stale(Time.time))
+                stale.Add(id);
+        foreach (var id in stale)
+            Forget(id);
+        stale.Clear();
     }
 
     /// 내 플레이어에게 공격 메시지를 Unordered로 보내고, 그 로직 tick부터 공격하는 그림을 그린다(docs/adr/0023).

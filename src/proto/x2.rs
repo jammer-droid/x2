@@ -15,7 +15,7 @@ pub struct Update {
     #[prost(bytes = "bytes", tag = "5")]
     pub state: ::prost::bytes::Bytes,
 }
-/// hub→gw→클라이언트. 화면에 그릴 entity 상태와 위치를 담은 구역 번호. Unreliable.
+/// hub→gw(ToClients)→관심 범위가 그 위치를 담거나 그 entity를 spawn한 클라이언트(0031). 화면에 그릴 entity 상태와 위치를 담은 구역 번호. Unreliable.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EntityState {
     #[prost(message, optional, tag = "1")]
@@ -217,6 +217,14 @@ pub struct ToClient {
     #[prost(bytes = "bytes", tag = "2")]
     pub payload: ::prost::bytes::Bytes,
 }
+/// hub→gw. gw는 이 엔벨로프만 풀어 payload를 받은 채널 그대로 clients의 클라이언트들에 보낸다. hub가 EntityState마다 gw 하나에 하나씩 보낸다(0031).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ToClients {
+    #[prost(uint32, repeated, tag = "1")]
+    pub clients: ::prost::alloc::vec::Vec<u32>,
+    #[prost(bytes = "bytes", tag = "2")]
+    pub payload: ::prost::bytes::Bytes,
+}
 /// gw→클라이언트. Large. 클라이언트가 붙으면 한 번 보낸다. 클라이언트는 이것을 받은 뒤에 Spawn을 보낸다(0017).
 /// content는 gw가 설정의 맵 파일에서 읽은 그대로다. 게임이 정하고 월드 계층은 풀지 않는다.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -289,7 +297,7 @@ pub struct ZoneLayout {
 pub struct Packet {
     #[prost(
         oneof = "packet::Body",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25"
     )]
     pub body: ::core::option::Option<packet::Body>,
 }
@@ -343,5 +351,7 @@ pub mod packet {
         Replace(super::Replace),
         #[prost(message, tag = "24")]
         SpawnRejected(super::SpawnRejected),
+        #[prost(message, tag = "25")]
+        ToClients(super::ToClients),
     }
 }

@@ -67,7 +67,7 @@ async fn proxy(socket: UdpSocket, server: SocketAddr, datagrams: Arc<AtomicU64>)
     }
 }
 
-/// 다음 메시지의 body. ToClient면 그 안의 Packet을 푼다. gw로 붙으면 Spawned가 이렇게 온다.
+/// 다음 메시지의 body. ToClient나 ToClients면 그 안의 Packet을 푼다. gw로 붙으면 Spawned와 EntityState가 이렇게 온다.
 /// 연결이 끝났으면 Err다.
 async fn recv(events: &mut mpsc::UnboundedReceiver<Event>) -> Result<Body> {
     loop {
@@ -77,8 +77,12 @@ async fn recv(events: &mut mpsc::UnboundedReceiver<Event>) -> Result<Body> {
             Some(_) => continue,
         };
         let mut body = Packet::decode(payload).expect("bad packet").body;
-        if let Some(Body::ToClient(to)) = body {
-            body = Packet::decode(to.payload).expect("bad packet").body;
+        if let Some(
+            Body::ToClient(x2::proto::ToClient { payload, .. })
+            | Body::ToClients(x2::proto::ToClients { payload, .. }),
+        ) = body
+        {
+            body = Packet::decode(payload).expect("bad packet").body;
         }
         if let Some(body) = body {
             return Ok(body);

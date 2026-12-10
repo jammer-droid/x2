@@ -123,4 +123,17 @@ public class EntityViewTests
         // tick 11에서 반 tick 지나, 공격이 시작된 tick 10에서 1.5 tick 지났다.
         Assert.AreEqual(1.5f, entity.Attacked(0.05f));
     }
+
+    /// sim tick 10개 동안 EntityState를 받지 못한 entity는 관심 범위를 벗어난 것으로 본다. 다시 받으면 아니다.
+    [Test]
+    public void AnEntityWithoutAStateForTenSimTicksIsStale()
+    {
+        var entity = new EntityView(TestMap.Create()); // sim tick 0.1초
+        entity.Receive(State(10, 5, 5), new Player(), 1);
+        Assert.IsFalse(entity.Stale(1.95f));
+        Assert.IsTrue(entity.Stale(2.05f));
+
+        entity.Receive(State(21, 5, 5), new Player(), 2.1f);
+        Assert.IsFalse(entity.Stale(2.15f));
+    }
 }

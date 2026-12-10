@@ -7,14 +7,17 @@ use prost::Message;
 use tracing::{debug, info, warn};
 use x2::net::{Channel, PeerId};
 use x2::proto::packet::Body;
-use x2::proto::{Despawn, EntityMessage, EntityState, Packet, Spawn, Spawned, ToClient, Update};
+use x2::proto::{
+    Despawn, EntityMessage, EntityState, Packet, Spawn, Spawned, ToClient, ToClients, Update,
+};
+use x2::world::Grid;
 
 use crate::zones::{Zone, Zones};
 
 // hub의 현재 tick보다 이만큼까지 앞선 Update는 받는다. 조금 앞선 node의 tick N은 hub tick N−1에 도착하므로 1은 있어야 하고,
 // 동기화가 내는 앞섬(최악 20ms 안팎)은 1 tick 안이다. 1을 여유로 더했다.
 const MAX_LEAD_TICKS: u64 = 2;
-// EntityState의 머리를 쓰는 버퍼 덩어리. node가 Update를 쓰는 버퍼와 같은 크기다.
+// EntityState와 ToClients의 머리를 쓰는 버퍼 덩어리. node가 Update를 쓰는 버퍼와 같은 크기다.
 const HEAD_BUF: usize = 64 * 1024;
 
 /// entity table의 한 칸: 최신 상태, spawn한 클라이언트(gw, gw가 매긴 클라이언트 번호). spawn 목록의 entity는 클라이언트가 없다.
@@ -37,7 +40,6 @@ struct SpawnRequest {
 pub enum To {
     Node(PeerId),
     Gw(PeerId),
-    Gws,
     /// 모든 node와 gw. Despawn을 보낸다.
     All,
 }
@@ -106,6 +108,14 @@ pub struct Entities {
     // EntityState의 머리를 앞에서부터 잘라 쓴다. 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
     heads: BytesMut,
     receivers: Vec<PeerId>, // Update 하나의 새 위치를 받을 node. Update마다 비우고 다시 쓴다.
+    interest: f32,          // 관심 범위의 절반 폭(docs/adr/0031)
+    // 클라이언트 → 그 플레이어의 id. 클라이언트가 처음 spawn한 entity다. 플레이어가 스스로 despawn해도 클라이언트가 떠날 때까지 남겨, 다음 spawn이 플레이어가 되지 않게 한다.
+    players: HashMap<(PeerId, u32), u32>,
+    // 플레이어의 위치와 클라이언트를 담은 격자 칸 색인. hub tick indexed에 entity table의 최신 위치로 만들었다. None이면 다음 Update가 다시 만든다.
+    index: Grid<(f32, f32, (PeerId, u32))>,
+    indexed: Option<u64>,
+    clients: Vec<(PeerId, u32)>, // Update 하나의 EntityState를 받을 클라이언트. Update마다 비우고 다시 쓴다.
+    to_clients: ToClients,       // gw 하나에 보낼 ToClients의 머리. payload는 비워 둔다.
     updates_received: Counter,
     update_tick_gaps: Counter,
     node_spawns: Counter, // step이 요청한 spawn. 부하 테스트가 게임이 entity를 만드는지 본다.
@@ -118,7 +128,7 @@ pub struct Entities {
 }
 
 impl Entities {
-    pub fn new(spawns: Vec<Spawn>) -> Self {
+    pub fn new(spawns: Vec<Spawn>, interest: f32) -> Self {
         let held: Vec<_> = spawns
             .into_iter()
             .map(|s| SpawnRequest {
@@ -141,6 +151,12 @@ impl Entities {
             out: Vec::new(),
             heads: BytesMut::with_capacity(HEAD_BUF),
             receivers: Vec::new(),
+            interest,
+            players: HashMap::new(),
+            index: Grid::new([], |&(x, y, _)| (x, y)),
+            indexed: None,
+            clients: Vec::new(),
+            to_clients: ToClients::default(),
             updates_received: counter!("updates_received_total"),
             update_tick_gaps: counter!("update_tick_gaps_total"),
             node_spawns: counter!("node_spawns_total"),
@@ -279,6 +295,7 @@ impl Entities {
     }
 
     /// node peer가 보낸 Update u를 받는다. payload는 u를 담아 받은 Packet 바이트다. 버리면 그 이유(`updates_dropped_total`의 `reason` 라벨 값)를 돌려준다.
+    /// 받아들이면 받을 node에 넘기고, EntityState는 관심 범위가 새 위치를 담는 플레이어의 클라이언트와 그 entity를 spawn한 클라이언트에 넘긴다(docs/adr/0031).
     pub fn update(
         &mut self,
         zones: &Zones,
@@ -288,6 +305,15 @@ impl Entities {
         now_tick: u64,
     ) -> Result<Drain<'_, Out>, &'static str> {
         self.updates_received.increment(1);
+        // 받을 클라이언트는 hub tick마다 플레이어 위치로 다시 만든 격자 칸 색인에서 찾는다. 그 tick 안에 움직인 플레이어는 다음 tick부터 반영된다.
+        if self.indexed != Some(now_tick) {
+            let entities = &self.entities;
+            let players = self.players.iter().filter_map(|(&client, id)| {
+                entities.get(id).map(|e| (e.update.x, e.update.y, client))
+            });
+            self.index = Grid::new(players, |&(x, y, _)| (x, y));
+            self.indexed = Some(now_tick);
+        }
         // table에 없는 id(despawn된 entity의 늦은 Update 포함), 권한 node가 아닌 node가 보낸 것, 늦게 온 것, 중복, 너무 앞선 것은 버린다.
         // 권한 node는 hub가 아는 최신 위치를 담은 구역을 그 tick에 맡은 node다. 구역 배치도 그 tick의 것이다.
         // 여러 이유에 걸려도 아래 순서로 처음 걸린 하나로만 세어, 받은 수가 받아들인 수와 버린 수의 합이 된다.
@@ -373,17 +399,41 @@ impl Entities {
                 });
             }
         }
-        EntityState {
-            update: None,
-            zone: to,
+        let (x, y, r) = (u.x, u.y, self.interest);
+        let clients = &mut self.clients;
+        clients.clear();
+        clients.extend(e.client);
+        clients.extend(
+            self.index
+                .around(x, y, r)
+                .filter(|(px, py, _)| (px - x).abs() <= r && (py - y).abs() <= r)
+                .map(|&(_, _, client)| client),
+        );
+        if !clients.is_empty() {
+            EntityState {
+                update: None,
+                zone: to,
+            }
+            .encode_head(update.len(), &mut self.heads);
+            let state = self.heads.split().freeze();
+            // gw마다 그 gw의 클라이언트를 모아 ToClients 하나로 넘긴다. payload는 EntityState 머리 뒤에 받은 Update 바이트를 이은 것이다.
+            while let Some(&(gw, _)) = clients.first() {
+                let ids = &mut self.to_clients.clients;
+                ids.clear();
+                ids.extend(clients.extract_if(.., |c| c.0 == gw).map(|c| c.1));
+                ids.sort_unstable();
+                ids.dedup();
+                self.to_clients
+                    .encode_head(state.len() + update.len(), &mut self.heads);
+                self.heads.extend_from_slice(&state);
+                self.out.push(Out {
+                    to: To::Gw(gw),
+                    channel: Channel::Unreliable,
+                    head: self.heads.split().freeze(),
+                    body: update.clone(),
+                });
+            }
         }
-        .encode_head(update.len(), &mut self.heads);
-        self.out.push(Out {
-            to: To::Gws,
-            channel: Channel::Unreliable,
-            head: self.heads.split().freeze(),
-            body: update,
-        });
         if to != from {
             info!(id = u.id, from, to, tick = u.tick, "zone crossed");
         }
@@ -478,9 +528,12 @@ impl Entities {
     }
 
     /// gone이 고른 클라이언트가 spawn한 entity를 table에서 지우고, Despawn을 모든 node와 gw에 보낼 것에 더한다.
+    /// 그 클라이언트들의 플레이어를 잊고, 떠난 클라이언트가 EntityState를 받지 않게 격자 칸 색인을 다음 Update에 다시 만든다.
     fn despawn(&mut self, gone: impl Fn((PeerId, u32)) -> bool) {
         self.nicknames
             .retain(|_, client| !client.is_some_and(&gone));
+        self.players.retain(|&client, _| !gone(client));
+        self.indexed = None;
         let out = &mut self.out;
         self.entities.retain(|&id, e| {
             if !e.client.is_some_and(&gone) {
@@ -497,6 +550,7 @@ impl Entities {
     }
 
     /// 요청에 id를 매겨 entity table에 적고, 요청한 클라이언트가 있으면 Spawned를, 구역 zone의 소유 node(peer, node id)에 Spawn을 보낼 것에 더한다.
+    /// 요청한 클라이언트의 첫 entity면 그 클라이언트의 플레이어로 적는다.
     /// Spawn에는 요청한 클라이언트가 있는지를 from_client로 적는다. 클라이언트가 적은 값은 쓰지 않는다(docs/adr/0021).
     fn place(
         &mut self,
@@ -528,6 +582,7 @@ impl Entities {
             },
         );
         if let Some(client) = client {
+            self.players.entry(client).or_insert(id);
             let spawned = Packet {
                 body: Some(Body::Spawned(Spawned { id })),
             };
@@ -641,11 +696,13 @@ mod tests {
     use super::*;
     use crate::zones::tests::{handoff, owned_grid, peer};
     use x2::SIM_TICK;
-    use x2::proto::{ZoneInfo, ZoneLayout};
+    use x2::proto::{ToClients, ZoneInfo, ZoneLayout};
+
+    const INTEREST: f32 = 20.0;
 
     #[test]
     fn held_nickname_is_reserved_until_its_client_leaves() {
-        let mut entities = Entities::new(vec![]);
+        let mut entities = Entities::new(vec![], INTEREST);
         let at = Spawn {
             nickname: "held".into(),
             ..Default::default()
@@ -677,7 +734,7 @@ mod tests {
     fn spawn_list_reserves_resident_nicknames_before_nodes_join() {
         let spawns =
             x2::proto::Spawns::decode(&include_bytes!("../../../config/spawns.bin")[..]).unwrap();
-        let mut entities = Entities::new(spawns.spawns);
+        let mut entities = Entities::new(spawns.spawns, INTEREST);
         let gw = peer(100);
         let at = Spawn {
             nickname: "주민1".into(),
@@ -692,7 +749,7 @@ mod tests {
     #[test]
     fn invalid_nicknames_are_rejected_without_consuming_ids() {
         use x2::proto::spawn_rejected::Reason::{Duplicate, Empty, TooLong};
-        let mut entities = Entities::new(vec![]);
+        let mut entities = Entities::new(vec![], INTEREST);
         let mut request = |name: &str| {
             entities
                 .spawn(
@@ -775,7 +832,7 @@ mod tests {
     #[test]
     fn a_client_gets_the_zone_layout_with_its_first_spawn_only() {
         let (zones, _) = owned_grid();
-        let mut entities = Entities::new(Vec::new());
+        let mut entities = Entities::new(Vec::new(), INTEREST);
         let mut spawn = |x| -> Vec<_> {
             spawn(&mut entities, &zones, (peer(100), 1), x, 100.0)
                 .into_iter()
@@ -823,7 +880,7 @@ mod tests {
         let (zones, now) = owned_grid();
         let tick = now / SIM_TICK.as_micros() as u64;
         let (mine, other) = ((peer(100), 1), (peer(100), 2));
-        let mut entities = Entities::new(Vec::new());
+        let mut entities = Entities::new(Vec::new(), INTEREST);
         spawn(&mut entities, &zones, mine, 100.0, 100.0); // id 0
         spawn(&mut entities, &zones, mine, 600.0, 100.0); // id 1
         spawn(&mut entities, &zones, other, 100.0, 100.0); // id 2
@@ -846,7 +903,7 @@ mod tests {
         let (zones, now) = owned_grid();
         let tick = now / SIM_TICK.as_micros() as u64;
         let mine = (peer(100), 1);
-        let mut entities = Entities::new(Vec::new());
+        let mut entities = Entities::new(Vec::new(), INTEREST);
         spawn(&mut entities, &zones, mine, 100.0, 100.0); // id 0
         for from_client in [false, true] {
             let sent = EntityMessage {
@@ -877,7 +934,7 @@ mod tests {
     #[test]
     fn a_node_entity_message_goes_to_the_authority_of_the_next_tick() {
         let (mut zones, now) = owned_grid();
-        let mut entities = Entities::new(Vec::new());
+        let mut entities = Entities::new(Vec::new(), INTEREST);
         spawn(&mut entities, &zones, (peer(100), 1), 100.0, 100.0); // id 0, 구역 0
         let new = peer(5);
         let h = handoff(&mut zones, new, now);
@@ -911,7 +968,7 @@ mod tests {
     #[test]
     fn a_node_spawn_gets_a_hub_id_and_lasts_until_self_despawn() {
         let (zones, _) = owned_grid();
-        let mut entities = Entities::new(vec![]);
+        let mut entities = Entities::new(vec![], INTEREST);
         let gw = peer(100);
         spawn(&mut entities, &zones, (gw, 1), 100.0, 100.0);
         let child = Spawn {
@@ -983,7 +1040,7 @@ mod tests {
             messages: vec![effect(content)],
         };
         for (first, second) in [(&b"heal"[..], &b"late"[..]), (b"late", b"heal")] {
-            let mut entities = Entities::new(vec![]);
+            let mut entities = Entities::new(vec![], INTEREST);
             spawn(&mut entities, &zones, (peer(100), 1), 100.0, 100.0); // id 0, 구역 0
             spawn(&mut entities, &zones, (peer(100), 2), 600.0, 100.0); // id 1, 구역 1
             assert_eq!(
@@ -1005,7 +1062,7 @@ mod tests {
     fn a_self_despawn_drops_effects_for_entities_already_gone() {
         let (zones, now) = owned_grid();
         let tick = now / SIM_TICK.as_micros() as u64;
-        let mut entities = Entities::new(vec![]);
+        let mut entities = Entities::new(vec![], INTEREST);
         spawn(&mut entities, &zones, (peer(100), 1), 100.0, 100.0); // id 0
         let gone = EntityMessage {
             id: 7,
@@ -1032,7 +1089,7 @@ mod tests {
             nickname: "주민1".into(),
             ..Default::default()
         };
-        let mut entities = Entities::new(vec![npc]);
+        let mut entities = Entities::new(vec![npc], INTEREST);
         let at = Spawn {
             nickname: "held".into(),
             x: 600.0,
@@ -1087,7 +1144,7 @@ mod tests {
         let (zones, now) = owned_grid();
         let tick = now / SIM_TICK.as_micros() as u64;
         let (mine, other) = ((peer(100), 1), (peer(100), 2));
-        let mut entities = Entities::new(Vec::new());
+        let mut entities = Entities::new(Vec::new(), INTEREST);
         spawn(&mut entities, &zones, mine, 100.0, 100.0); // id 0
         spawn(&mut entities, &zones, other, 100.0, 100.0); // id 1
         let at = Spawn {
@@ -1131,7 +1188,7 @@ mod tests {
             content: Bytes::new(),
             ..Default::default()
         };
-        let mut entities = Entities::new(vec![npc]);
+        let mut entities = Entities::new(vec![npc], INTEREST);
         spawn(&mut entities, &zones, (gone, 1), 100.0, 100.0); // id 0
         spawn(&mut entities, &zones, (gone, 2), 100.0, 100.0); // id 1
         spawn(&mut entities, &zones, (stays, 1), 100.0, 100.0); // id 2
@@ -1185,7 +1242,7 @@ mod tests {
         metrics::with_local_recorder(&recorder, || {
             let (zones, now) = owned_grid();
             let first = now / SIM_TICK.as_micros() as u64 + 1;
-            let mut entities = Entities::new(Vec::new());
+            let mut entities = Entities::new(Vec::new(), INTEREST);
             let assert_count = |count| {
                 let expected = format!("update_tick_gaps_total {count}");
                 assert!(handle.render().lines().any(|line| line == expected));
@@ -1214,7 +1271,7 @@ mod tests {
     fn an_update_is_accepted_only_from_the_authority_in_time() {
         let (zones, now) = owned_grid();
         let tick = now / SIM_TICK.as_micros() as u64;
-        let mut entities = Entities::new(Vec::new());
+        let mut entities = Entities::new(Vec::new(), INTEREST);
         spawn(&mut entities, &zones, (peer(100), 1), 100.0, 100.0); // id 0
         let (authority, other) = (peer(1), peer(2));
         let u = Update {
@@ -1249,17 +1306,98 @@ mod tests {
             update(authority, u.clone(), two_fields),
             Err("not_single_field")
         );
-        let state = EntityState {
-            update: Some(u.clone()),
-            zone: 0,
+        let state = Packet {
+            body: Some(Body::EntityState(EntityState {
+                update: Some(u.clone()),
+                zone: 0,
+            })),
+        };
+        let to_spawner = ToClients {
+            clients: vec![1],
+            payload: state.encode_to_vec().into(),
         };
         assert_eq!(
             update(authority, u.clone(), payload(&u)),
-            Ok(vec![(To::Gws, Body::EntityState(state))])
+            Ok(vec![(To::Gw(peer(100)), Body::ToClients(to_spawner))])
         );
         assert_eq!(
             update(authority, u.clone(), payload(&u)),
             Err("late_or_duplicate")
+        );
+    }
+
+    /// 권한 node peer(1)이 hub tick tick에 보낸, entity id를 (x, y)로 옮긴 tick + 1의 Update를 받는다.
+    /// gw마다 받을 클라이언트를 돌려주고, 실린 것이 그 Update의 EntityState인지 본다.
+    fn update_to(
+        entities: &mut Entities,
+        zones: &Zones,
+        id: u32,
+        (x, y): (f32, f32),
+        tick: u64,
+    ) -> Vec<(To, Vec<u32>)> {
+        let u = Update {
+            id,
+            tick: tick + 1,
+            x,
+            y,
+            ..Default::default()
+        };
+        entities
+            .update(zones, peer(1), payload(&u), u.clone(), tick)
+            .unwrap()
+            .map(|out| {
+                let (to, Body::ToClients(c)) = sent(out) else {
+                    panic!("not ToClients")
+                };
+                let state = Packet::decode(c.payload).unwrap().body;
+                assert!(
+                    matches!(state, Some(Body::EntityState(s)) if s.update.as_ref() == Some(&u))
+                );
+                (to, c.clients)
+            })
+            .collect()
+    }
+
+    /// EntityState는 관심 범위가 새 위치를 담는 플레이어의 클라이언트와 그 entity를 spawn한 클라이언트에만, gw마다 ToClients 하나로 간다.
+    /// 관심 범위는 플레이어를 가운데 둔 절반 폭 20의 정사각형이고, 클라이언트가 처음 spawn한 entity만 그 클라이언트의 플레이어다.
+    #[test]
+    fn an_entity_state_goes_to_clients_whose_player_is_near_and_to_its_spawner() {
+        let (zones, now) = owned_grid();
+        let tick = now / SIM_TICK.as_micros() as u64;
+        let mut entities = Entities::new(Vec::new(), INTEREST);
+        let (a, b) = (peer(100), peer(101));
+        spawn(&mut entities, &zones, (a, 1), 100.0, 100.0); // id 0
+        spawn(&mut entities, &zones, (a, 2), 120.0, 80.0); // id 1, 관심 범위의 모서리
+        spawn(&mut entities, &zones, (b, 1), 90.0, 115.0); // id 2
+        spawn(&mut entities, &zones, (b, 2), 300.0, 300.0); // id 3
+        spawn(&mut entities, &zones, (b, 2), 100.0, 100.0); // id 4, (b, 2)의 플레이어가 아니다
+        spawn(&mut entities, &zones, (a, 3), 121.0, 100.0); // id 5, 관심 범위 밖
+
+        let near = update_to(&mut entities, &zones, 0, (100.0, 100.0), tick);
+        assert_eq!(near.len(), 2);
+        assert!(near.contains(&(To::Gw(a), vec![1, 2])));
+        assert!(near.contains(&(To::Gw(b), vec![1])));
+        assert_eq!(
+            update_to(&mut entities, &zones, 4, (300.0, 330.0), tick),
+            [(To::Gw(b), vec![2])]
+        );
+    }
+
+    /// 플레이어가 스스로 despawn한 클라이언트는 다시 spawn해도 플레이어가 없어, 자기가 spawn한 entity만 받는다.
+    #[test]
+    fn a_client_whose_player_despawned_gets_only_what_it_spawned() {
+        let (zones, now) = owned_grid();
+        let tick = now / SIM_TICK.as_micros() as u64;
+        let mut entities = Entities::new(Vec::new(), INTEREST);
+        let gw = peer(100);
+        spawn(&mut entities, &zones, (gw, 1), 100.0, 100.0); // id 0
+        spawn(&mut entities, &zones, (gw, 2), 100.0, 100.0); // id 1
+        node_despawn(&mut entities, &zones, id_only(0), tick);
+        spawn(&mut entities, &zones, (gw, 1), 100.0, 100.0); // id 2
+
+        assert_eq!(
+            update_to(&mut entities, &zones, 1, (100.0, 100.0), tick),
+            [(To::Gw(gw), vec![2])]
         );
     }
 }

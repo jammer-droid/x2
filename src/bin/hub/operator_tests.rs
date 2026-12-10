@@ -25,7 +25,7 @@ fn world() -> (Zones, Entities) {
         16.,
     )
     .unwrap();
-    let mut entities = Entities::new(vec![]);
+    let mut entities = Entities::new(vec![], 20.0);
     let peer = PeerId::Udp("127.0.0.1:1".parse().unwrap());
     for x in [10., 30.] {
         drop(entities.spawn(

@@ -45,6 +45,7 @@ struct Config {
     metrics_addr: Option<SocketAddr>,   // `/metrics`를 여는 주소. 없으면 열지 않는다.
     spawns: Option<String>,             // 시작할 때 읽을 spawn 목록 파일. 없으면 읽지 않는다(0021).
     halo: f32,                          // halo의 폭(0022)
+    interest: f32,                      // 관심 범위의 절반 폭(0031)
     launcher: Option<launcher::Config>, // 없으면 hub는 node를 띄우지 않는다(0025).
 }
 
@@ -61,6 +62,7 @@ impl Default for Config {
             metrics_addr: None,
             spawns: None,
             halo: 16.0,
+            interest: 20.0,
             launcher: None,
         }
     }
@@ -263,13 +265,6 @@ fn send(
             To::Gw(peer) => {
                 if let Err(e) = gws[&peer].send_with_head(channel, head, body) {
                     warn!(?peer, error = %e, "send to gw failed");
-                }
-            }
-            To::Gws => {
-                for (peer, tx) in gws {
-                    if let Err(e) = tx.send_with_head(channel, head.clone(), body.clone()) {
-                        warn!(?peer, error = %e, "send to gw failed");
-                    }
                 }
             }
             To::All => {
@@ -571,7 +566,7 @@ async fn main() -> Result<()> {
         node_rx,
         gw_rx,
         operator_rx,
-        Entities::new(held),
+        Entities::new(held, config.interest),
         launcher,
     )
     .await;

@@ -7,6 +7,7 @@ using X2.Visualizer;
 public class EntityView
 {
     const int BlinkTicks = 4; // 무적인 동안 본체를 숨기거나 보이는 한 구간
+    const int StaleTicks = 10; // 이만큼의 sim tick 동안 EntityState가 오지 않으면 관심 범위를 벗어난 것으로 본다(docs/adr/0031).
     readonly MapView view;
     (float x, float y) from, to;
     float at; // to를 받은 시각(초)
@@ -84,6 +85,9 @@ public class EntityView
         var remaining = (invulnerableUntil - tick) - Since(now);
         return remaining <= 0 || (int)Math.Ceiling(remaining / BlinkTicks) % 2 == 0;
     }
+
+    /// now까지 sim tick StaleTicks개 동안 EntityState를 받지 못했다. hub는 관심 범위를 벗어난 entity를 따로 알리지 않는다.
+    public bool Stale(float now) => Since(now) >= StaleTicks;
 
     float Since(float now) => (now - at) / view.SimTick;
 }

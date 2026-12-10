@@ -1,10 +1,10 @@
-use std::{net::SocketAddr, time::Duration};
+use std::{collections::HashSet, net::SocketAddr, time::Duration};
 
 use prost::Message;
-use tempfile::tempdir;
+use tempfile::{TempDir, tempdir};
 use tokio::{
     net::UdpSocket,
-    process::Command,
+    process::{Child, Command},
     sync::mpsc,
     time::{Instant, timeout},
 };
@@ -14,8 +14,13 @@ use x2::{
     proto::{Packet, packet::Body},
 };
 
-#[tokio::test]
-async fn closing_one_session_leaves_the_other_player_in_the_world() {
+/// hub와 gw 프로세스, 월드 전체인 구역 하나를 맡은 node. drop하면 프로세스를 죽인다.
+struct World {
+    gw: SocketAddr,
+    _processes: (TempDir, Child, Child),
+}
+
+async fn start() -> World {
     let dir = tempdir().unwrap();
     let port = || std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let (nodes, hubs, clients) = (port(), port(), port());
@@ -33,13 +38,13 @@ async fn closing_one_session_leaves_the_other_player_in_the_world() {
             .unwrap()
     };
     drop((nodes, hubs));
-    let mut hub_process = launch(
+    let hub_process = launch(
         env!("CARGO_BIN_EXE_hub"),
         "hub.toml",
         format!("node_addr='{node}'\ngw_addr='{hub}'\noperator_addr='127.0.0.1:0'"),
     );
     drop(clients);
-    let mut gw_process = launch(
+    let gw_process = launch(
         env!("CARGO_BIN_EXE_gw"),
         "gw.toml",
         format!("client_addr='{gw}'\nhubs=['{hub}']"),
@@ -67,23 +72,33 @@ async fn closing_one_session_leaves_the_other_player_in_the_world() {
         )
         .await;
     });
-
-    async fn login(gw: SocketAddr, name: &str) -> (Session, u32) {
-        let mut s = Session::connect(gw).await.unwrap();
-        // A clock sample proves the entire gw -> hub path is ready for Spawn.
-        while s.clock().is_none() {
-            tokio::time::sleep(x2::SIM_TICK).await;
-        }
-        s.spawn(name.into(), 500., 500., Default::default())
-            .unwrap();
-        while s.player_id().is_none() {
-            s.recv().await.unwrap();
-        }
-        let id = s.player_id().unwrap();
-        (s, id)
+    World {
+        gw,
+        _processes: (dir, hub_process, gw_process),
     }
+}
+
+/// (x, y)에 플레이어를 spawn하고 그 id를 받는다.
+async fn login(gw: SocketAddr, name: &str, (x, y): (f32, f32)) -> (Session, u32) {
+    let mut s = Session::connect(gw).await.unwrap();
+    // A clock sample proves the entire gw -> hub path is ready for Spawn.
+    while s.clock().is_none() {
+        tokio::time::sleep(x2::SIM_TICK).await;
+    }
+    s.spawn(name.into(), x, y, Default::default()).unwrap();
+    while s.player_id().is_none() {
+        s.recv().await.unwrap();
+    }
+    let id = s.player_id().unwrap();
+    (s, id)
+}
+
+#[tokio::test]
+async fn closing_one_session_leaves_the_other_player_in_the_world() {
+    let world = start().await;
+    let gw = world.gw;
     timeout(Duration::from_secs(8), async {
-        let ((a, left), (mut b, survivor)) = tokio::join!(login(gw, "first"), login(gw, "second"));
+        let ((a, left), (mut b, survivor)) = tokio::join!(login(gw, "first", (500., 500.)), login(gw, "second", (500., 500.)));
         assert_ne!(left, survivor);
         a.close().await.unwrap();
         loop {
@@ -96,6 +111,39 @@ async fn closing_one_session_leaves_the_other_player_in_the_world() {
         }
         b.close().await.unwrap();
     }).await.expect("sessions did not observe the surviving player");
-    gw_process.kill().await.unwrap();
-    hub_process.kill().await.unwrap();
+}
+
+/// 클라이언트는 관심 범위(hub 기본값, 절반 폭 20) 안에 있는 플레이어의 EntityState만 받고, 밖에 있는 플레이어의 것은 받지 않는다.
+#[tokio::test]
+async fn a_client_gets_the_states_of_players_in_its_interest_range_only() {
+    let world = start().await;
+    let gw = world.gw;
+    timeout(Duration::from_secs(8), async {
+        let ((mut a, mine), (_b, near), (_c, far)) = tokio::join!(
+            login(gw, "a", (500., 500.)),
+            login(gw, "b", (510., 500.)),
+            login(gw, "c", (540., 500.)),
+        );
+        // 셋이 모두 spawn된 뒤 sim tick 20개 동안 받은 EntityState의 id
+        let until = a.clock().unwrap().tick + 20;
+        let mut seen = HashSet::new();
+        loop {
+            if let Some(Body::EntityState(s)) =
+                Packet::decode(a.recv().await.unwrap()).unwrap().body
+            {
+                let u = s.update.unwrap();
+                seen.insert(u.id);
+                if u.id == mine && u.tick > until {
+                    break;
+                }
+            }
+        }
+        assert!(seen.contains(&near), "the near player is missing: {seen:?}");
+        assert!(
+            !seen.contains(&far),
+            "the far player was received: {seen:?}"
+        );
+    })
+    .await
+    .expect("the client did not keep receiving its own player");
 }

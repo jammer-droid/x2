@@ -58,7 +58,7 @@ unit = "%"
 aggregation = "평균"
 target = "봇 발생기"
 
-# 아래는 판정하지 않는다. 봇을 늘리면 gw가 보내는 양이 봇 수 × 전체 entity 수로 늘어, 어느 자리가 먼저 차는지 가른다.
+# 아래는 판정하지 않는다. 봇을 늘리면 gw가 보내는 양이 봇 수 × 봇마다 관심 범위 안의 entity 수로 늘어, 어느 자리가 먼저 차는지 가른다.
 [metrics."gw CPU"]
 expr = 'rate(process_cpu_seconds_total{process="gw"}[$window]) * 100'
 unit = "%"

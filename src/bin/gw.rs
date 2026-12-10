@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
@@ -13,7 +12,7 @@ use tracing::{info, warn};
 use x2::error::{Error, Result};
 use x2::net::{Channel, DisconnectReason, Event, PeerId, PeerSender, batch, udp};
 use x2::proto::packet::Body;
-use x2::proto::{ClientLeft, FromClient, Map, Packet, ToClient};
+use x2::proto::{ClientLeft, FromClient, Map, Packet, ToClient, ToClients};
 
 const HUB_TIMEOUT: Duration = Duration::from_secs(10);
 const HUB_NET_TICK: Duration = Duration::from_millis(50);
@@ -52,20 +51,26 @@ fn to_hubs(hubs: &HashMap<PeerId, PeerSender>, channel: Channel, head: Bytes, pa
     }
 }
 
-/// 모은 메시지를 묶음 하나로 만들어 모든 클라이언트에 넘기고 비운다. 클라이언트마다 net 채널을 메시지 수가 아니라 한 번만 거친다(X2-237).
-fn to_clients(clients: &HashMap<u32, PeerSender>, msgs: &mut Vec<(Channel, Bytes)>) {
-    if msgs.is_empty() {
-        return;
-    }
-    let shared: Arc<[(Channel, Bytes)]> = msgs.drain(..).collect();
-    for (client, tx) in clients {
-        if let Err(e) = tx.send_many(shared.clone()) {
+/// 붙은 클라이언트 하나: 보내는 쪽과, 이 묶음에서 그 클라이언트에 보낼 메시지.
+struct Client {
+    tx: PeerSender,
+    queued: Vec<(Channel, Bytes)>,
+}
+
+/// 클라이언트마다 모은 메시지를 묶음 하나로 넘기고 비운다. 클라이언트마다 net 채널을 메시지 수가 아니라 한 번만 거친다(X2-237).
+fn to_clients(clients: &mut HashMap<u32, Client>) {
+    for (client, c) in clients {
+        if c.queued.is_empty() {
+            continue;
+        }
+        if let Err(e) = c.tx.send_many(c.queued.drain(..).collect()) {
             warn!(client, error = %e, "send to client failed");
         }
     }
 }
 
-/// hub에서 온 Packet은 엔벨로프를 보려고 풀되 다시 인코딩하지 않는다. `ToClient`면 payload를 그 클라이언트에, 나머지는 받은 bytes 그대로 붙어 있는 모든 클라이언트에 받은 채널로 넘긴다.
+/// hub에서 온 Packet은 엔벨로프를 보려고 풀되 다시 인코딩하지 않는다. `ToClient`면 payload를 그 클라이언트에, `ToClients`면 그 클라이언트들에,
+/// 나머지는 받은 bytes 그대로 붙어 있는 모든 클라이언트에 받은 채널로 넘긴다. 클라이언트마다 hub가 보낸 순서대로 모았다가 넘긴다.
 /// 클라이언트가 붙으면 map을 Large로 보낸다. 클라이언트 메시지는 `FromClient`로 감싸 hub에 넘기고, 끊기면 `ClientLeft`를 보낸다.
 /// 깨운 쪽에 쌓인 이벤트를 `MAX_EVENT_BATCH`까지 처리한 뒤 모든 hub와 클라이언트에 flush해, 묶여 온 메시지를 묶어 넘긴다.
 /// hub 연결 하나가 shutdown 신호 없이 끝나거나 connect 하나가 `Disconnected` 없이 `Err`로 끝나면(hub가 처음부터 없어 Timeout) `Err`로,
@@ -77,13 +82,12 @@ async fn run(
     map: Option<Bytes>,
 ) -> Result<()> {
     let mut hubs: HashMap<PeerId, PeerSender> = HashMap::new();
-    let mut clients: HashMap<u32, PeerSender> = HashMap::new(); // 클라이언트 번호 → sender
+    let mut clients: HashMap<u32, Client> = HashMap::new(); // 클라이언트 번호 → 클라이언트
     let mut client_of: HashMap<PeerId, u32> = HashMap::new(); // peer → 클라이언트 번호
     let mut next_client = 0;
     let client_count = gauge!("clients");
     // hub 링크가 올렸지만 run이 아직 꺼내지 못한 이벤트 수.
     let hub_queue = gauge!("event_queue_len", "link" => "hub");
-    let mut broadcast: Vec<(Channel, Bytes)> = Vec::new(); // 이 묶음에서 모은, 모든 클라이언트에 보낼 메시지
     loop {
         tokio::select! {
             Some(ended) = hub_conns.join_next() => ended.expect("hub udp::connect panicked")?,
@@ -101,15 +105,24 @@ async fn run(
                             Ok(Packet {
                                 body: Some(Body::ToClient(ToClient { client, payload })),
                             }) => {
-                                // 앞서 모은 것을 먼저 넘겨, 클라이언트가 받는 순서를 hub가 보낸 순서대로 둔다.
-                                to_clients(&clients, &mut broadcast);
-                                if let Some(tx) = clients.get(&client)
-                                    && let Err(e) = tx.send(channel, payload)
-                                {
-                                    warn!(client, error = %e, "send to client failed");
+                                if let Some(c) = clients.get_mut(&client) {
+                                    c.queued.push((channel, payload));
                                 }
                             }
-                            _ => broadcast.push((channel, payload)),
+                            Ok(Packet {
+                                body: Some(Body::ToClients(ToClients { clients: to, payload })),
+                            }) => {
+                                for client in to {
+                                    if let Some(c) = clients.get_mut(&client) {
+                                        c.queued.push((channel, payload.clone()));
+                                    }
+                                }
+                            }
+                            _ => {
+                                for c in clients.values_mut() {
+                                    c.queued.push((channel, payload.clone()));
+                                }
+                            }
                         },
                         Event::LargeAcked { .. } => {}
                         Event::Disconnected { peer, reason } => {
@@ -122,7 +135,7 @@ async fn run(
                         }
                     }
                 }
-                to_clients(&clients, &mut broadcast);
+                to_clients(&mut clients);
             }
             Some(first) = client_events.recv() => for event in batch(first, &mut client_events) {
                 match event {
@@ -135,7 +148,7 @@ async fn run(
                         {
                             warn!(client, error = %e, "send map failed");
                         }
-                        clients.insert(client, tx);
+                        clients.insert(client, Client { tx, queued: Vec::new() });
                         client_of.insert(peer, client);
                         info!(?peer, client, total = clients.len(), "client connected");
                     }
@@ -158,7 +171,7 @@ async fn run(
         }
         // 한쪽 이벤트가 다른 쪽으로 가는 메시지를 만들므로 양쪽 모두에 flush한다.
         // 실패는 connect나 serve가 끝난 것이고, 그 끝은 events나 hub_conns로 온다.
-        for tx in hubs.values().chain(clients.values()) {
+        for tx in hubs.values().chain(clients.values().map(|c| &c.tx)) {
             let _ = tx.flush();
         }
         client_count.set(clients.len() as f64);

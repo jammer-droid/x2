@@ -12,7 +12,7 @@ message Update {
   bytes state = 5;
 }
 
-// hub→gw→클라이언트. 화면에 그릴 entity 상태와 위치를 담은 구역 번호. Unreliable.
+// hub→gw(ToClients)→관심 범위가 그 위치를 담거나 그 entity를 spawn한 클라이언트(0031). 화면에 그릴 entity 상태와 위치를 담은 구역 번호. Unreliable.
 message EntityState {
   Update update = 1;
   uint32 zone = 2;
@@ -138,6 +138,12 @@ message ToClient {
   bytes payload = 2;
 }
 
+// hub→gw. gw는 이 엔벨로프만 풀어 payload를 받은 채널 그대로 clients의 클라이언트들에 보낸다. hub가 EntityState마다 gw 하나에 하나씩 보낸다(0031).
+message ToClients {
+  repeated uint32 clients = 1;
+  bytes payload = 2;
+}
+
 // gw→클라이언트. Large. 클라이언트가 붙으면 한 번 보낸다. 클라이언트는 이것을 받은 뒤에 Spawn을 보낸다(0017).
 // content는 gw가 설정의 맵 파일에서 읽은 그대로다. 게임이 정하고 월드 계층은 풀지 않는다.
 message Map {
@@ -214,5 +220,6 @@ message Packet {
     RequestRejected request_rejected = 22;
     Replace replace = 23;
     SpawnRejected spawn_rejected = 24;
+    ToClients to_clients = 25;
   }
 }

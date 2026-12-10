@@ -186,41 +186,68 @@ fn cell(v: f32) -> usize {
 /// 월드 안의 좌표와 반경에서 그 몫은 1e-3보다 작다.
 const SLACK: f32 = 0.01;
 
-/// 월드 뷰: tick 번호 tick이 시작할 때 node가 든 entity들. 맡은 구역의 entity와 halo의 ghost다(docs/adr/0013, 0022).
-/// 반경 조회가 반경이 걸치는 격자 칸의 entity만 보도록, 만들 때 entity를 격자 칸 순서로 늘어놓는다.
-pub struct View<'a, S> {
-    tick: u64,
-    // 격자 칸 번호 y * CELLS + x 순서로 늘어놓은 entity. 한 행에서 이웃한 격자 칸들은 by_cell에서도 이웃한다.
-    by_cell: Vec<(u32, &'a Entity<S>)>,
-    // 격자 칸 c의 entity는 by_cell[starts[c]..starts[c + 1]]이다.
+/// 격자 칸 색인: 항목을 위치의 격자 칸 순서로 늘어놓아, 사각형 하나가 걸치는 격자 칸의 항목만 보게 한다.
+/// node의 월드 뷰와 hub의 관심 범위가 함께 쓴다(docs/adr/0031).
+pub struct Grid<T> {
+    // 격자 칸 번호 y * CELLS + x 순서로 늘어놓은 항목. 한 행에서 이웃한 격자 칸들은 by_cell에서도 이웃한다.
+    by_cell: Vec<T>,
+    // 격자 칸 c의 항목은 by_cell[starts[c]..starts[c + 1]]이다.
     starts: Vec<u32>,
 }
 
-impl<'a, S> View<'a, S> {
-    pub fn new(entities: &'a HashMap<u32, Entity<S>>, tick: u64) -> Self {
-        let index = |e: &Entity<S>| cell(e.y) * CELLS + cell(e.x);
+impl<T> Grid<T> {
+    /// items를 at이 준 위치의 격자 칸 순서로 늘어놓는다. items는 두 번 훑는다.
+    pub fn new<I>(items: I, at: impl Fn(&T) -> (f32, f32)) -> Self
+    where
+        I: IntoIterator<Item = T>,
+        I::IntoIter: Clone,
+    {
+        let items = items.into_iter();
+        let index = |t: &T| {
+            let (x, y) = at(t);
+            cell(y) * CELLS + cell(x)
+        };
         // 격자 칸마다 세어 끝 위치를 구한 뒤, 끝에서부터 채우면 starts는 시작 위치가 된다.
         let mut starts = vec![0u32; CELLS * CELLS + 1];
-        let mut by_cell = Vec::with_capacity(entities.len());
-        for (&id, e) in entities {
-            starts[index(e)] += 1;
-            by_cell.push((id, e));
-        }
+        let mut by_cell: Vec<T> = items.clone().inspect(|t| starts[index(t)] += 1).collect();
         let mut end = 0;
         for s in &mut starts {
             end += *s;
             *s = end;
         }
-        // 해시 순서로 채운 by_cell을 격자 칸 순서로 덮어쓴다.
-        for (&id, e) in entities {
-            let c = index(e);
+        // 받은 순서로 채운 by_cell을 격자 칸 순서로 덮어쓴다.
+        for t in items {
+            let c = index(&t);
             starts[c] -= 1;
-            by_cell[starts[c] as usize] = (id, e);
+            by_cell[starts[c] as usize] = t;
         }
+        Self { by_cell, starts }
+    }
+
+    /// (x, y)에서 상하좌우로 r만큼 넓힌 사각형이 걸치는 격자 칸의 항목. 사각형 밖의 항목도 들어 있어, 부르는 쪽이 위치로 거른다.
+    pub fn around(&self, x: f32, y: f32, r: f32) -> impl Iterator<Item = &T> {
+        let (x0, x1) = (cell(x - r), cell(x + r));
+        (cell(y - r)..=cell(y + r)).flat_map(move |cy| {
+            let row = cy * CELLS;
+            &self.by_cell[self.starts[row + x0] as usize..self.starts[row + x1 + 1] as usize]
+        })
+    }
+}
+
+/// 월드 뷰: tick 번호 tick이 시작할 때 node가 든 entity들. 맡은 구역의 entity와 halo의 ghost다(docs/adr/0013, 0022).
+/// 반경 조회가 반경이 걸치는 격자 칸의 entity만 보도록, 만들 때 entity를 격자 칸 색인에 늘어놓는다.
+pub struct View<'a, S> {
+    tick: u64,
+    grid: Grid<(u32, &'a Entity<S>)>,
+}
+
+impl<'a, S> View<'a, S> {
+    pub fn new(entities: &'a HashMap<u32, Entity<S>>, tick: u64) -> Self {
         Self {
             tick,
-            by_cell,
-            starts,
+            grid: Grid::new(entities.iter().map(|(&id, e)| (id, e)), |&(_, e)| {
+                (e.x, e.y)
+            }),
         }
     }
 
@@ -232,13 +259,8 @@ impl<'a, S> View<'a, S> {
     /// (x, y)에서 반경 r 안의 entity들의 id, 위치, 게임 상태. 찾는 쪽 자신도 든다. 순서는 정하지 않는다.
     /// node는 halo까지만 들므로 r은 halo의 폭보다 좁게 잡는다(docs/adr/0022).
     pub fn near(&self, x: f32, y: f32, r: f32) -> impl Iterator<Item = (u32, f32, f32, &'a S)> {
-        let reach = r + SLACK;
-        let (x0, x1) = (cell(x - reach), cell(x + reach));
-        (cell(y - reach)..=cell(y + reach))
-            .flat_map(move |cy| {
-                let row = cy * CELLS;
-                &self.by_cell[self.starts[row + x0] as usize..self.starts[row + x1 + 1] as usize]
-            })
+        self.grid
+            .around(x, y, r + SLACK)
             .filter(move |(_, e)| (e.x - x).powi(2) + (e.y - y).powi(2) <= r * r)
             .map(|&(id, e)| (id, e.x, e.y, &e.state))
     }
