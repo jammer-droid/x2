@@ -142,6 +142,22 @@ public class MapView
         return (x, y);
     }
 
+    // R2 수열을 이어서 뽑아 한 번에 하나씩 늘려도 월드 전체에 퍼지게 한다.
+    long spreadIndex;
+    public (float x, float y)[] Spread(int count)
+    {
+        const double dx = 1 / 1.32471795724474602596, dy = dx * dx;
+        reachable ??= Reachable();
+        var at = new (float, float)[count];
+        for (int n = 0; n < count; spreadIndex++)
+        {
+            float x = (float)(((0.5 + spreadIndex * dx) % 1) * Width);
+            float y = (float)(((0.5 + spreadIndex * dy) % 1) * Height);
+            if (reachable[Cell(x, y)]) at[n++] = (x, y);
+        }
+        return at;
+    }
+
     /// (x, y)에서 radius 안에 고르게 흩은 count개의 서로 다른 자리. 해바라기 씨처럼 안에서부터 황금각만큼 돌며 놓는다.
     /// 월드 밖으로 나간 자리는 월드 끝에 비춰 안으로 들인다. 비춘 자리는 (x, y)에 더 가까워 radius 안에 남는다.
     public (float x, float y)[] Scatter(float x, float y, int count, float radius)

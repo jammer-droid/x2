@@ -19,12 +19,18 @@ public partial class X2Client
     readonly float[] frameTimes = new float[120]; // 최근 frame 시간(초). frameCount로 돌려 쓴다.
     int frameCount;
 
-    async void OpenControl()
+    static string Argument(string name)
     {
         var args = Environment.GetCommandLineArgs();
-        int at = Array.IndexOf(args, "-control");
-        if (at >= 0)
-            controlPort = int.Parse(args[at + 1]);
+        int at = Array.IndexOf(args, name);
+        return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+    }
+
+    async void OpenControl()
+    {
+        string port = Argument("-control");
+        if (port != null)
+            controlPort = int.Parse(port);
         else if (!Application.isEditor)
             return;
         control = new HttpListener();
@@ -69,25 +75,40 @@ public partial class X2Client
                 else if (Login(q["gw"] ?? "", LoginNickname(q["nickname"] ?? ""), sprite)) Reply(c, 200, "ok");
                 else Reply(c, 400, "주소를 읽지 못함");
                 break;
-            case ("POST", "/map" or "/spawn") when view == null:
+            case ("POST", "/map" or "/spawn" or "/bots") when view == null:
                 Reply(c, 503, "맵을 받는 중");
                 break;
             case ("POST", "/map"):
                 ShowMap(q["on"] == "1", q["zoom"] == "grounds");
                 Reply(c, 200, "ok");
                 break;
-            case ("POST", "/spawn") when mine == null:
+            case ("POST", "/spawn" or "/bots") when mine == null:
                 Reply(c, 409, "내 플레이어의 Spawned를 받기 전");
                 break;
-            case ("POST", "/spawn"):
-                if (q["x"] == null || q["y"] == null || q["kind"] != null || q["r"] != null)
+            case ("POST", "/spawn" or "/bots"):
+                bool bot = c.Request.Url.AbsolutePath == "/bots", point = q["x"] != null;
+                if (!int.TryParse(q[bot ? "total" : "n"], out int count)
+                    || (bot ? count < 0 || count > 255 : count < 1 || count > 9999)
+                    || point != (q["y"] != null) || q["kind"] != null || q["r"] != null)
                 {
-                    Reply(c, 400, "spawn은 x, y, n을 받는다");
+                    Reply(c, 400, "개수와 좌표를 확인하세요");
                     break;
                 }
-                Pick(new Vector2(Number(q["x"]), Number(q["y"])));
-                SpawnNpcs(int.Parse(q["n"]));
-                Reply(c, 200, "ok");
+                if (point)
+                {
+                    bool Coordinate(string value, int max, out float v) =>
+                        float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && v >= 0 && v <= max;
+                    if (!Coordinate(q["x"], view.Width, out var x) || !Coordinate(q["y"], view.Height, out var y))
+                    {
+                        Reply(c, 400, "좌표는 월드 안이어야 함");
+                        break;
+                    }
+                    Pick(new Vector2(x, y));
+                }
+                string error = null;
+                if (bot) error = SetBots(count, point);
+                else SpawnNpcs(count, point);
+                Reply(c, error == null ? 200 : 409, error ?? "ok");
                 break;
             case ("POST", "/split"):
                 Request(new Packet { Split = new Split { Zone = uint.Parse(q["zone"]) } });

@@ -321,4 +321,23 @@ public class MapViewTests
         // 반경 안이 모두 빈틈이면 놓을 자리가 없다.
         Assert.IsEmpty(map.Scatter(6.5f, 3, 10, 1));
     }
+
+    [Test]
+    public void SpreadCoversEveryQuarterOfEachAxis()
+    {
+        var cells = Field(100, 100).Spread(400).GroupBy(p => ((int)(p.x / 25), (int)(p.y / 25))).ToArray();
+        Assert.AreEqual(16, cells.Length);
+        foreach (var cell in cells)
+            Assert.That(cell.Count(), Is.InRange(20, 30), $"{cell.Key}");
+    }
+
+    [Test]
+    public void SmallSpreadRequestsKeepDistributingAcrossReachableTiles()
+    {
+        var map = Map("............", "....~~~~~...", "....~...~...", "....~~~~~...", "............");
+        var at = Enumerable.Range(0, 60).SelectMany(_ => map.Spread(1)).ToArray();
+        Assert.AreEqual(60, at.Distinct().Count());
+        foreach (var (x, y) in at)
+            Assert.IsFalse(x >= 4 && x < 9 && y >= 1 && y < 4);
+    }
 }
