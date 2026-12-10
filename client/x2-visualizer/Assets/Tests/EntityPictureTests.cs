@@ -70,7 +70,7 @@ public class EntityPictureTests
             var player = new Player { Hp = 100, Sprite = 2, Nickname = "새봄" };
             if (kind == "npc") player.Npc = new Npc();
             if (kind == "monster") { player.Monster = new Monster(); player.Sprite = 1; }
-            var view = TestMap.Create();
+            var view = TestMap.Create(1000);
             var picture = sheets.Create(17, player, view, map.transform);
             picture.Received.Receive(new X2.EntityState { Update = new X2.Update { Tick = 1 } }, player, 0);
             picture.Draw(new Vector2(250, 500), Facing.Down, picture.Received.Attacked(0), 0, true, false);

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use bytes::{Bytes, BytesMut};
 use metrics::Counter;
 
-use super::ack::RttEstimator;
+use super::ack::{INITIAL_RTO, MAX_RTO, MIN_RTO, RttEstimator};
 use super::packet::{Packet, SLICE_LEN, Slice, SliceBits};
 use crate::net::Channel;
 
@@ -18,10 +18,6 @@ const BURST_CAP: usize = 128;
 /// poll 한 번에 ack 커서가 전진하는 칸 수. 한 바퀴(n / ACK_BUDGET tick)가 rto보다 길면
 /// 이미 받은 슬라이스를 다시 보낸다.
 const ACK_BUDGET: usize = 256;
-// Data와 같은 값에서 시작한다. 샘플에는 tick 지연(수신 측 ack 대기, ack 커서 반영)이 들어간다.
-const INITIAL_RTO: Duration = Duration::from_millis(150);
-const MIN_RTO: Duration = Duration::from_millis(50);
-const MAX_RTO: Duration = Duration::from_secs(1);
 
 /// Large 메시지 파이프라인. 메시지 하나(chunk)를 SLICE_LEN씩 나눠 SLICE로 보내고,
 /// 받는 쪽은 tick마다 지금까지 받은 슬라이스 전체를 SLICE_ACK 하나로 답한다.

@@ -738,14 +738,12 @@ mod tests {
 
     #[test]
     fn spawn_list_reserves_resident_nicknames_before_nodes_join() {
-        let spawns =
-            x2::proto::Spawns::decode(&include_bytes!("../../../config/spawns.bin")[..]).unwrap();
-        let mut entities = Entities::new(spawns.spawns, INTEREST);
         let gw = peer(100);
         let at = Spawn {
             nickname: "주민1".into(),
             ..Default::default()
         };
+        let mut entities = Entities::new(vec![at.clone()], INTEREST);
         let out: Vec<_> = entities
             .spawn((gw, 1), at, 0, None, layout)
             .map(sent)

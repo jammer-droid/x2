@@ -763,6 +763,25 @@ mod tests {
         }
     }
 
+    /// 시계와 Join에는 hub 대신 답하고, 테스트가 다룰 다음 패킷을 꺼낸다.
+    async fn next_game(
+        hub: &mut mpsc::UnboundedReceiver<Bytes>,
+        node: &mpsc::UnboundedSender<Event>,
+        x_max: f32,
+        spawns: &[(u32, f32, f32)],
+    ) -> Body {
+        loop {
+            match handshake(next(hub).await, x_max, spawns) {
+                Ok(replies) => {
+                    for body in replies {
+                        node.send(from_hub(body)).unwrap();
+                    }
+                }
+                Err(body) => return body,
+            }
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn spawn_requests_reach_the_hub_in_requester_order() {
         struct Spawner;
@@ -791,20 +810,15 @@ mod tests {
         let parents: Vec<_> = (1..=12).rev().map(|id| (id, 0., 0.)).collect();
         let mut requests = Vec::new();
         for _ in 0..64 {
-            match handshake(next(&mut hub).await, WORLD_MAX, &parents) {
-                Ok(reply) => {
-                    for body in reply {
-                        node.send(from_hub(body)).unwrap();
-                    }
-                }
-                Err(Body::Update(_)) => {}
-                Err(Body::Spawn(s)) => {
+            match next_game(&mut hub, &node, WORLD_MAX, &parents).await {
+                Body::Update(_) => {}
+                Body::Spawn(s) => {
                     requests.push((s.x, s.y));
                     if requests.len() == 24 {
                         break;
                     }
                 }
-                Err(b) => panic!("unexpected {b:?}"),
+                b => panic!("unexpected {b:?}"),
             }
         }
         let expected: Vec<_> = (1..=12)
@@ -846,15 +860,14 @@ mod tests {
         let mut spawned = false;
         let mut despawned = false;
         for _ in 0..40 {
-            let reply = match handshake(next(&mut hub).await, WORLD_MAX, &[(17, 1.0, 2.0)]) {
-                Ok(reply) => reply,
-                Err(Body::Spawn(s)) => {
+            let reply = match next_game(&mut hub, &node, WORLD_MAX, &[(17, 1.0, 2.0)]).await {
+                Body::Spawn(s) => {
                     assert!(!spawned);
                     assert_eq!((s.x, s.y, s.content.as_ref()), (1.0, 2.0, &b"child"[..]));
                     spawned = true;
                     vec![Body::Spawn(Spawn { id: 43, ..s })]
                 }
-                Err(Body::Despawn(d)) => {
+                Body::Despawn(d) => {
                     assert_eq!(d.id, 17);
                     despawned = true;
                     // 앞서 보낸 Unreliable Update가 Ordered Despawn보다 늦게 도착한다.
@@ -869,13 +882,13 @@ mod tests {
                         }),
                     ]
                 }
-                Err(Body::EntityMessage(m)) => {
+                Body::EntityMessage(m) => {
                     assert!(spawned && despawned);
                     assert_eq!(m.id, 43);
                     return;
                 }
-                Err(Body::Update(_)) => vec![],
-                Err(b) => panic!("unexpected {b:?}"),
+                Body::Update(_) => vec![],
+                b => panic!("unexpected {b:?}"),
             };
             for body in reply {
                 node.send(from_hub(body)).unwrap();
@@ -914,25 +927,16 @@ mod tests {
         let mut despawn = None;
         let mut updates = 0;
         while updates < 3 {
-            match handshake(
-                next(&mut hub).await,
-                WORLD_MAX,
-                &[(1, 1.0, 1.0), (2, 2.0, 1.0)],
-            ) {
-                Ok(reply) => {
-                    for body in reply {
-                        node.send(from_hub(body)).unwrap();
-                    }
-                }
-                Err(Body::Despawn(d)) => {
+            match next_game(&mut hub, &node, WORLD_MAX, &[(1, 1.0, 1.0), (2, 2.0, 1.0)]).await {
+                Body::Despawn(d) => {
                     assert!(despawn.is_none(), "despawned twice");
                     despawn = Some(d);
                 }
-                Err(Body::Update(u)) => {
+                Body::Update(u) => {
                     assert_eq!(u.id, 2, "update of the despawned entity");
                     updates += 1;
                 }
-                Err(b) => panic!("unexpected {b:?}"),
+                b => panic!("unexpected {b:?}"),
             }
         }
         let heal = EntityMessage {
@@ -1047,16 +1051,15 @@ mod tests {
         let spawns = [(1, 10.0, 10.0), (2, 13.0, 10.0), (3, 100.0, 10.0)];
         let mut got: HashMap<u32, Vec<(u64, u32)>> = HashMap::new();
         while got.len() < 3 || got.values().any(|ticks| ticks.len() < 5) {
-            let reply = match handshake(next(&mut hub).await, WORLD_MAX, &spawns) {
-                Ok(reply) => reply,
-                Err(Body::EntityMessage(m)) => vec![Body::EntityMessage(m)],
-                Err(Body::Update(u)) => {
+            let reply = match next_game(&mut hub, &to_node, WORLD_MAX, &spawns).await {
+                Body::EntityMessage(m) => vec![Body::EntityMessage(m)],
+                Body::Update(u) => {
                     got.entry(u.id)
                         .or_default()
                         .push((u.tick, Count::decode(u.state).unwrap().got));
                     vec![]
                 }
-                Err(body) => panic!("unexpected {body:?}"),
+                body => panic!("unexpected {body:?}"),
             };
             for body in reply {
                 to_node.send(from_hub(body)).unwrap();
@@ -1082,10 +1085,9 @@ mod tests {
         let (mut hub, to_node) = start(Witness);
         let mut ahead = false;
         loop {
-            let reply = match handshake(next(&mut hub).await, WORLD_MAX, &[(1, 10.0, 10.0)]) {
-                Ok(reply) => reply,
-                Err(Body::EntityMessage(m)) => vec![Body::EntityMessage(m)],
-                Err(Body::Update(u)) => {
+            let reply = match next_game(&mut hub, &to_node, WORLD_MAX, &[(1, 10.0, 10.0)]).await {
+                Body::EntityMessage(m) => vec![Body::EntityMessage(m)],
+                Body::Update(u) => {
                     let seen = Seen::decode(u.state.clone()).unwrap();
                     if seen.got == 1 {
                         assert_eq!(seen.stepped_when_applied, 1, "{seen:?}");
@@ -1107,7 +1109,7 @@ mod tests {
                         ]
                     }
                 }
-                Err(body) => panic!("unexpected {body:?}"),
+                body => panic!("unexpected {body:?}"),
             };
             for body in reply {
                 to_node.send(from_hub(body)).unwrap();
@@ -1121,14 +1123,13 @@ mod tests {
         let (mut hub, to_node) = start(Witness);
         let mut handed = false;
         loop {
-            let reply = match handshake(next(&mut hub).await, WORLD_MAX, &[(1, 10.0, 10.0)]) {
-                Ok(reply) => reply,
-                Err(Body::EntityMessage(m)) => {
+            let reply = match next_game(&mut hub, &to_node, WORLD_MAX, &[(1, 10.0, 10.0)]).await {
+                Body::EntityMessage(m) => {
                     assert!(handed && m.id == 1, "{m:?}");
                     break;
                 }
-                Err(Body::Update(_)) if handed => vec![],
-                Err(Body::Update(u)) => {
+                Body::Update(_) if handed => vec![],
+                Body::Update(u) => {
                     handed = true;
                     let owner = ZoneOwner {
                         zone: 17,
@@ -1142,7 +1143,7 @@ mod tests {
                     };
                     vec![Body::ZoneOwner(owner), Body::EntityMessage(message)]
                 }
-                Err(body) => panic!("unexpected {body:?}"),
+                body => panic!("unexpected {body:?}"),
             };
             for body in reply {
                 to_node.send(from_hub(body)).unwrap();
@@ -1167,14 +1168,13 @@ mod tests {
         let mut updates = 0; // 받은 entity 1의 Update 수
         loop {
             // 구역 0은 x 0 이상 100 미만이다. entity 1은 구역 끝에 있어 x 102의 ghost가 반경 안에 든다.
-            let reply = match handshake(next(&mut hub).await, 100.0, &[(1, 98.0, 10.0)]) {
-                Ok(reply) => reply,
+            let reply = match next_game(&mut hub, &to_node, 100.0, &[(1, 98.0, 10.0)]).await {
                 // 다시 들인 Update를 보낸 뒤 첫 tick에야 ghost가 월드 뷰에 든다.
-                Err(Body::EntityMessage(m)) => {
+                Body::EntityMessage(m) => {
                     assert_eq!((m.id, updates), (2, 5));
                     break;
                 }
-                Err(Body::Update(_)) => {
+                Body::Update(_) => {
                     updates += 1;
                     assert!(updates <= 5, "the re-entered ghost got no entity message");
                     match updates {
@@ -1183,7 +1183,7 @@ mod tests {
                         _ => vec![],
                     }
                 }
-                Err(body) => panic!("unexpected {body:?}"),
+                body => panic!("unexpected {body:?}"),
             };
             for body in reply {
                 to_node.send(from_hub(body)).unwrap();
@@ -1243,9 +1243,8 @@ mod tests {
         let mut after_exit = Vec::new();
         let mut exit = None; // 벗어나는 Update의 tick
         loop {
-            let reply = match handshake(next(&mut hub).await, 300.0, &spawns) {
-                Ok(reply) => reply,
-                Err(Body::Update(u)) => match exit {
+            let reply = match next_game(&mut hub, &to_node, 300.0, &spawns).await {
+                Body::Update(u) => match exit {
                     Some(t) if u.tick > t + 1 => {
                         assert_eq!(after_exit, [2], "updates on the first tick after exit");
                         break;
@@ -1267,7 +1266,7 @@ mod tests {
                     }
                     None => vec![],
                 },
-                Err(body) => panic!("unexpected {body:?}"),
+                body => panic!("unexpected {body:?}"),
             };
             for body in reply {
                 to_node.send(from_hub(body)).unwrap();
