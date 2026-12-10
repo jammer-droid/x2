@@ -364,6 +364,13 @@ pub(crate) fn blocked(x: f32, y: f32) -> bool {
     BLOCKED[(cell(y) * SIZE + cell(x)) as usize]
 }
 
+/// 몸 때문에 막힌 봇은 기다리고, 지형이 다음 걸음을 막을 때만 돌아간다.
+pub fn terrain_blocks_player_step(x: f32, y: f32, direction: crate::proto::Direction) -> bool {
+    let (dx, dy) = crate::movement::toward(direction);
+    let stride = SPEED * SIM_TICK.as_secs_f32();
+    blocked(x + dx * stride, y + dy * stride)
+}
+
 struct Map<'a> {
     grounds: &'a [HuntingGround],
     tiles: Vec<u8>,     // (x, y) 칸의 타일 종류가 y × SIZE + x번째다.
