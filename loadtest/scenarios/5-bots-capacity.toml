@@ -72,6 +72,19 @@ unit = "MiB"
 aggregation = "최대"
 target = "gw"
 
+# 쌓이는 곳이 hub 링크 → gw 앱의 이벤트 채널인지, gw 앱 → 클라이언트 링크의 송신 채널인지 가른다(X2-237).
+[metrics."gw 송신 큐"]
+expr = 'max_over_time(send_queue_len{process="gw",link="client"}[$window])'
+unit = "개"
+aggregation = "최대"
+target = "gw 앱 → 클라이언트 링크"
+
+[metrics."gw 이벤트 큐"]
+expr = 'max_over_time(event_queue_len{process="gw",link="hub"}[$window])'
+unit = "개"
+aggregation = "최대"
+target = "hub 링크 → gw 앱"
+
 [metrics."gw가 클라이언트로 보낸 datagram"]
 expr = 'sum(rate(datagrams_sent_total{process="gw",link="client"}[$window]))'
 unit = "개/초"
@@ -149,6 +162,7 @@ wait = "봇 동접 = 75"
 limit = 60
 hold = 30
 measure = "단계 전체"
+charts = ["gw 메모리", "gw 송신 큐", "gw 이벤트 큐"]
 
 [[steps]]
 request = "bots 100"
@@ -156,6 +170,7 @@ wait = "봇 동접 = 100"
 limit = 60
 hold = 30
 measure = "단계 전체"
+charts = ["gw 메모리", "gw 송신 큐", "gw 이벤트 큐"]
 
 [[steps]]
 request = "bots 125"

@@ -67,6 +67,8 @@ async fn run(
     let mut client_of: HashMap<PeerId, u32> = HashMap::new(); // peer → 클라이언트 번호
     let mut next_client = 0;
     let client_count = gauge!("clients");
+    // hub 링크가 올렸지만 run이 아직 꺼내지 못한 이벤트 수.
+    let hub_queue = gauge!("event_queue_len", "link" => "hub");
     loop {
         tokio::select! {
             Some(ended) = hub_conns.join_next() => ended.expect("hub udp::connect panicked")?,
@@ -149,6 +151,7 @@ async fn run(
             let _ = tx.flush();
         }
         client_count.set(clients.len() as f64);
+        hub_queue.set(hub_events.len() as f64);
     }
 }
 

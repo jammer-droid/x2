@@ -14,7 +14,7 @@ mod rcvbuf;
 use crate::error::{Error, Result};
 use crate::net::{Channel, DisconnectReason, Event, PeerId, PeerSender};
 use bytes::{Bytes, BytesMut};
-use metrics::{Counter, counter};
+use metrics::{Counter, counter, gauge};
 use packet::{Control, MAX_MSGS_PER_PACKET, Packet};
 use peer::{Peer, PeerTable, Retransmits};
 use rcvbuf::Rcvbuf;
@@ -213,6 +213,8 @@ pub async fn serve<F: Future>(
     // 상한에 막혀 버린 response. 첫 거절에 시계열이 생기면 increase가 그 1을 보지 못하므로 시작할 때 만든다.
     let refused = counter!("responses_refused_total", "link" => peer_kind);
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(SocketAddr, u64, Out)>();
+    // 앱이 넘겼지만 serve가 아직 꺼내지 못한 송신 항목 수. Data tick마다 낸다.
+    let send_queue = gauge!("send_queue_len", "link" => peer_kind);
     let mut recv_buf = BytesMut::with_capacity(CHUNK);
     let mut send_buf = BytesMut::with_capacity(CHUNK);
     // peer를 하나씩 처리하므로 작업용 Vec은 루프에 한 벌만 두고 peer들이 같이 쓴다. 쓸 때마다 비운다.
@@ -356,6 +358,7 @@ pub async fn serve<F: Future>(
             }
             _ = interval.tick() => {
                 socket.tick_rcvbuf();
+                send_queue.set(out_rx.len() as f64);
                 let now = Instant::now();
                 for (addr, token) in table.remove_expired(now) {
                     socket.send_disconnect(addr, token).await;
