@@ -180,7 +180,7 @@
       "gridPos": {
         "x": 10,
         "y": 0,
-        "w": 7,
+        "w": 4,
         "h": 4
       },
       "datasource": {
@@ -215,8 +215,70 @@
             "uid": "prometheus"
           },
           "expr": "sum(increase(update_tick_gaps_total{job=\"x2\"}[5m]))",
+          "instant": true
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "wideLayout": false,
+        "text": {
+          "titleSize": 14,
+          "valueSize": 44
+        }
+      },
+      "description": "hub가 받아들인 한 entity의 연속한 두 `Update` 사이 공백이 2 tick을 넘은 횟수. 0이면 이양 동안 멈춘 entity가 없다."
+    },
+    {
+      "id": 18,
+      "type": "stat",
+      "title": "gw 송신",
+      "gridPos": {
+        "x": 14,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Mbits",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 50
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(data_packet_bytes_sent_total{job=\"x2\", process=\"gw\", link=\"client\"}[15s])) * 8 / 1e6",
           "instant": true,
-          "legendFormat": "최근 5분 · Update 사이 공백이 2 tick을 넘은 횟수 · 기준 0회"
+          "legendFormat": "최근 15초 · 기준 50 Mbps 미만"
         }
       ],
       "options": {
@@ -234,16 +296,16 @@
           "valueSize": 44
         }
       },
-      "description": "hub가 받아들인 한 entity의 연속한 두 `Update` 사이 공백이 2 tick을 넘은 횟수. 0이면 이양 동안 멈춘 entity가 없다."
+      "description": "gw가 클라이언트 쪽 링크로 보낸 Data 패킷의 바이트. ack만 담은 패킷과 IP·UDP 헤더는 빠진다. 50 Mbps는 Micro의 대역폭(ADR 0007)이다."
     },
     {
       "id": 5,
       "type": "stat",
       "title": "",
       "gridPos": {
-        "x": 17,
+        "x": 18,
         "y": 0,
-        "w": 7,
+        "w": 6,
         "h": 4
       },
       "datasource": {
@@ -267,6 +329,16 @@
         "overrides": []
       },
       "targets": [
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(clients{job=\"x2\"})",
+          "instant": true,
+          "legendFormat": "동접"
+        },
         {
           "refId": "A",
           "datasource": {
@@ -392,7 +464,7 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "sim tick 처리 시간 p99 · 구역 중 최댓값",
+      "title": "sim tick 처리 시간 p99",
       "gridPos": {
         "x": 10,
         "y": 4,
