@@ -144,9 +144,9 @@ class Environment:
             return [now, str(now)]
         if path == "query_range":  # 식마다 측정 구간의 시작에 한 점
             return [{"metric": {}, "values": [[params["start"], str(v)]]} for v in self.series.get(query, [])]
-        if query == "zone_bound":
+        if query.startswith("zone_bound"):
             return [{"metric": {"zone": "0", "edge": e}, "value": [0, v]} for e, v in (("x_min", "0"), ("x_max", "1000"), ("y_min", "0"), ("y_max", "1000"))]
-        if query == "zone_entities":
+        if query.startswith("zone_entities"):
             return [{"metric": {"zone": "0"}, "value": [0, "0"]}]
         return [{"metric": {}, "value": [params.get("time", self.prom_time()), str(v)]} for v in self.series.get(query, [])]
 
@@ -314,7 +314,7 @@ class RunTest(unittest.TestCase):
         real_query = runner.prometheus
 
         def prometheus(path, **params):
-            if params["query"] == "zone_bound":
+            if params["query"].startswith("zone_bound"):
                 return query(path, **params)
             return real_query(path, **params)
 

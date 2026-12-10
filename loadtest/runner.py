@@ -116,13 +116,21 @@ def instant(expr, at=None):
     return sample(expr, at)[1]
 
 
-def layout(at):
-    """소유 node가 있는 구역마다 번호, 범위, 구역별 entity 수."""
-    bounds = {}
-    for s in prometheus("query", query="zone_bound", time=at):
-        bounds.setdefault(int(s["metric"]["zone"]), {})[s["metric"]["edge"]] = float(s["value"][1])
-    counts = {int(s["metric"]["zone"]): int(float(s["value"][1])) for s in prometheus("query", query="zone_entities", time=at)}
-    return [{"id": z, "bounds": [b["x_min"], b["x_max"], b["y_min"], b["y_max"]], "entities": counts[z]} for z, b in sorted(bounds.items())]
+def layout():
+    """소유 node가 있는 구역마다 번호, 범위, 구역별 entity 수. hub의 구역 수(zones)와 같아질 때까지 다시 읽는다.
+    hub는 소유 변경을 정할 때 구역 수를 바꾸고 node는 from_tick부터 경계를 내서, 그 사이에는 둘이 어긋난다.
+    마지막 scrape가 3초보다 오래된 시계열은 뺀다. 은퇴한 node의 시계열이 Prometheus에 남는 때가 있다(X2-255)."""
+
+    def read():
+        live = "{0} and time() - timestamp({0}) < 3"
+        bounds = {}
+        for s in prometheus("query", query=live.format("zone_bound")):
+            bounds.setdefault(int(s["metric"]["zone"]), {})[s["metric"]["edge"]] = float(s["value"][1])
+        counts = {int(s["metric"]["zone"]): int(float(s["value"][1])) for s in prometheus("query", query=live.format("zone_entities"))}
+        zones = [{"id": z, "bounds": [b["x_min"], b["x_max"], b["y_min"], b["y_max"]], "entities": counts[z]} for z, b in sorted(bounds.items()) if z in counts]
+        return zones if len(zones) == instant("zones") else None
+
+    return until(read, "hub의 구역 수와 같은 구역 배치")
 
 
 def centers(n):
@@ -503,7 +511,7 @@ def run(args):
                     step["quantity"] = int(count)
             if declared.get("charts"):
                 step["series"] = {m: [[at(t), v] for t, v in chart(metrics[m]["expr"], begin, end) if math.isfinite(v)] for m in declared["charts"]}
-            zones = layout(end) if met else None
+            zones = layout() if met else None
             zones_log = json.loads(client.call("GET", "/zones"))
             event = EVENTS.get(words[0]) if words and met else None
             requester = "클라이언트"
