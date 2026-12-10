@@ -895,7 +895,6 @@ public partial class X2Client : MonoBehaviour
         }
     }
 
-    /// entity의 그림과 예측을 막는 몸을 함께 없앤다.
     void Forget(uint id)
     {
         if (entities.Remove(id, out var gone))
