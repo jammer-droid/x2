@@ -2,7 +2,8 @@
 //!
 //! 손실 프록시를 사이에 두고 클라이언트가 1–4조각짜리 메시지를 Fragment로 tick마다 하나씩 보낸다.
 //! 서버가 받은 메시지를 조각 수별로 세어 완성 비율을 찍고, 중복 전달과 깨진 바이트가 없는지 본다.
-//! 정상: 중복과 깨짐 0(아니면 exit 1). 완성 비율은 1–4조각에 0.44, 0.20, 0.09, 0.12 근처로,
+//! 정상: 기한까지 연결을 유지하고 조각 수마다 하나 이상 완성되며 중복과 깨짐은 0이다(아니면 exit 1).
+//! 완성 비율은 1–4조각에 0.44, 0.20, 0.09, 0.12 근처로,
 //! 찍히는 기대값보다 낮다. 조립이 없는 1조각도 낮으므로 차이는 손실이 아니라, 지연으로 순서가 뒤바뀌어
 //! 더 새 메시지가 먼저 오면 옛 메시지를 버리는 몫이다.
 
@@ -60,7 +61,7 @@ async fn main() -> Result<()> {
     let send_time = SEND_EVERY * TOTAL;
     let deadline = tokio::time::sleep(send_time + DRAIN);
     tokio::pin!(deadline);
-    loop {
+    let reached_deadline = loop {
         tokio::select! {
             event = server_events.recv() => match event {
                 Some(Event::Message { payload: msg, .. }) => {
@@ -77,12 +78,12 @@ async fn main() -> Result<()> {
                 Some(Event::LargeAcked { .. }) => {}
                 Some(Event::Disconnected { .. }) | None => {
                     println!("disconnected before the deadline");
-                    break;
+                    break false;
                 }
             },
-            _ = &mut deadline => break,
+            _ = &mut deadline => break true,
         }
-    }
+    };
 
     let per_size = TOTAL / SIZES.len() as u32;
     for (n, &done) in completed.iter().enumerate() {
@@ -95,8 +96,12 @@ async fn main() -> Result<()> {
     }
     println!("duplicates {duplicates}, corrupted {corrupted}");
 
-    // 완성 비율은 손실 난수와 group이 섞이는 정도에 따라 흔들려 찍기만 한다. 실패는 종료 코드로만 알린다.
-    if !(too_large_ok && duplicates == 0 && corrupted == 0) {
+    if !reached_deadline
+        || completed.contains(&0)
+        || !too_large_ok
+        || duplicates != 0
+        || corrupted != 0
+    {
         std::process::exit(1);
     }
     Ok(())
