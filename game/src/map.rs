@@ -203,25 +203,43 @@ pub fn spawns() -> Spawns {
 }
 
 fn spawns_for(grounds: &[HuntingGround]) -> Spawns {
-    let npcs = VILLAGES.iter().flat_map(|&(cx, cy)| {
-        [(-3, 0), (3, 0), (0, -3)].map(|(dx, dy)| {
-            let (x, y) = (cx + dx, cy + dy);
-            let npc = Npc {
-                home_x: x as f32,
-                home_y: y as f32,
-                ticks: 0,
-                seed: hash(x, y) | 1,
-                patrol: None,
-            };
-            spawn(
-                x,
-                y,
-                Player {
-                    kind: Some(Kind::Npc(npc)),
-                    ..Default::default()
-                },
-            )
-        })
+    let homes = VILLAGES
+        .iter()
+        .flat_map(|&(cx, cy)| [(-3, 0), (3, 0), (0, -3)].map(|(dx, dy)| (cx + dx, cy + dy)));
+    spawns_at(homes, grounds)
+}
+
+/// 부하 시험은 마을마다 광장의 걸을 수 있는 칸 100개를 NPC의 집으로 쓴다.
+pub fn crowd_spawns(map: &MapContent) -> Spawns {
+    let blocked = blocked_cells(map);
+    let homes = VILLAGES.iter().flat_map(|&(cx, cy)| {
+        (cy - PLAZA..=cy + PLAZA)
+            .flat_map(move |y| (cx - PLAZA..=cx + PLAZA).map(move |x| (x, y)))
+            .filter(|&(x, y)| !blocked[(y * map.width as i32 + x) as usize])
+            .take(100)
+    });
+    spawns_at(homes, &GROUNDS)
+}
+
+fn spawns_at(homes: impl Iterator<Item = (i32, i32)>, grounds: &[HuntingGround]) -> Spawns {
+    let npcs = homes.enumerate().map(|(i, (x, y))| {
+        let npc = Npc {
+            home_x: x as f32,
+            home_y: y as f32,
+            ticks: 0,
+            seed: hash(x, y) | 1,
+            patrol: None,
+        };
+        let mut s = spawn(
+            x,
+            y,
+            Player {
+                kind: Some(Kind::Npc(npc)),
+                ..Default::default()
+            },
+        );
+        s.nickname = format!("주민{}", i + 1);
+        s
     });
     let monsters = grounds.iter().flat_map(|g| {
         let (x0, y0, x1, y1) = g.bounds();
@@ -247,14 +265,7 @@ fn spawns_for(grounds: &[HuntingGround]) -> Spawns {
         })
     });
     Spawns {
-        spawns: npcs
-            .enumerate()
-            .map(|(i, mut npc)| {
-                npc.nickname = format!("주민{}", i + 1);
-                npc
-            })
-            .chain(monsters)
-            .collect(),
+        spawns: npcs.chain(monsters).collect(),
     }
 }
 
@@ -728,6 +739,41 @@ mod tests {
         }
     }
 
+    #[test]
+    fn crowd_spawns_have_100_distinct_walkable_residents_per_village() {
+        let mut counts = [0; VILLAGES.len()];
+        let mut tiles = std::collections::HashSet::new();
+        let mut names = std::collections::HashSet::new();
+        let mut monsters = Vec::new();
+        for s in crowd_spawns(&MAP).spawns {
+            match Player::decode(s.content.clone()).unwrap().kind.unwrap() {
+                Kind::Npc(_) => {
+                    let (x, y) = (s.x as i32, s.y as i32);
+                    let village = VILLAGES
+                        .iter()
+                        .position(|&(cx, cy)| {
+                            (x - cx).abs() <= VILLAGE && (y - cy).abs() <= VILLAGE
+                        })
+                        .unwrap();
+                    counts[village] += 1;
+                    assert!(!blocked(s.x, s.y) && tiles.insert((x, y)));
+                    assert!(s.nickname.starts_with("주민") && names.insert(s.nickname));
+                }
+                Kind::Monster(_) => monsters.push(s),
+                _ => panic!("unexpected spawn kind"),
+            }
+        }
+        assert_eq!(counts, [100; VILLAGES.len()]);
+        assert!(
+            monsters
+                .into_iter()
+                .eq(spawns().spawns.into_iter().filter(|s| matches!(
+                    Player::decode(s.content.clone()).unwrap().kind,
+                    Some(Kind::Monster(_))
+                )))
+        );
+    }
+
     /// spawn 목록의 모든 자리는 막힌 칸이 아니다.
     #[test]
     fn nothing_spawns_on_a_blocked_tile() {
@@ -770,10 +816,14 @@ mod tests {
     }
 
     #[test]
-    fn committed_spawn_list_is_generated() {
+    fn committed_spawn_lists_are_generated() {
         assert_eq!(
             include_bytes!("../../config/spawns.bin").as_slice(),
             spawns().encode_to_vec()
+        );
+        assert!(
+            include_bytes!("../../config/spawns-crowd.bin").as_slice()
+                == crowd_spawns(&MAP).encode_to_vec()
         );
     }
 

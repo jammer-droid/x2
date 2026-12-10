@@ -1,7 +1,8 @@
 """시나리오 파일(TOML)을 읽어 부하 시험 환경에서 실행하고 실행 디렉터리에 원본과 실행 요약을 남긴다.
 
 시나리오 파일의 꼴 · 예는 scenarios/*.toml이다. 실행기는 부하 시험 환경을 건드리기 전에 이 꼴을 검사한다(check).
-• name, question, kind, terms, [run]의 limits·initial·spawn은 실행 요약에 그대로 싣는다. [run]의 다른 키는 실행이 잰 값이 덮는다.
+• name, question, kind, terms, [run]의 limits·spawn은 실행 요약에 그대로 싣는다.
+  [run]의 선택 spawns는 config 아래 파일 이름(기본 spawns.bin)이다. 실행 요약의 initial에는 이 이름을 덧붙인다.
 • kind가 capacity면 실행한 단계마다 quantity(단계가 끝난 때의 전체 entity 수)를, answer에 last_pass와 first_failure를 더한다.
   실행은 처음 어긴 단계에서 멈추니 그 단계가 첫 위반이고 바로 앞 단계가 마지막 통과다.
 • [metrics.지표명]의 expr은 시계열 하나를 내는 PromQL이다. 대기 조건은 expr을 그때의 값으로 읽고, 측정값은
@@ -314,6 +315,10 @@ def check(scenario, source):
     실행 요약과 같은 선언은 lt.declaration이, 실행기만 읽는 키는 여기서 본다."""
     lt.declaration(scenario, source, lt.glossary())
     lt.fields(scenario, source, name=str)
+    if "spawns" in scenario["run"]:
+        name = scenario["run"]["spawns"]
+        lt.require(isinstance(name, str) and Path(name).name == name and (REPO / "config" / name).is_file(),
+                   "run.spawns", "config 아래에 있는 파일 이름이 필요하다")
     metrics, criteria = scenario["metrics"], scenario["criteria"]
     # 사건이 걸린 기준은 사건 전에 실패로 적을 수 없다(판정 불가).
     timeout = next((c for c, v in criteria.items() if metrics[v["metric"]]["expr"] == TIMEOUT and "event" not in v), None)
@@ -344,6 +349,7 @@ def check(scenario, source):
 def run(args):
     scenario = tomllib.loads(args.scenario.read_text(encoding="utf-8"))
     timeout = check(scenario, args.scenario.name)
+    spawns = scenario["run"].get("spawns", "spawns.bin")
     metrics, criteria = scenario["metrics"], scenario["criteria"]
     directory = REPO / "loadtest/runs" / f"{datetime.now():%y%m%d_%H%M}-{args.scenario.stem}"
     (directory / "logs").mkdir(parents=True)
@@ -352,7 +358,7 @@ def run(args):
     # 기본값은 배포 호스트(x2, x2-gw)의 값이다. colima를 다시 시작하면 VM 기본값(212,992)으로 돌아가 실행마다 넣는다.
     subprocess.run(["colima", "ssh", "--", "sudo", "sysctl", "-w", f"net.core.rmem_max={args.rmem_max}"], check=True, capture_output=True)
     subprocess.run([*COMPOSE, "down"], check=True, capture_output=True)
-    subprocess.run([*COMPOSE, "create"], check=True, capture_output=True)
+    subprocess.run([*COMPOSE, "create"], env={**os.environ, "SPAWNS": str(REPO / "config" / spawns)}, check=True, capture_output=True)
     subprocess.run([*COMPOSE, "start", "hub", "gw", "prometheus", "grafana", *(["controller"] if scenario.get("controller") else [])], check=True, capture_output=True)
     log = (directory / "logs/compose.log").open("w")
     logs = subprocess.Popen([*COMPOSE, "logs", "-f", "--no-color"], stdout=log, stderr=subprocess.STDOUT)
@@ -537,6 +543,7 @@ def run(args):
     summary = {
         "run": {
             **scenario["run"],
+            "initial": f"{scenario['run']['initial']} (spawn 목록: {spawns})",
             "name": scenario["name"],
             "start": datetime.fromtimestamp(t0).astimezone().isoformat(timespec="milliseconds"),
             "prometheus_offset_s": {"min": min(offsets), "max": max(offsets)},
