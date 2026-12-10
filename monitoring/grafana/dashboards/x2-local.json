@@ -29,7 +29,7 @@
         "iconColor": "orange",
         "titleFormat": "분할",
         "step": "1s",
-        "expr": "count(zone_bound{job=\"x2\", edge=\"x_min\"}) > count(zone_bound{job=\"x2\", edge=\"x_min\"} offset 2s)"
+        "expr": "zones{job=\"x2\", process=\"hub\"} > zones{job=\"x2\", process=\"hub\"} offset 2s"
       },
       {
         "name": "병합",
@@ -42,7 +42,7 @@
         "iconColor": "blue",
         "titleFormat": "병합",
         "step": "1s",
-        "expr": "count(zone_bound{job=\"x2\", edge=\"x_min\"}) < count(zone_bound{job=\"x2\", edge=\"x_min\"} offset 2s)"
+        "expr": "zones{job=\"x2\", process=\"hub\"} < zones{job=\"x2\", process=\"hub\"} offset 2s"
       }
     ]
   },
@@ -414,7 +414,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(zone_bound{job=\"x2\", edge=\"x_min\"})",
+          "expr": "zones{job=\"x2\", process=\"hub\"}",
           "instant": true,
           "legendFormat": "구역 수"
         },
@@ -424,7 +424,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(process_resident_memory_bytes{job=\"x2\", process=~\"node-.*\"}) - count(count by (process) (node_entities{job=\"x2\"}))",
+          "expr": "standby_nodes{job=\"x2\", process=\"hub\"}",
           "instant": true,
           "legendFormat": "대기 node 수"
         }

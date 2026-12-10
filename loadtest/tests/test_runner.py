@@ -196,6 +196,29 @@ class RunTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.env = Environment(Path(tmp.name), series={"zones": [1]})
 
+    def test_handed_off_zone_series_leaves_end_of_run_diagnostics(self):
+        counter = "prometheus_tsdb_out_of_order_samples_total"
+        bounds = 'zone_bound{edge="x_min"}'
+        query = self.env.prometheus
+
+        def prometheus(path, **params):
+            if params["query"] == f"timestamp({bounds}) and on() (count({bounds}) != on() zones)":
+                return [
+                    {"metric": {"zone": "0", "process": "node-1"}, "value": [params["time"], "99.5"]},
+                    {"metric": {"zone": "5", "process": "node-2"}, "value": [params["time"], "62.25"]},
+                ]
+            return query(path, **params)
+
+        metrics = f'# TYPE {counter} counter\n{counter}{{sample_type="float"}} 23\n{counter}{{sample_type="histogram"}} 2\n'
+        with mock.patch.object(self.env, "prometheus", prometheus), mock.patch.object(runner, "urlopen", return_value=io.BytesIO(metrics.encode())) as get:
+            summary, passed = self.summary(ONE_STEP)
+        self.assertTrue(passed)
+        self.assertEqual(summary["run"]["zone_bound_mismatch"], {
+            "series": [{"zone": "0", "process": "node-1", "last_sample": 99.5}, {"zone": "5", "process": "node-2", "last_sample": 62.25}],
+            counter: 25,
+        })
+        self.assertEqual(get.call_args.args[0], "http://127.0.0.1:9090/metrics")
+
     def test_small_spawn_requests_only_populated_centers(self):
         self.env.series.update({f'max(zone_bound{{edge="{axis}_max"}})': [1000] for axis in "xy"})
         self.summary(ONE_STEP.replace("map on", "spawn 3"))
