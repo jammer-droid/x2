@@ -57,7 +57,7 @@ from urllib.request import Request, urlopen
 
 REPO = Path(__file__).resolve().parents[1]
 COMPOSE = ["docker", "compose", "-f", str(REPO / "loadtest/compose.yaml")]
-PROMETHEUS = "http://127.0.0.1:9090/api/v1/"
+PROMETHEUS = "http://127.0.0.1:9090"
 OPS = {"=": operator.eq, "!=": operator.ne, "<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge}
 TIMEOUT = "elapsed > limit"
 EVENTS = {"split": "분할", "merge": "병합"}
@@ -91,7 +91,7 @@ def request_timeout(request):
 
 
 def prometheus(path, **params):
-    with request_timeout(params["query"]), urlopen(PROMETHEUS + path + "?" + urlencode(params), timeout=5) as r:
+    with request_timeout(params["query"]), urlopen(f"{PROMETHEUS}/api/v1/{path}?" + urlencode(params), timeout=5) as r:
         return json.load(r)["data"]["result"]
 
 
@@ -114,6 +114,19 @@ def sample(expr, at=None):
 
 def instant(expr, at=None):
     return sample(expr, at)[1]
+
+
+def zone_bound_mismatch(at):
+    bounds = 'zone_bound{edge="x_min"}'
+    samples = prometheus("query", query=f"timestamp({bounds}) and on() (count({bounds}) != on() zones)", time=at)
+    if not samples:
+        return None
+    series = [{"zone": s["metric"]["zone"], "process": s["metric"]["process"], "last_sample": float(s["value"][1])} for s in samples]
+    counter = "prometheus_tsdb_out_of_order_samples_total"
+    prefixes = (counter + "{").encode(), (counter + " ").encode()
+    with urlopen(f"{PROMETHEUS}/metrics", timeout=5) as response:
+        values = [float(line.split()[1]) for line in response if line.startswith(prefixes)]
+    return {"series": series, counter: sum(values) if values else None}
 
 
 def layout():
@@ -593,6 +606,7 @@ def run(args):
     if before:
         evidence.append(before)
     series = {}
+    mismatch = None
     for m, metric in metrics.items():
         if metric["expr"] == TIMEOUT:
             continue
@@ -602,6 +616,11 @@ def run(args):
             if not error:
                 raise
             break  # Prometheus가 응답하지 않아도 이미 얻은 결과로 리포트를 쓴다.
+    else:
+        try:
+            mismatch = zone_bound_mismatch(finished)
+        except OSError as e:
+            print(f"실행 끝의 구역 수 진단을 읽지 못했다: {e}", flush=True)
     (directory / "metrics.json").write_text(json.dumps(series), encoding="utf-8")
     for c, criterion in criteria.items():
         judged = results[c].values()
@@ -624,6 +643,7 @@ def run(args):
             "name": scenario["name"],
             "start": datetime.fromtimestamp(t0).astimezone().isoformat(timespec="milliseconds"),
             "prometheus_offset_s": {"min": min(offsets), "max": max(offsets)} if offsets else None,
+            **({"zone_bound_mismatch": mismatch} if mismatch else {}),
             "duration": math.ceil((finished - t0) * 10) / 10,
             "commit": commit,
             "vm": f"{vm['cpus']} CPU, {vm['memory'] / 2**30:g} GiB",
