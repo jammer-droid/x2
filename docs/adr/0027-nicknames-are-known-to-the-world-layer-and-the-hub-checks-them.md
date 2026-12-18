@@ -1,17 +1,16 @@
 # 닉네임은 월드 계층이 알고, hub가 겹침을 검사한다
 
-닉네임은 접속한 플레이어와 살아 있는 NPC 사이에서 겹치지 않아야 한다. 월드의 entity를 모두 보는 곳은 hub뿐이다. gw는 연결 목록 외의 상태를 갖지 않고(0008, 0012), node는 구역+halo만 안다(0022). 그래서 닉네임을 게임 상태가 아닌 `Spawn.nickname`에 싣고 hub가 검사한다. 월드 계층이 entity에 대해 아는 값에 닉네임이 더해진다.
+Status: active
 
-- hub는 클라이언트의 spawn 요청에서 앞뒤 공백을 자른 닉네임이 1~12자이고 등록된 닉네임과 겹치지 않는지 본다. 어기면 id를 매기지 않고 `SpawnRejected`로 이유를 답한다. 받아들이면 그때 등록하고, 소유 node가 없는 구역이라 쥐고 있는 요청도 등록한다. despawn하거나 쥔 요청을 버리면 지운다.
-- spawn 목록(0021)의 닉네임은 검사하지 않고 시작할 때 등록한다. NPC만 갖고 몬스터는 비어 있다.
-- 소유 node는 hub가 넘긴 닉네임을 게임의 spawn에 건네고, 게임이 게임 상태에 넣어 다른 상태와 같은 길로 퍼진다. 게임은 hub가 검사한 값만 받는다.
-- 0021에서 게임이 클라이언트의 spawn 요청에서 읽는 것은 종류에 캐릭터 스프라이트 번호가 더해진다. 번호는 클라이언트의 그림 목록 순서라 게임이 검사하지 않는다.
+닉네임은 접속한 플레이어와 살아 있는 NPC 전체에서 중복되지 않아야 한다. 월드 전체 entity를 보는 곳은 hub뿐이므로(gw는 상태가 없고 [0008](0008-scale-out-gw-behind-lb-hub-by-zone-sharding.md), node는 구역+halo만 안다 [0022](0022-node-holds-its-zone-and-halo-and-hub-picks-the-receivers.md)), 닉네임을 게임 상태(`Spawn.content`)가 아닌 월드 계층 `Spawn.nickname`에 싣고 hub가 길이·공백·중복을 검사해 위반 시 `SpawnRejected`로 거절한다. 월드 계층이 entity에 대해 아는 필드에 닉네임이 추가된다([0009](0009-world-layer-and-game-layer.md)).
 
 ## Considered Options
 
-- 게임 상태(`Spawn.content`)에만 싣기: hub는 내용을 풀지 않고(0013) node는 자기 구역+halo만 봐서, 겹침을 볼 곳이 없다.
-- 검사하지 않기: 같은 닉네임의 플레이어 둘을 화면에서 구별할 수 없다.
+- `Spawn.content` 안에만 보관: hub가 내용을 풀지 않고 node는 전역 시야가 없어 중복을 검사할 곳이 없다.
+- 중복 허용: 화면에서 같은 닉네임의 플레이어를 구별할 수 없다.
 
 ## Consequences
 
-- 닉네임은 게임 상태에 실려 플레이어와 NPC마다 tick마다 나간다. 12자로 자르는 것이 그 크기의 상한이다.
+- 초기 spawn 목록([0021](0021-game-spawns-come-from-a-file-hub-reads-at-start.md))의 NPC 닉네임도 hub 시작 시 등록하며, despawn 시 해제한다.
+- 검사 통과 후 소유 node가 닉네임을 게임 상태에 실어 전파하므로 길이 상한이 매 tick 전송 크기를 제한한다.
+- 클라이언트 `Spawn`에서 게임이 읽는 항목에 캐릭터 스프라이트 번호가 추가되며([0021](0021-game-spawns-come-from-a-file-hub-reads-at-start.md)), 클라이언트 그림 목록 순서라 게임은 값을 별도 검사하지 않는다.

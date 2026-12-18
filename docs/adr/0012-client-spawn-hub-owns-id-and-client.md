@@ -1,19 +1,19 @@
 # spawn은 클라이언트가 요청하고, hub가 id와 spawn한 클라이언트를 기록한다
 
-실제 게임에서 entity는 클라이언트의 로그인 같은 사건으로 생긴다. 그래서 node가 붙을 때 entity를 만들지 않고, 클라이언트가 위치를 담아 spawn을 요청한다. 요청은 gw를 거쳐 hub로 가고, hub가 id를 매긴 뒤 그 위치를 담은 구역의 소유 node에 넘긴다. 소유 node는 게임 상태를 만든다. hub는 entity마다 spawn한 클라이언트(gw, gw가 매긴 클라이언트 번호)를 적어 두고, 그 클라이언트나 gw가 끊기면 entity를 despawn한다.
+Status: amended by 0021, 0030
 
-gw는 클라이언트 메시지를 `FromClient { client, payload }`로 감싸 넘기고, 클라이언트가 끊기면 `ClientLeft { client }`를 보낸다. hub가 한 클라이언트에 보낼 것은 `ToClient { client, payload }`로 감싸고, gw는 이 엔벨로프만 풀어 그 클라이언트에 보낸다. gw는 payload를 풀지 않고 연결 목록 외의 상태를 갖지 않는다(0008).
+entity는 node 접속 시점이 아니라 spawn 요청으로 생성한다. 클라이언트가 위치를 담아 요청하면 gw는 `FromClient`로 감싸 풀지 않고 넘기고, hub가 entity id와 요청 클라이언트(`gw`, `client`)를 기록한 뒤 해당 구역의 소유 node로 전달해 게임 상태를 만든다. 그 클라이언트나 gw가 끊기면 hub가 entity를 despawn한다. hub가 특정 클라이언트에 보내는 메시지는 `ToClient`로 감싸 gw가 연결 목록 외의 상태를 갖지 않게 한다([0008](0008-scale-out-gw-behind-lb-hub-by-zone-sharding.md)).
+
+게임 초기 spawn 파일은 [0021](0021-game-spawns-come-from-a-file-hub-reads-at-start.md), 실행 중 `step`의 spawn/자기 despawn은 [0030](0030-step-requests-spawn-and-self-despawn-through-the-hub.md)에서 확장됐다.
 
 ## Considered Options
 
-- node가 붙을 때 자기 구역에 spawn: entity가 구역을 넘어가 있는 동안 node를 재시작하면 같은 entity를 또 만든다. join과 spawn은 다른 사건이다.
-- id에 구역 번호나 node id를 담기: entity가 구역에 묶인다. 재시작한 node가 순번을 0부터 세면 살아 있는 entity와 id가 겹친다. spawn이 어차피 hub를 거치므로 hub가 매기면 추가 왕복이 없다.
-- gw가 클라이언트별 entity 목록을 갖기: gw가 상태를 가져 로드밸런서 뒤에 아무렇게나 늘릴 수 없고, gw가 죽으면 지울 entity를 모른다.
-- 소유 node가 없는 구역으로 온 spawn을 버리거나 거절을 알리기: 서버를 띄운 뒤 node가 구역을 맡기 전마다 일어나고, 클라이언트마다 다시 요청하는 처리가 필요하다.
+- node 접속 시 자기 구역에 spawn: entity가 이동한 뒤 node가 재시작하면 중복 생성된다.
+- id에 구역 번호·node id 포함: entity가 구역에 묶이고 재시작한 node의 순번 충돌 위험이 생긴다.
+- gw가 클라이언트별 entity 목록 보관: gw에 상태가 생겨 로드밸런서 뒤 수평 확장이 깨지고, gw 장애 시 정리 대상이 유실된다.
 
 ## Consequences
 
-- hub는 entity table에 없는 id의 `Update`를 버린다. despawn된 entity의 늦은 `Update`가 entity를 되살리지 않는다.
-- 소유 node가 없는 구역으로 온 spawn은 hub가 요청만 쥐고 있다가 소유 node가 정해지면 넘긴다. id를 매기고 `Spawned`를 보내는 것도 그때다. hub는 게임 상태를 만들 수 없어, 먼저 entity table에 적으면 게임 상태가 빈 entity가 `Welcome` 스냅샷에 실린다. 요청한 클라이언트나 gw가 끊기면 쥔 요청을 버린다.
-- 이양이 정해진 구역으로 온 spawn은 from_tick 전이어도 새 소유 node에 넘긴다(0010). 옛 소유 node에 넘기면, 그 node의 마지막 tick 뒤에 닿은 spawn은 어느 node도 움직이지 않는다.
-- id는 hub 하나 안에서만 유일하다. hub를 샤딩할 때 hub 사이의 id를 정한다(0008).
+- hub는 entity table에 없는 id의 `Update`를 버려 despawn된 entity가 늦은 패킷으로 되살아나지 않게 한다.
+- 소유 node가 없는 구역으로 온 spawn은 hub가 대기시켜 소유 node가 정해진 뒤 id를 매기고 넘긴다(hub는 게임 상태를 만들 수 없어 미리 entity table에 올리면 빈 게임 상태가 `Welcome` 스냅샷에 실린다). 이양이 예정된 구역의 spawn은 새 소유 node로 보낸다([0010](0010-zone-handoff-at-a-future-tick.md)).
+- id 유일성은 단일 hub 범위이며, hub 샤딩 시 별도 규약을 정한다([0008](0008-scale-out-gw-behind-lb-hub-by-zone-sharding.md)).

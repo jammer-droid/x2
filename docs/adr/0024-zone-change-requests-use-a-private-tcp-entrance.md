@@ -1,13 +1,14 @@
 # 구역 배치를 바꾸는 요청은 hub의 사설 TCP 입구에서만 받는다
 
-0020의 요청 경로와 거절 처리를 바꾼다. 게임 클라이언트를 운영자와 구별할 인증이 없고 gw는 payload를 풀지 않는다(0012). hub는 `FromClient`의 `Split`, `Merge`, `Replace`를 버리고, 사설 운영자 입구로 받은 것만 처리한다. 입구에 닿으면 운영자다. 운영 환경에서는 Tailscale로만 열고 부하 시험에서는 호스트에서만 닿게 한다.
+Status: amended by 0025
 
-- 운영은 게임 경로 밖이라 UDP 대신 0002의 TCP frame을 쓴다. 연결 수가 적어 긴 idle을 두고 heartbeat를 요구하지 않는다.
-- 받지 않은 이유는 로그로만 남기지 않고 `RequestRejected`로 요청한 연결에 답한다. hub는 운영자가 붙을 때와 구역 배치가 바뀔 때 `ZoneLayout`을 운영자 연결에도 보낸다. 배치를 바꾸는 쪽이 운영자라, 붙을 때 받지 않으면 첫 요청을 정할 대기 node 수를 알 길이 없다. 게임 클라이언트는 전처럼 gw에서 배치를 받아 그린다.
+게임 클라이언트와 운영자를 구분할 인증이 없고 gw는 payload를 풀지 않으므로([0012](0012-client-spawn-hub-owns-id-and-client.md)), [0020](0020-zone-layout-changes-at-one-tick-and-new-zones-take-new-nodes.md)의 클라이언트 경유 `Split`/`Merge` 요청을 폐기한다. hub는 게임 경로 밖의 사설 TCP 입구(운영 환경은 Tailscale, 부하 시험은 로컬 전용)로 들어온 `Split`/`Merge`/`Replace`만 처리하고, 거절 사유는 `RequestRejected`로 회신하며 접속·변경 시 `ZoneLayout`을 내려보낸다.
 
-## 구역 배정과 대기 node
+함께 [0010](0010-zone-handoff-at-a-future-tick.md)·[0020](0020-zone-layout-changes-at-one-tick-and-new-zones-take-new-nodes.md)의 구역 번호별 node 설정과 join 기반 교체를 폐기하고 **대기 node 동적 배정**으로 바꾼다. node는 구역 번호 없이 `Join`해 대기하고, hub가 소유 node 없는 구역이나 `Split`/`Merge`/`Replace`로 생길 구역에 대기 node를 배정한다. 필요한 대기 node가 모자라면 요청을 거절해 반쪽짜리 배치를 만들지 않는다.
 
-node는 구역 번호 없이 `Join`하고 hub가 `Welcome`으로 구역 번호와 범위를 정해 줄 때까지 기다린다. hub는 소유 node가 없는 구역을 작은 번호부터 먼저 붙은 대기 node에 준다. 0009가 피한 timeout 전 재접속도 거절하지 않고 기다릴 수 있다. hub가 다시 뜨면 entity table과 함께 바뀐 구역 배치를 버리고 설정의 배치부터 시작한다.
+구역을 넘기고 종료한 node를 채우는 방식은 [0025](0025-hub-fills-standby-nodes-through-process-compose.md)로 대체됐다.
 
-- 0010의 join으로 시작하는 교체와 `node-spare` 대신 운영자가 구역 번호로 `Replace`를 요청한다. 분할은 대기 node 둘, 병합과 교체는 하나가 있어야 받는다. 모자라면 생길 구역을 만들지 않아 분할 선을 미리 정하지 않는다. 배정된 node가 `Welcome`을 받다가 끊기면 다음 대기 node가 잇는다.
-- 0020의 구역 번호별 node 설정은 두지 않는다. 구역 번호는 재사용하지 않지만 node는 어느 구역이든 받을 수 있다. 구역을 넘긴 프로세스는 끝내 앞 구역의 상태를 버리고 supervisor가 새 프로세스를 띄운다. 대기 node 수가 바뀌면 `ZoneLayout`으로 알린다.
+## Consequences
+
+- 운영 제어는 게임 경로 밖이라 UDP heartbeat 없이 [0002](0002-net-common-interface.md)의 TCP frame을 쓴다.
+- 구역 번호별 node 설정 파일이 없어져 어느 대기 node나 임의 구역을 맡을 수 있고, hub 재시작 시 변경된 구역 배치는 버리고 초기 설정 배치부터 시작한다.

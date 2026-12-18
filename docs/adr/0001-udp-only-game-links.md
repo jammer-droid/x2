@@ -1,7 +1,9 @@
 # 게임 경로는 UDP만 쓴다
 
-클라이언트↔gw, gw↔hub, hub↔node는 모두 UDP로 통신하고, ack·재전송·순서 보장은 rnet에서 만든 신뢰 계층을 직접 쓴다. 실시간 게임 서버라 메시지마다 전달 방식을 골라야 하기 때문이다. 상태 스냅샷은 손실되면 다음 것이 앞지르면 되는데, TCP는 패킷 하나가 손실되면 뒤의 스트림 전체가 막힌다(head-of-line blocking). TCP는 외부 백엔드(HTTP)처럼 게임 경로 밖에서만 쓴다.
+Status: active
+
+클라이언트↔gw, gw↔hub, hub↔node는 모두 UDP로 통신하고, ack·재전송·순서 보장은 자체 신뢰 계층을 쓴다. 실시간 게임 서버는 메시지마다 전달 방식을 골라야 하며, 상태 스냅샷이 손실돼도 다음 스냅샷이 앞지르면 되는데 TCP는 head-of-line blocking으로 뒤 스트림 전체를 막는다. TCP는 운영자 입구([0024](0024-zone-change-requests-use-a-private-tcp-entrance.md))나 외부 HTTP처럼 게임 경로 밖에서만 쓴다.
 
 ## Consequences
 
-- TCP가 공짜로 주던 것을 직접 만든다. `MAX_MESSAGE_LEN`(UDP 패킷 하나에 들어가는 메시지 크기)을 넘는 메시지의 분할·재조립(node 구독 초기 스냅샷, handoff 상태 전송), 송신 속도 제어, 연결 수립이다.
+- 큰 메시지 분할·재조립, 송신 제어, 연결 수립 등 TCP가 기본 제공하는 기능을 직접 구현한다([0004](0004-udp-links.md), [0005](0005-stateless-handshake.md)).

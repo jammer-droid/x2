@@ -1,20 +1,18 @@
 # `step`은 entity마다 돌고, tick이 시작할 때의 월드를 읽어 자기 entity만 쓴다
 
-visualizer 게임이 플레이어와 보스로 바뀌면 entity가 다른 entity를 봐야 하고, 그 위에서 만들 게임들도 같은 인터페이스를 쓴다(0009). 게임들이 함께 쓰는 기반은 `Game` 인터페이스와 월드 계층이 게임에 주는 것까지로 한다. 월드 계층은 지금처럼 맡은 구역 안 entity마다 `step`을 부르고, 모든 entity를 읽는 월드 뷰를 함께 넘긴다. 월드 뷰는 tick이 시작할 때의 상태이고, 한 점에서 반경 안에 있는 entity를 찾아 준다. 위치는 월드 계층이 아는 것이어서 이웃 찾기를 월드 계층에 둔다. `step`이 쓰는 것은 자기 entity뿐이다. 다른 entity에 미치는 효과는 받는 쪽이 상대의 상태를 읽어 자기에게 적용한다. 권한 node만 entity를 움직인다는 규칙(0010)이 그대로여서, 권한 node가 다른 entity끼리도 새 메시지 없이 상호작용한다.
+Status: amended by 0014, 0023, 0030
 
-spawn 요청은 게임이 정하는 내용을 bytes로 싣고, 월드 계층은 `Update.state`처럼 풀지 않고 나른다. entity의 종류는 게임 상태 안에 둔다.
+월드 계층은 맡은 구역의 entity마다 `Game::step`을 호출하며, tick 시작 시점의 읽기 전용 월드 뷰(위치 기반 반경 조회 포함)를 넘긴다. `step`은 자기 entity만 수정하므로 권한 node만 entity를 쓴다는 규칙([0010](0010-zone-handoff-at-a-future-tick.md))과 순회 순서 독립성이 유지된다. spawn 요청 내용(`bytes`)과 entity 종류 역시 게임 상태 안에 두고 월드 계층은 풀지 않는다([0009](0009-world-layer-and-game-layer.md)).
+
+클라이언트 입력 경로는 [0014](0014-input-is-direction-state-sent-every-tick.md)·[0018](0018-input-carries-its-tick-and-overlaps-recent-ticks.md)에서, 공격·피해 같은 1회성 상호작용은 [0023](0023-one-time-events-go-as-entity-messages-and-results-spread-in-game-state.md)의 entity 메시지로, 실행 중 spawn·자기 despawn 출력(`StepOutput`)은 [0030](0030-step-requests-spawn-and-self-despawn-through-the-hub.md)에서 보완됐다.
 
 ## Considered Options
 
-- 구역 단위 `step`(게임이 맡은 entity 전체를 받아 직접 돈다): 무리 전체를 한 번에 보는 계산을 할 수 있지만 게임마다 순회와 이웃 찾기를 다시 짠다. 필요해지면 entity별 `step` 위에 얹을 수 있고, 반대로 가려면 게임을 다시 쓴다.
-- 전투나 AI 같은 공용 게임 기능을 담는 세 번째 계층: 게임이 하나뿐일 때 나누면 경계를 짐작으로 정하게 된다(0009의 crate와 같다).
-- entity 사이 메시지(효과를 상대의 권한 node로 보낸다): 거래나 줍기처럼 정확히 한 번이어야 하는 일에 필요하다. visualizer 게임의 효과는 모두 지속 효과여서 그런 일이 생길 때 만든다. 공격이 생겨 0023이 만들었다.
-- 클라이언트 입력을 권한 node로 전달: entity가 경계를 넘는 중이나 이양 중에 온 입력을 어느 node가 받을지 정해야 한다. visualizer 게임은 node 안의 봇이 플레이어를 움직인다.
+- 구역 단위 `step`(전체 entity를 게임에 한꺼번에 전달): 게임마다 순회와 공간 조회를 중복 구현하게 된다.
+- 전투·AI 공용 중간 계층 신설: 게임이 하나일 때 경계를 추측으로 나누면 불필요한 추상화가 된다.
 
 ## Consequences
 
-- 도는 순서가 결과를 바꾸지 않는다.
-- 경계 너머 entity의 상태는 `Update`가 닿는 만큼 늦고, Unreliable인 `Update`를 잃으면 그 tick의 효과를 놓친다.
-- node에 주변 entity만 보내게 되어도(0009) 게임이 읽는 반경만큼은 경계 너머 entity를 보내야 한다.
-- `step` 비용은 반경 조회에서 나오고, 그 node가 맡은 구역의 entity 수와 밀집도에 따라 는다. 분할로 구역이 줄면 그 node의 sim tick 처리 시간이 준다.
-- 플레이어의 게임 상태는 목표 지점을 가지고, `step`은 목표를 정하는 부분과 목표로 움직이는 부분으로 나뉜다. 입력이 생기면 목표를 정하는 부분만 바뀐다.
+- `step` 순회 순서가 시뮬레이션 결과를 바꾸지 않는다.
+- 경계 너머 entity 상태는 ghost 전파([0022](0022-node-holds-its-zone-and-halo-and-hub-picks-the-receivers.md))만큼 지연되므로, 지속 효과는 월드 뷰 읽기로 처리하되 1회성 사건은 entity 메시지를 쓴다([0023](0023-one-time-events-go-as-entity-messages-and-results-spread-in-game-state.md)).
+- `step` 비용은 구역 entity 수와 반경 조회 밀집도에 비례하므로 구역 분할이 sim tick 처리 시간을 줄인다.
