@@ -33,7 +33,7 @@
   "panels": [
     {
       "type": "stat",
-      "title": "프로세스 수 (정상: x2는 hub 1, gw 1, node 2 / x2-gw는 gw 1)",
+      "title": "프로세스 수 (정상: x2는 hub 1, gw 1, node 2)",
       "gridPos": { "x": 0, "y": 0, "w": 8, "h": 6 },
       "datasource": { "type": "prometheus", "uid": "grafanacloud-prom" },
       "targets": [

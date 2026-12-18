@@ -64,7 +64,7 @@ unit = "개/초"
 aggregation = "평균"
 target = "봇 발생기"
 
-# 메시지를 실은 Data 패킷의 바이트다. ack만 담은 패킷은 빠진다. Micro의 50 Mbps(ADR 0007)와 견준다.
+# 메시지를 실은 Data 패킷의 바이트다. ack만 담은 패킷은 빠진다.
 [metrics."gw 송신"]
 expr = 'sum(rate(data_packet_bytes_sent_total{process="gw",link="client"}[$window])) * 8 / 1e6'
 unit = "Mbps"

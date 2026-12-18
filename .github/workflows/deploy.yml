@@ -1,4 +1,4 @@
-# release 브랜치에 push하면 hub·gw·node를 aarch64와 x86_64로 빌드해 deploy/hosts의 호스트들에 배포한다.
+# release 브랜치에 push하면 hub·gw·node를 aarch64로 빌드해 deploy/hosts의 호스트들에 배포한다.
 name: deploy
 
 on:
@@ -10,19 +10,14 @@ concurrency: deploy
 
 jobs:
   build:
-    strategy:
-      matrix:
-        include: # arch는 호스트의 uname -m. ship.sh가 target/linux-<arch>에서 고른다.
-          - { runner: ubuntu-24.04-arm, arch: aarch64 }
-          - { runner: ubuntu-24.04, arch: x86_64 }
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --bin hub --bin gw --bin node
       - uses: actions/upload-artifact@v7
         with:
-          name: linux-${{ matrix.arch }}
+          name: linux-aarch64
           path: |
             target/release/hub
             target/release/gw
