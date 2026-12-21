@@ -44,8 +44,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          pattern: linux-*
-          path: target # 아티팩트마다 target/<이름>
+          name: linux-aarch64
+          path: target/linux-aarch64
       - run: echo "HOSTS=$(ls deploy/hosts | sed "s/\$/$DOMAIN/" | paste -sd, -)" >>"$GITHUB_ENV"
       - uses: tailscale/github-action@v4
         with:
