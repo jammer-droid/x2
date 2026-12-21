@@ -56,6 +56,7 @@ flowchart LR
 | [클라이언트 빌드](docs/guide/client-build.md) | 네이티브 플러그인을 바꿨을 때, macOS 앱을 만들 때 |
 | [클라이언트 HTTP 조작](docs/guide/agent-control-api.md) | 화면 대신 요청으로 로그인·이동·상태 확인을 할 때 |
 | [부하 테스트](loadtest/README.md) | 컨테이너로 분할/병합을 테스트할 때 |
+| [벤치마크·트러블슈팅](docs/benchmarks/README.md) | 성능 개선 수치와 트러블슈팅 기록을 볼 때 |
 | [배포](docs/guide/deploy.md) | 운영 호스트에 배포할 때, 운영 TUI에 붙을 때 |
 | [모니터링](docs/guide/monitoring.md) | 운영 로그·지표를 볼 때, 로컬 지표 화면을 띄울 때 |
 | [호스트 로그](deploy/JOURNALD.md) | 운영 호스트에서 서비스 로그를 직접 볼 때 |

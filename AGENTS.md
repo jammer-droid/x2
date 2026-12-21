@@ -12,4 +12,5 @@ Aim for the state where **nothing is left to remove**. Put effort where the curr
 - Issues: Linear team `X2` via the Linear MCP tools. See `docs/agents/issue-tracker.md`.
 - Triage labels: see `docs/agents/triage-labels.md`.
 - Domain docs: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
+- Human-facing docs (`README.md`, `docs/benchmarks/README.md`): see `docs/agents/human-docs.md`.
 - Running, building, deploying, observing: follow the matching guide in the `README.md` task table (`작업별 문서`).

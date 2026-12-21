@@ -118,6 +118,14 @@ _Avoid_: frame 번호, sequence
 net이 재전송, heartbeat, timeout을 처리하는 독립 주기.
 _Avoid_: 송신 tick
 
+**배치 flush**:
+hub와 gw가 깨어날 때 쌓인 이벤트를 한꺼번에 처리한 뒤 peer마다 flush를 한 번만 호출해 메시지를 datagram으로 묶어 보내는 방식.
+_Avoid_: 이벤트 묶음 끝 flush, 묶음 전송
+
+**엔벨로프 헤드**:
+`Update`·`EntityState`·`FromClient`·`ToClient`·`ToClients`처럼 하위 바이트를 감싸는 메시지의 앞부분. `encode_head`로 헤드만 먼저 쓰고 본문을 뒤에 이어 재인코딩·복사를 줄인다.
+_Avoid_: 머리, 엔벨로프 머리
+
 **클라이언트 세션**:
 클라이언트 하나가 gw에 붙어 hub 시계를 맞추고 spawn·입력·메시지·상태를 주고받는 단위.
 _Avoid_: 커넥션
