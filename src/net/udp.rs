@@ -271,7 +271,9 @@ fn recvmmsg(
     let mut msgs: [libc::mmsghdr; RECVMMSG_BATCH] = unsafe { std::mem::zeroed() };
     for (i, slot) in buf
         .spare_capacity_mut()
-        .chunks_exact_mut(MAX_PACKET_SIZE)
+        .as_chunks_mut::<MAX_PACKET_SIZE>()
+        .0
+        .iter_mut()
         .take(RECVMMSG_BATCH)
         .enumerate()
     {
