@@ -1,7 +1,7 @@
 # x2 호스트 hub 설정. 키는 src/bin/hub.rs의 Config
 node_addr = "127.0.0.1:9001" # node가 붙는 bind 주소
 gw_addr = "127.0.0.1:9002"   # gw가 붙는 bind 주소
-operator_addr = "x2.tail16e0fc.ts.net:9004" # Tailscale 주소에만 운영자 TCP 입구를 연다.
+operator_addr = "127.0.0.1:9004" # 호스트 loopback에만 운영자 TCP 입구를 연다(SSH 터널로 접근).
 spawns = "/opt/x2/config/spawns.bin" # 시작할 때 읽을 spawn 목록 파일. ship.sh가 config/spawns.bin을 설치한다
 
 # 대기 node를 채울 process-compose(docs/adr/0025). 토큰은 process-compose와 같은 PC_API_TOKEN_PATH를 읽는다.

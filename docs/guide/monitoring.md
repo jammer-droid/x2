@@ -7,11 +7,11 @@ x2 VM의 로그와 지표는 Grafana Cloud(Free)에서 확인한다.
 ```
 x2 VM ── Alloy ──▶ Grafana Cloud ─┬─ Loki       (로그)
                                   ├─ Prometheus (지표)
-                                  └─ Grafana    (화면: x2.grafana.net)
+                                  └─ Grafana    (화면: <stack>.grafana.net)
 ```
 
 - **Alloy**: x2에서 실행되는 로그/지표 수집기. journald의 로그와 `/proc`의 지표를 모아 Grafana Cloud로 보낸다.(outbound only, Grafana Cloud Access Policy 적용된 토큰 사용)
-- **설정 파일**: `deploy/alloy/config.alloy`. `release` 브랜치에 push하면 `deploy/ship.sh`가 `deploy/hosts`의 호스트마다 설치한다.
+- **설정 파일**: `deploy/alloy/config.alloy`. `release` 브랜치에 push하면 `deploy/ship.sh`가 `deploy/hosts`의 호스트마다 설치한다. 엔드포인트 URL과 `username`은 호스트의 `/etc/x2/grafana-cloud.env`에서 환경변수로 주입한다.
 - **토큰**: Alloy가 Grafana Cloud에 쓰기 작업을 할 때 쓰는 토큰이다. 쓰기 권한만 있으며, 토큰은 발급할 때 한 번만 값을 보여주기 때문에 잃어버리면 access policy에서 새로 발급해 사용한다.
 
 ## Loki: 로그
@@ -31,7 +31,7 @@ x2 VM ── Alloy ──▶ Grafana Cloud ─┬─ Loki       (로그)
 
 ## 확인하는 곳
 
-- Grafana(`x2.grafana.net`) → **Explore**에서 data source를 고른다.
+- Grafana(`<stack>.grafana.net`) → **Explore**에서 data source를 고른다.
   - 로그: `grafanacloud-…-logs`
   - 지표: `grafanacloud-…-prom`
   - 사용량: `grafanacloud-usage`

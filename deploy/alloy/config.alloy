@@ -1,5 +1,5 @@
 // x2 호스트들의 Alloy 설정. journald의 x2 유닛 로그는 Grafana Cloud Loki로, 호스트와 hub·gw·node 지표는 Prometheus로 보낸다.
-// 토큰은 alloy.service.d/token.conf의 LoadCredential이 $CREDENTIALS_DIRECTORY에 넣어 준다.
+// 토큰과 엔드포인트 설정은 alloy.service.d/token.conf의 LoadCredential·EnvironmentFile이 주입한다.
 
 loki.source.journal "x2" {
   matches    = "_SYSTEMD_UNIT=x2.service"
@@ -34,10 +34,10 @@ loki.process "x2" {
 
 loki.write "grafana_cloud" {
   endpoint {
-    url = "https://logs-prod-030.grafana.net/loki/api/v1/push"
+    url = sys.env("GRAFANA_LOKI_URL")
 
     basic_auth {
-      username      = "1904673"
+      username      = sys.env("GRAFANA_LOKI_USER")
       password_file = sys.env("CREDENTIALS_DIRECTORY") + "/grafana-cloud-token"
     }
   }
@@ -66,10 +66,10 @@ prometheus.scrape "x2" {
 
 prometheus.remote_write "grafana_cloud" {
   endpoint {
-    url = "https://prometheus-prod-49-prod-ap-northeast-0.grafana.net/api/prom/push"
+    url = sys.env("GRAFANA_PROM_URL")
 
     basic_auth {
-      username      = "3818013"
+      username      = sys.env("GRAFANA_PROM_USER")
       password_file = sys.env("CREDENTIALS_DIRECTORY") + "/grafana-cloud-token"
     }
   }

@@ -4,7 +4,7 @@
 # 이름 순서로 돌아 hub가 있는 x2가 먼저 재시작된다. gw는 끊긴 hub에 다시 붙지 않으므로 다른 호스트의 gw는 그 뒤에 재시작돼야 한다.
 # ~/x2에는 journald 가이드와, 실행 중인 설정을 가리키는 링크를 둔다.
 # 사용: DOMAIN=<호스트 이름 뒤에 붙일 tailnet 도메인, 기본 없음> deploy/ship.sh
-# 전제: 각 호스트의 /etc/x2/pc-token (deploy/attach.sh 참고), /etc/x2/grafana-cloud-token (Grafana Cloud access policy 토큰),
+# 전제: 각 호스트의 /etc/x2/pc-token (deploy/attach.sh 참고), /etc/x2/grafana-cloud-token (Grafana Cloud access policy 토큰), /etc/x2/grafana-cloud.env (GRAFANA_LOKI_URL·GRAFANA_LOKI_USER·GRAFANA_PROM_URL·GRAFANA_PROM_USER),
 #   Alloy. Alloy는 처음 한 번 설치한다(https://grafana.com/docs/alloy/latest/set-up/install/linux/):
 #   apt.grafana.com 저장소를 더하고 sudo apt-get install alloy
 #   sudo usermod -aG adm,systemd-journal alloy   # 이 그룹이 없으면 journald를 오류 없이 못 읽는다

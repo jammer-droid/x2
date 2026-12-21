@@ -39,7 +39,7 @@ jobs:
       contents: read
       id-token: write # Tailscale workload identity federation
     env:
-      DOMAIN: .tail16e0fc.ts.net
+      DOMAIN: ${{ vars.TS_DOMAIN }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
