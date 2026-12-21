@@ -13,4 +13,4 @@ Status: active
 
 - `hub` bind 주소와 `gw`·`node`가 찾는 `hub` 주소는 설정으로 받아, 추후 앞단 OCI NLB나 별도 public `gw`로 전환해도 코드 변경이 없다.
 - `gw`는 `hub` 상태를 클라이언트마다 보내므로 총 송신 대역이 `gw` 호스트 인터넷 대역 상한 안에 들어야 한다([0031](0031-clients-get-game-state-in-their-interest-range-and-hub-picks-the-receivers.md)의 관심 범위 도입 배경).
-- 현재 호스트 방화벽은 `gw` UDP `9003`과 관리 포트(SSH·운영자 TCP `9004`)를 공인으로 열지 않는다.
+- 현재 호스트 방화벽은 `gw` UDP `9003`과 관리 포트(SSH)를 공인으로 열지 않으며, 운영자 TCP `9004`는 loopback에만 바인딩한다.
