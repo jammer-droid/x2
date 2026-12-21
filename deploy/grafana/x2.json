@@ -33,7 +33,7 @@
   "panels": [
     {
       "type": "stat",
-      "title": "프로세스 수 (정상: x2는 hub 1, gw 1, node 2)",
+      "title": "프로세스 수 (역할별)",
       "gridPos": { "x": 0, "y": 0, "w": 8, "h": 6 },
       "datasource": { "type": "prometheus", "uid": "grafanacloud-prom" },
       "targets": [
@@ -52,9 +52,30 @@
       }
     },
     {
+      "type": "stat",
+      "title": "경고·오류 로그 수 (WARN/ERROR)",
+      "gridPos": { "x": 8, "y": 0, "w": 5, "h": 6 },
+      "datasource": { "type": "loki", "uid": "grafanacloud-logs" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(count_over_time({instance=~\"$instance\", process=~\"$process\"} |~ \" (WARN|ERROR) |launch nodes failed|read process-compose token failed\" [$__range])) or vector(0)",
+          "instant": true
+        }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "none" },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "0",
+          "decimals": 0,
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] }
+        }
+      }
+    },
+    {
       "type": "timeseries",
       "title": "시작 횟수 (process별, 로그 기준)",
-      "gridPos": { "x": 8, "y": 0, "w": 16, "h": 6 },
+      "gridPos": { "x": 13, "y": 0, "w": 11, "h": 6 },
       "datasource": { "type": "loki", "uid": "grafanacloud-logs" },
       "targets": [
         {
@@ -95,8 +116,21 @@
     },
     {
       "type": "logs",
+      "title": "경고·오류 로그 (WARN/ERROR · 런처 실패)",
+      "gridPos": { "x": 0, "y": 14, "w": 24, "h": 8 },
+      "datasource": { "type": "loki", "uid": "grafanacloud-logs" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{instance=~\"$instance\", process=~\"$process\"} |~ \" (WARN|ERROR) |launch nodes failed|read process-compose token failed\""
+        }
+      ],
+      "options": { "showLabels": true, "sortOrder": "Descending", "wrapLogMessage": true }
+    },
+    {
+      "type": "logs",
       "title": "로그",
-      "gridPos": { "x": 0, "y": 14, "w": 24, "h": 14 },
+      "gridPos": { "x": 0, "y": 22, "w": 24, "h": 14 },
       "datasource": { "type": "loki", "uid": "grafanacloud-logs" },
       "targets": [ { "refId": "A", "expr": "{instance=~\"$instance\", process=~\"$process\"}" } ],
       "options": { "showLabels": true, "sortOrder": "Descending", "wrapLogMessage": true }
