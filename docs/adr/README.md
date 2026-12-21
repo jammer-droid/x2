@@ -10,7 +10,7 @@
 | [0004](0004-udp-links.md) | active | UDP 연결 하나를 `DataLink`·`LargeLink`·`FragmentLink` 세 파이프라인으로 나눈다 | 0002 |
 | [0005](0005-stateless-handshake.md) | amended by 0035 | UDP 연결은 서버 상태 없는 challenge 4단계로 맺는다 | 0007 |
 | [0006](0006-hub-clock-tick-sync.md) | amended by 0019 | node가 `TimeSync`로 hub 시계에 tick 번호와 위상을 맞춘다 | — |
-| [0007](0007-vcn-game-links-gw-on-public-subnet.md) | active | hub·node는 VCN 사설망에 두고 상태 없는 gw만 public 서브넷에 둔다 | 0008, 0031 |
+| [0007](0007-vcn-game-links-gw-on-public-subnet.md) | active | hub·gw·node를 단일 호스트에 두고, loopback 격리와 gw 단일 진입 창구·Tailscale 사설망을 유지한다 | 0008, 0031, 0035 |
 | [0008](0008-scale-out-gw-behind-lb-hub-by-zone-sharding.md) | active | gw는 로드밸런서 뒤로 늘리고, hub는 구역 샤딩으로 늘린다 | 0009, 0010 |
 | [0009](0009-world-layer-and-game-layer.md) | amended by 0015, 0016, 0022, 0027, 0031 | 월드 계층은 id·tick·위치(+닉네임 0027)만 알고 게임 상태는 `bytes`로 나른다 | — |
 | [0010](0010-zone-handoff-at-a-future-tick.md) | amended by 0020, 0024 | 구역 이양은 미래 tick 번호에서 구역 단위로 한다 | 0002, 0006 |

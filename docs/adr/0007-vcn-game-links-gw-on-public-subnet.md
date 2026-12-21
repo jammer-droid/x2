@@ -1,16 +1,16 @@
-# 게임 경로는 VCN 사설망으로 잇고, gw만 public 서브넷에 둔다
+# hub·gw·node를 단일 호스트에 두고, loopback 격리와 gw 단일 게임 진입 창구를 유지한다
 
 Status: active
 
-hub와 node는 공인 IP 없는 VCN 사설 서브넷에서 돌고, 상태와 게임 로직이 없는 gw만 public 서브넷에 둔다. 클라이언트는 gw에만 붙고, gw↔hub와 node↔hub는 VCN 사설망으로 통신한다. Tailscale은 SSH·CI 배포·관리 경로에만 쓴다. 인터넷 노출 지점을 상태 없는 gw 하나로 좁혀 hub·node를 외부에서 격리하기 위함이다.
+`hub`·`gw`·`node`를 단일 운영 호스트(`x2`)에 함께 둔다. `hub`와 `node`는 loopback(`127.0.0.1`)으로 격리하고, 상태 없는 `gw`의 UDP `9003` 하나만 외부 게임 진입 창구로 둔다. 관리 경로(SSH·`ship.sh`·운영자 TCP `9004`)와 현재 클라이언트 접속은 Tailscale 사설망을 유지한다. 공개 경로는 Connect Token·AEAD([0035](0035-unified-aead-and-stateless-connect-token-handshake.md)) 완료 뒤 호스트 내부 설정을 바꾸지 않은 채 앞단(OCI NLB 또는 별도 public `gw`)으로 연다.
 
 ## Considered Options
 
-- 호스트 간 게임 경로를 Tailscale로 연결: WireGuard 캡슐화와 MTU 축소·DERP 경유 가능성이 tick 지연 측정을 왜곡한다.
-- gw 앞에 OCI NLB 배치: 소규모 검증 단계에서는 설정이 적은 단일 public gw가 단순하다. 대역폭 상한에 닿으면 다시 연다.
+- 별도 public `gw` 호스트(OCI E2.1.Micro) + VCN 사설망: Micro 인스턴스의 네트워크·패킷 성능 한계에 먼저 막히고 추가 `x86_64` 빌드 타깃과 호스트 관리 비용이 든다.
+- Connect Token·AEAD 도입 전 `gw` UDP `9003`을 공인 인터넷에 즉시 개방: 인증·암호화 없는 평문 UDP 창구가 외부에 노출된다.
 
 ## Consequences
 
-- 사설 서브넷 보안 목록과 호스트 방화벽은 VCN 내부의 gw→hub, node→hub UDP 포트만 연다.
-- hub bind 주소와 gw·node가 찾는 hub 주소는 하드코딩하지 않고 설정으로 받는다.
-- gw는 hub 상태를 클라이언트마다 보내므로, 클라이언트 총 송신 대역이 gw VM 인터넷 대역 상한 안에 들어야 한다([0031](0031-clients-get-game-state-in-their-interest-range-and-hub-picks-the-receivers.md)의 관심 범위 도입 배경).
+- `hub` bind 주소와 `gw`·`node`가 찾는 `hub` 주소는 설정으로 받아, 추후 앞단 OCI NLB나 별도 public `gw`로 전환해도 코드 변경이 없다.
+- `gw`는 `hub` 상태를 클라이언트마다 보내므로 총 송신 대역이 `gw` 호스트 인터넷 대역 상한 안에 들어야 한다([0031](0031-clients-get-game-state-in-their-interest-range-and-hub-picks-the-receivers.md)의 관심 범위 도입 배경).
+- 현재 호스트 방화벽은 `gw` UDP `9003`과 관리 포트(SSH·운영자 TCP `9004`)를 공인으로 열지 않는다.

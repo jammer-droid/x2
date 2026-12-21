@@ -1,4 +1,4 @@
-# release 브랜치에 push하면 hub·gw·node를 aarch64로 빌드해 deploy/hosts의 호스트들에 배포한다.
+# release 브랜치에 push하면 cargo test --workspace를 통과한 뒤 hub·gw·node를 aarch64로 빌드해 deploy/hosts의 호스트들에 배포한다.
 name: deploy
 
 on:
@@ -9,7 +9,15 @@ on:
 concurrency: deploy
 
 jobs:
+  test:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+
   build:
+    needs: test
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7

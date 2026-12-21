@@ -7,7 +7,7 @@
 
 ## 배포
 
-`release` 브랜치에 push하면 GitHub Actions(`.github/workflows/deploy.yml`)가 aarch64로 빌드하고, tailnet을 거쳐 `deploy/ship.sh`로 모든 호스트에 배포한다. Actions 탭에서 수동 실행(`workflow_dispatch`)도 된다.
+`release` 브랜치에 push하면 GitHub Actions(`.github/workflows/deploy.yml`)가 `cargo test --workspace`를 통과한 뒤 aarch64로 빌드하고, tailnet을 거쳐 `deploy/ship.sh`로 모든 호스트에 배포한다. Actions 탭에서 수동 실행(`workflow_dispatch`)도 된다.
 
 `ship.sh`는 호스트마다 바이너리·설정·맵·Alloy 설정을 설치하고 `x2`·`alloy` 서비스를 재시작한다. 호스트에 필요한 토큰과 Alloy 설치는 `ship.sh` 머리 주석에 있다.
 
