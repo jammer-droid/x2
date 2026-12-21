@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# deploy/grafana/*.json 대시보드를 Grafana($GRAFANA)에 올린다. 같은 uid가 있으면 덮어쓴다.
+# deploy/grafana/*.json 대시보드를 x2.grafana.net에 올린다. 같은 uid가 있으면 덮어쓴다.
 # 화면에서 고쳤다면 Settings → JSON Model을 이 디렉터리에 다시 저장하고 커밋한다.
-# 사용: GRAFANA=https://<stack>.grafana.net deploy/grafana/push.sh
+# 사용: deploy/grafana/push.sh
 # 전제: ~/.config/x2/grafana-sa-token (Grafana 서비스 계정 x2-agent의 토큰, Editor)
 set -euo pipefail
 cd "$(dirname "$0")"
 
-GRAFANA=${GRAFANA:?set GRAFANA=https://<stack>.grafana.net}
+GRAFANA=${GRAFANA:-https://x2.grafana.net}
 TOKEN_FILE=~/.config/x2/grafana-sa-token
 
 for f in *.json; do

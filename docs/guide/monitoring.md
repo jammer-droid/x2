@@ -7,7 +7,7 @@ x2 VM의 로그와 지표는 Grafana Cloud(Free)에서 확인한다.
 ```
 x2 VM ── Alloy ──▶ Grafana Cloud ─┬─ Loki       (로그)
                                   ├─ Prometheus (지표)
-                                  └─ Grafana    (화면: <stack>.grafana.net)
+                                  └─ Grafana    (화면: x2.grafana.net)
 ```
 
 - **Alloy**: x2에서 실행되는 로그/지표 수집기. journald의 로그와 `/proc`의 지표를 모아 Grafana Cloud로 보낸다.(outbound only, Grafana Cloud Access Policy 적용된 토큰 사용)
@@ -31,7 +31,7 @@ x2 VM ── Alloy ──▶ Grafana Cloud ─┬─ Loki       (로그)
 
 ## 확인하는 곳
 
-- Grafana(`<stack>.grafana.net`) → **Explore**에서 data source를 고른다.
+- Grafana(`x2.grafana.net`) → **Explore**에서 data source를 고른다.
   - 로그: `grafanacloud-…-logs`
   - 지표: `grafanacloud-…-prom`
   - 사용량: `grafanacloud-usage`
@@ -42,7 +42,7 @@ x2 VM ── Alloy ──▶ Grafana Cloud ─┬─ Loki       (로그)
 운영 대시보드는 `deploy/grafana/*.json`이 원본이다. 배포와 따로 올리며, 같은 uid의 대시보드를 덮어쓴다. 화면에서 고쳤다면 JSON Model을 이 디렉터리에 다시 저장하고 커밋한 뒤 올린다.
 
 ```sh
-GRAFANA=https://<stack>.grafana.net deploy/grafana/push.sh   # 전제는 스크립트 머리 주석
+deploy/grafana/push.sh   # 전제는 스크립트 머리 주석
 ```
 
 ## Free 한도
