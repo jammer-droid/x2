@@ -12,3 +12,6 @@
 /loadtest/runs/
 /loadtest/__pycache__/
 /loadtest/tests/__pycache__/
+
+# local agent config
+.omp/
