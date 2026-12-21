@@ -1,6 +1,6 @@
 # 연결은 상태 없는 challenge로 4단계에 맺는다
 
-Status: amended by 0035
+Status: active
 
 `udp::connect`와 `udp::serve`는 request → challenge → response → accept 4단계로 연결을 맺고, 서버는 challenge와 response 사이에 상태를 저장하지 않는다. 서버는 시작 비밀값과 `(epoch, 송신 주소, client_salt)` 해시로 `server_salt`를 계산해 response에서 재검증한다. 그래서 응답을 받을 수 없는 위조 주소는 연결을 맺지 못하고 서버 메모리도 소모하지 않는다.
 

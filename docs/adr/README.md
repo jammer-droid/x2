@@ -1,6 +1,6 @@
 # ADR Index
 
-탐색할 영역의 현행 ADR만 골라 읽는다. `amended by`가 있는 항목은 뒤의 ADR과 함께 보고, `deferred`는 현재 쓰지 않는 설계다.
+탐색할 영역의 현행 ADR만 골라 읽는다. `amended by`가 있는 항목은 뒤의 ADR과 함께 보고, `planned`는 미구현 계획(연관 이슈에서 구현 예정), `deferred`는 현재 쓰지 않는 설계다.
 
 | 번호 | 상태 | 현행 결정 요약 | 선행·연관 |
 | -- | -- | -- | -- |
@@ -8,7 +8,7 @@
 | [0002](0002-net-common-interface.md) | active | `net`은 공통 인터페이스(`Event`, `PeerSender`, `Channel`)와 TCP/UDP 구현으로 나눈다 | 0001, 0004, 0010 |
 | [0003](0003-protobuf-messages.md) | active | 앱 메시지는 계층별 `.proto`로 정의하고 생성된 Rust·C# 코드를 커밋한다 | 0009, 0011 |
 | [0004](0004-udp-links.md) | active | UDP 연결 하나를 `DataLink`·`LargeLink`·`FragmentLink` 세 파이프라인으로 나눈다 | 0002 |
-| [0005](0005-stateless-handshake.md) | amended by 0035 | UDP 연결은 서버 상태 없는 challenge 4단계로 맺는다 | 0007 |
+| [0005](0005-stateless-handshake.md) | active | UDP 연결은 서버 상태 없는 challenge 4단계로 맺는다 | 0007, 0035 (planned) |
 | [0006](0006-hub-clock-tick-sync.md) | amended by 0019 | node가 `TimeSync`로 hub 시계에 tick 번호와 위상을 맞춘다 | — |
 | [0007](0007-vcn-game-links-gw-on-public-subnet.md) | active | hub·gw·node를 단일 호스트에 두고 loopback 격리·gw UDP 9003 단일 진입·Tailscale 사설 접속을 유지하며, 공개 경로는 0035 이후 앞단으로 연다 | 0008, 0031, 0035 |
 | [0008](0008-scale-out-gw-behind-lb-hub-by-zone-sharding.md) | active | gw는 로드밸런서 뒤로 늘리고, hub는 구역 샤딩으로 늘린다 | 0009, 0010 |
@@ -37,5 +37,5 @@
 | [0031](0031-clients-get-game-state-in-their-interest-range-and-hub-picks-the-receivers.md) | active | 클라이언트는 관심 범위와 자기가 spawn한 entity만 받고, 수신자는 hub가 고른다 | 0009, 0022, 0024 |
 | [0032](0032-characters-block-each-other-with-one-step-margin-and-only-separate-when-overlapped.md) | amended by 0033 | 캐릭터는 상대 한 걸음 여유를 두고 서로 막고, 겹친 뒤에는 멀어지는 걸음만 걷는다 | 0013 |
 | [0033](0033-respawning-monsters-wait-dead-for-a-free-spot-and-players-respawn-spread-over-the-start-village.md) | active | 되살아나는 몬스터는 빈자리까지 죽은 채 기다리고, 플레이어는 시작 마을에 흩어져 되살아난다 | 0022, 0032 |
-| [0034](0034-dotnet-backend-with-supabase-auth.md) | active | 백엔드는 같은 repo의 ASP.NET Core로 두고, 인증과 계정 저장은 Supabase를 쓴다 | 0011, 0027 |
-| [0035](0035-unified-aead-and-stateless-connect-token-handshake.md) | active | 모든 UDP 링크를 Connect Token 기반 AEAD 단일 경로로 통일하고 stateless challenge를 유지한다 | 0005, 0034 |
+| [0034](0034-dotnet-backend-with-supabase-auth.md) | planned (X2-285) | 백엔드는 같은 repo의 ASP.NET Core로 두고, 인증과 계정 저장은 Supabase를 쓴다 | 0011, 0027 |
+| [0035](0035-unified-aead-and-stateless-connect-token-handshake.md) | planned (X2-285) | 모든 UDP 링크를 Connect Token 기반 AEAD 단일 경로로 통일하고 stateless challenge를 유지한다 | 0005, 0034 |

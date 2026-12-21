@@ -2,7 +2,7 @@
 
 Status: active
 
-`hub`·`gw`·`node`를 단일 운영 호스트(`x2`)에 함께 둔다. `hub`와 `node`는 loopback(`127.0.0.1`)으로 격리하고, 상태 없는 `gw`의 UDP `9003` 하나만 외부 게임 진입 창구로 둔다. 관리 경로(SSH·`ship.sh`·운영자 TCP `9004`)와 현재 클라이언트 접속은 Tailscale 사설망을 유지한다. 공개 경로는 Connect Token·AEAD([0035](0035-unified-aead-and-stateless-connect-token-handshake.md)) 완료 뒤 호스트 내부 설정을 바꾸지 않은 채 앞단(OCI NLB 또는 별도 public `gw`)으로 연다.
+`hub`·`gw`·`node`를 단일 운영 호스트(`x2`)에 함께 둔다. `hub`(운영자 TCP `9004` 포함)와 `node`는 loopback(`127.0.0.1`)으로 격리하고, 상태 없는 `gw`의 UDP `9003` 하나만 외부 게임 진입 창구로 둔다. 관리 경로(SSH·`ship.sh`·SSH 터널 경유 운영자 TCP `9004`)와 현재 클라이언트 접속은 Tailscale 사설망을 유지한다. 공개 경로는 Connect Token·AEAD([0035](0035-unified-aead-and-stateless-connect-token-handshake.md)) 완료 뒤 호스트 내부 설정을 바꾸지 않은 채 앞단(OCI NLB 또는 별도 public `gw`)으로 연다.
 
 ## Considered Options
 

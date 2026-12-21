@@ -1,6 +1,6 @@
 # 모든 UDP 링크를 Connect Token 기반 AEAD 단일 경로로 통일하고 stateless challenge를 유지한다
 
-Status: active
+Status: planned (X2-285)
 
 [0005](0005-stateless-handshake.md)의 평문 `crc32`·8바이트 `token` 경로를 제거하고, `udp::serve`·`udp::connect`를 `netcode 1.03` 암호 조합(`XChaCha20-Poly1305` Connect Token + `HChaCha20` 연결 키 파생 + `ChaCha20-Poly1305` 패킷 AEAD + 64비트 sequence nonce + 256-entry replay window) 단일 경로로 통일한다. 사설망(`gw↔hub`, `node↔hub`)과 테스트·`봇 발생기`도 암호화 우회 모드 없이 내부·테스트 공유키로 Connect Token을 자체 생성해 같은 경로를 탄다. 핸드셰이크는 [0005](0005-stateless-handshake.md)의 stateless challenge를 유지해 `request` 단계에 half-open 매핑을 두지 않고, `challenge token`을 `response`의 연결 키 암호화 바깥에 실어 서버 시작 키로 복호화한 뒤 검증한다.
 

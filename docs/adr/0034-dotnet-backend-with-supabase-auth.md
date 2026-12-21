@@ -1,6 +1,6 @@
 # 백엔드는 같은 repo의 ASP.NET Core로 두고, 인증과 계정 저장은 Supabase를 쓴다
 
-Status: active
+Status: planned (X2-285)
 
 계정 인증, Connect Token HTTPS 발급, 향후 게임 데이터 영속화를 맡는 웹 백엔드는 게임 서버(`hub`·`gw`·`node`)와 별도 프로세스로 분리하고, 같은 저장소의 `backend/`에 ASP.NET Core(.NET)로 구현한다. 인증은 Supabase Auth(Unity 데스크톱 클라이언트 PKCE + `127.0.0.1` loopback callback, 1차 Google OAuth)에 위임하고, 백엔드는 Supabase JWT를 검증해 Supabase Postgres `accounts` 테이블에서 64비트 `account_id`를 발급한다. Unity 클라이언트가 이미 C#이라 언어를 늘리지 않으면서 인증·ORM 등 웹 백엔드 확장에 유리하고, 같은 저장소에 두어 Connect Token 바이너리 스펙과 공유 테스트 벡터를 Rust `gw`와 함께 검증할 수 있다. `계정`은 `닉네임`([0027](0027-nicknames-are-known-to-the-world-layer-and-the-hub-checks-them.md))과 분리 유지해 향후 1계정 다캐릭터 확장을 막지 않는다.
 
