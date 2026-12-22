@@ -65,7 +65,7 @@ sequenceDiagram
     Note over old,standby: T-1까지 옛 소유 node 처리 후 종료 · T부터 새 소유 node 둘이 무중단 이양
 ```
 
-### 핵심 시나리오 2 · 접속·시계 동기화·예측/조정·관심 범위 복제
+### 핵심 시나리오 2 · 접속·시계 동기화·sim tick loop
 
 ```mermaid
 sequenceDiagram
