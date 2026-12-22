@@ -1,6 +1,6 @@
 ---
 name: annotate-recording
-description: Record an x2 load test run as a captioned video, with pauses on the moments to watch. Use when the user wants a run recorded to show someone, captions or pauses added to a recording, or a recording's captions fixed.
+description: Record an x2 load test run as a captioned video, with pauses on the moments to watch. Use when the user wants a run recorded to show someone, captions or pauses added to a recording, a recording's captions fixed, or a lightweight GIF exported from a recording.
 ---
 
 A recording shows the run; captions and pauses point the viewer at the moments that answer the scenario's question. The runner records the built-in screen (client, Grafana kiosk, compose log), writes `captions.toml` in the run directory, and renders `annotated.mp4` from it.
@@ -42,3 +42,21 @@ When a fix holds for every run (wording, a missing pause), make it in the scenar
 ## 5. Hand over
 
 Give the user the path of `annotated.mp4` and a table of the captions: output time, text, pause. Show the frames from step 3 for the captions on the criteria's moments.
+
+## 6. Export a lightweight GIF (optional)
+
+When embedding a run in `README.md` or docs, cut the span of `annotated.mp4` that covers the key transitions and compress it into a 10–15 s GIF of 5 MB or less.
+
+1. Pick the first and last moments in `captions.toml`. Compute `<start>` as the first caption's output time (`at` plus earlier `pause`s) and `<end>` as the last caption's output time plus its own `pause`.
+2. Choose `<speed> = (<end> - <start>) / <10..15>` and render a 2-pass palette GIF (`dither=none:diff_mode=rectangle` keeps flat UI panels small and sharp):
+
+```sh
+VF="setpts=PTS/<speed>,fps=8,scale=900:-1:flags=lanczos"
+ffmpeg -v error -y -ss <start> -to <end> -i <run>/annotated.mp4 -vf "${VF},palettegen=max_colors=128:stats_mode=full" /tmp/palette.png
+ffmpeg -v error -y -ss <start> -to <end> -i <run>/annotated.mp4 -i /tmp/palette.png -lavfi "${VF}[x];[x][1:v]paletteuse=dither=none:diff_mode=rectangle" <out>.gif
+```
+
+3. Verify size (`stat -f %z <out>.gif`, ≤ 5,000,000 bytes) and duration (`ffprobe -v error -show_entries format=duration -of csv=p=0 <out>.gif`, 10–15 s). If over 5 MB, lower `fps`, `scale`, or `max_colors`.
+4. Extract frames at the key transitions (`(<moment output time> - <start>) / <speed>`) to `/tmp/` and inspect them.
+
+Done when `<out>.gif` is 10–15 s and ≤ 5 MB, and its extracted transition frames show legible captions, dashboard panels, and client zone boundaries.
