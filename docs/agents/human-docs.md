@@ -1,12 +1,17 @@
 # 사람 대상 문서
 
-사람이 읽는 핵심 문서(`README.md`, `docs/benchmarks/README.md` 등)를 작성하거나 수정하는 규칙 문서이다. `docs/benchmarks/records/` 아래 상세 기록은 에이전트 탐색·재현 계층으로 이 규칙의 적용 대상이 아니다.
+사람이 읽는 핵심 문서(`README.md`, `docs/benchmarks/README.md`, `docs/specs/<topic>/README.md` 등)를 작성하거나 수정하는 규칙 문서다. `docs/specs/<topic>/README.md`는 설계 의도·동작 흐름·트레이드오프를 간결하게 적고 관련 active ADR로 연결한다.
+
+아래 에이전트 참조 계층은 이 규칙의 적용 대상이 아니다.
+
+- `docs/benchmarks/records/`: 실험 상세 기록·재현 절차.
+- `docs/specs/<topic>/reference.md`: 와이어 포맷·계약·상수·불변식·지표·모듈 매핑 등 에이전트가 코드 전체를 다시 읽지 않고 검증과 수정 지점 파악에 쓰는 구조화 참조 데이터.
 
 ## 내용
 
 - **현재 구현과 확인된 수치만 적는다.** 지금 동작하는 범위와 검증된 결과를 담백하게 서술하고, 수치 해석에 직접 필요한 전제와 한계만 최소한으로 붙인다. 미구현 기능이나 향후 계획을 미리 나열하지 않는다.
 - **해당 섹션의 맥락에 필요한 정보만 남긴다.** 저수준 설정, 예외 측정 환경, 내부 설계 참조는 그것이 필요한 수치·사례 바로 옆에서만 짧게 붙인다.
-- **표와 본문을 겹치지 않게 쓴다.** 상세 원리와 실험 과정은 저장소 내부 문서(`docs/benchmarks/records/`, `docs/research/`, `loadtest/README.md`)와 `g.log` 아티클 링크에 위임한다.
+- **표와 본문을 겹치지 않게 쓴다.** 상세 원리·규격·실험 과정은 저장소 내부 문서(`docs/specs/<topic>/reference.md`, `docs/benchmarks/records/`, `docs/research/`, `loadtest/README.md`)와 `g.log` 아티클 링크에 위임한다.
 - **비공개 추적기 없이 단독으로 읽히게 쓴다.** Linear 이슈 번호나 내부 워크트리 이름 대신 개념과 수치로 맥락을 적는다.
 
 ## 문체와 용어
