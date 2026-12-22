@@ -23,7 +23,7 @@ sequenceDiagram
     S-->>C: Accept (token = client_salt ^ server_salt, 13 B)
 ```
 
-- **무상태 검증**: 서버는 `Request`와 `Response` 사이에 대기 테이블을 두지 않는다. 시작 시 만든 비밀값과 `(epoch, 송신 주소, client_salt)` 해시로 `server_salt`를 다시 계산해 위조 주소의 메모리 소모를 막는다([ADR 0005](../../adr/0005-stateless-handshake.md)).
+- **무상태 검증**: 서버는 `Request`와 `Response` 사이에 대기 테이블을 두지 않는다. 시작 시 만든 비밀값과 `(epoch, addr, client_salt)` 해시로 `server_salt`를 다시 계산해 위조 주소의 메모리 소모를 막는다([ADR 0005](../../adr/0005-stateless-handshake.md)).
 - **증폭 방지**: `Request`와 `Response`는 1,024 B 고정 패딩을 강제해 서버 응답(`Challenge` 21 B, `Accept` 13 B)보다 항상 크게 만든다.
 - **프로토콜·세션 검증**: 모든 datagram은 앞 4 B에 `PROTOCOL_ID`를 포함한 CRC32를 싣는다. 연결 후 패킷은 `token`(`client_salt ^ server_salt`)이 일치할 때만 처리하고 생존 시각(`last_seen`)을 갱신한다.
 - **상한 제어**: 공개 노출되는 `gw`의 클라이언트 수신 경로는 `max_peers` 상한(1,024)을 두어 초과 `Response`를 버린다. 사설망 안의 `hub` 경로는 상한을 두지 않는다.
@@ -34,7 +34,7 @@ sequenceDiagram
 
 | 파이프라인 | 담당 `Channel` | 전달 보장 | 최대 크기 | 전송·재전송 방식 |
 | --- | --- | --- | --- | --- |
-| `DataLink` | `Ordered`, `Unordered`, `Unreliable` | 신뢰+순서 / 신뢰+중복 제거 / 비신뢰 | 1,174 B | 한 datagram(최대 1,200 B)에 묶음 전송, 32비트 `ack_bits` 창·지수 백오프 재전송 |
+| `DataLink` | `Ordered`, `Unordered`, `Unreliable` | 신뢰+순서 / 신뢰+중복 제거 / 비신뢰 | 1,174 B | 한 datagram(최대 1,200 B)에 여러 메시지를 묶어 전송, 32비트 `ack_bits` 창·지수 백오프 재전송 |
 | `LargeLink` | `Large` | 신뢰+순서 | 1 MiB | 10 ms 별도 tick으로 슬라이스 예산만큼 분할 전송, `SliceAck` 비트필드·독립 RTT/RTO |
 | `FragmentLink` | `Fragment` | 비신뢰 (1조각 손실 시 폐기) | 4 KiB | 최대 4조각 분할, 수신 측은 최신 `group` 하나만 조립 |
 
@@ -48,12 +48,3 @@ sequenceDiagram
 - **엔벨로프 헤드 분리**: `Update`·`EntityState`·`FromClient`·`ToClient`·`ToClients`처럼 하위 바이트를 감싸는 메시지는 `encode_head`와 `send_with_head`로 헤드와 본문을 분리해 넘긴다. `DataLink`가 datagram 조립 시 둘을 바로 이어 써 재인코딩과 복사를 없앤다.
 - **일괄 큐 전달(`send_many`)**: `gw`는 `hub`에서 받은 묶음을 클라이언트별 `Arc<[(Channel, Bytes)]>` 하나로 모아 소켓 task에 한 번에 넘겨 채널 경합과 송신 큐 적체를 줄인다.
 - **OS 일괄 I/O와 4 MiB 수신 버퍼**: Linux에서는 `recvmmsg`·`sendmmsg`(배치 64)로 다수 peer의 datagram을 한 시스템 호출로 처리한다(비-Linux는 단건 호출). 소켓 생성 시 수신 버퍼를 4 MiB로 키워 burst 수신 드롭을 막는다.
-
-## 관련 문서
-
-- [reference.md](reference.md): 와이어 포맷·상수·불변식·Prometheus 지표·모듈 매핑
-- [ADR 0001](../../adr/0001-udp-only-game-links.md): 게임 경로 UDP 전용 채택
-- [ADR 0002](../../adr/0002-net-common-interface.md): `net` 공통 인터페이스와 전송별 구현 분리
-- [ADR 0004](../../adr/0004-udp-links.md): `DataLink`·`LargeLink`·`FragmentLink` 3파이프라인 분리
-- [ADR 0005](../../adr/0005-stateless-handshake.md): 무상태 4단계 handshake
-- [벤치마크·트러블슈팅](../../benchmarks/README.md): 송수신 경로 최적화·수신 버퍼·외부 인터넷 UDP 실측 수치

@@ -98,7 +98,7 @@ sequenceDiagram
 
 | 축 | 내용 |
 | --- | --- |
-| 무상태 4단계 handshake·검증 | `request → challenge → response → accept` 무상태 검증, 1,024 B 고정 패딩 증폭 방지, `PROTOCOL_ID` CRC32·`token` 검사, `gw`의 `max_peers` 상한 |
+| 무상태 4단계 handshake·검증 | `Request` → `Challenge` → `Response` → `Accept` 무상태 검증, 1,024 B 고정 패딩 증폭 방지, `PROTOCOL_ID` CRC32·`token` 검사, `gw`의 `max_peers` 상한 |
 | 5채널 → 3개 독립 파이프라인 | `DataLink`(`Ordered`·`Unordered`·`Unreliable`), `LargeLink`(`Large`, 최대 1 MiB), `FragmentLink`(`Fragment`, 최대 4 KiB)로 `seq`·ACK 공간을 분리해 대용량 전송이 일반 신뢰 패킷의 ACK 창을 밀어내지 않게 함 |
 | 송수신 경로 최적화 | 배치 flush·선택적 `flush`, 엔벨로프 헤드 분리(`encode_head`), `send_many` 일괄 전달, Linux `sendmmsg`·`recvmmsg`, 4 MiB 수신 버퍼 |
 

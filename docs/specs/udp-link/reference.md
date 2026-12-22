@@ -16,15 +16,15 @@ Agent reference data for the current `net::udp` implementation. All multi-byte i
 
 | `type` | Name | Wire Layout (after `crc32: u32`) | Header Size (excl. CRC) | Length & Validation Constraints |
 | --- | --- | --- | --- | --- |
-| `0` | `Data` | `[0: u8][token: u64][seq: u16][ack: u16][ack_bits: u32]` + 0..N msgs | `17` B (`PACKET_HEADER_LEN`) | 0 msgs = ack-only (21 B total). Each msg: `[channel: u8][len: u16][body]` (`MSG_HEADER_LEN = 3`). `channel`: `0=Ordered`, `1=Unordered`, `2=Unreliable`. `Ordered`/`Unordered` body: `[msg_id: u16][payload]` (`MSG_ID_LEN = 2`, `len >= 2`). `Unreliable` body: `[payload]`. Payload sum `<= MAX_BATCH_BYTES (1179)`, max `MAX_MSGS_PER_PACKET (393)`. Unreceived initial ACK: `ack = u16::MAX`, `ack_bits = 0`. |
-| `1` | `Control::Request` | `[1: u8][client_salt: u64][zero padding]` | — | Exact datagram length `PADDED_LEN = 1024` (`PADDED_BODY_LEN = 1019` after CRC+type). Padding bytes ignored on decode; exact length enforced. |
+| `0` | `Data` | `[0: u8][token: u64][seq: u16][ack: u16][ack_bits: u32]` + 0..N msgs | `17` B (`PACKET_HEADER_LEN`) | 0 msgs = ack-only (21 B total). Each msg: `[channel: u8][len: u16][body]` (`MSG_HEADER_LEN = 3`). `channel`: `0=Ordered`, `1=Unordered`, `2=Unreliable`. `Ordered`/`Unordered` body: `[msg_id: u16][payload]` (`MSG_ID_LEN = 2`, `len >= 2`). `Unreliable` body: `[payload]`. Encoded messages sum (`wire_len`) `<= MAX_BATCH_BYTES`, max `MAX_MSGS_PER_PACKET`. Unreceived initial ACK: `ack = u16::MAX`, `ack_bits = 0`. |
+| `1` | `Control::Request` | `[1: u8][client_salt: u64][zero padding]` | — | Exact datagram length `PADDED_LEN`. Padding bytes ignored on decode; exact length enforced. |
 | `2` | `Control::Challenge` | `[2: u8][client_salt: u64][server_salt: u64]` | `17` B | Exact datagram length 21 B. |
-| `3` | `Control::Response` | `[3: u8][client_salt: u64][server_salt: u64][zero padding]` | — | Exact datagram length `PADDED_LEN = 1024`. Padding bytes ignored on decode; exact length enforced. |
+| `3` | `Control::Response` | `[3: u8][client_salt: u64][server_salt: u64][zero padding]` | — | Exact datagram length `PADDED_LEN`. Padding bytes ignored on decode; exact length enforced. |
 | `4` | `Control::Accept` | `[4: u8][token: u64]` | `9` B | Exact datagram length 13 B. |
 | `5` | `Control::Disconnect` | `[5: u8][token: u64]` | `9` B | Exact datagram length 13 B. |
-| `6` | `Slice` | `[6: u8][token: u64][chunk_id: u16][slice_id: u16][num_slices: u16][slice]` | `15` B (`SLICE_HEADER_LEN`) | `1 <= num_slices <= MAX_SLICES (888)`, `slice_id < num_slices`. Non-last slice: exact `SLICE_LEN (1181)` B. Last slice: `<= SLICE_LEN`. `(num_slices - 1) * SLICE_LEN + last_len <= MAX_LARGE_LEN`. |
-| `7` | `SliceAck` | `[7: u8][token: u64][chunk_id: u16][received: ceil(num_slices/8) B]` | `11` B (`SLICE_ACK_HEADER_LEN`) | Bitfield LSB-first: slice `i` is byte `i / 8`, bit `i % 8`. Max bitfield 111 B for 888 slices. |
-| `8` | `Fragment` | `[8: u8][token: u64][group: u16][index: u8][count: u8][data]` | `13` B (`FRAGMENT_HEADER_LEN`) | `1 <= count <= MAX_FRAGMENTS (4)`, `index < count`. Non-last fragment: exact `FRAGMENT_LEN (1183)` B. Last fragment: `<= FRAGMENT_LEN`. Total `<= MAX_FRAGMENT_LEN`. |
+| `6` | `Slice` | `[6: u8][token: u64][chunk_id: u16][slice_id: u16][num_slices: u16][slice]` | `15` B (`SLICE_HEADER_LEN`) | `1 <= num_slices <= MAX_SLICES`, `slice_id < num_slices`. Non-last slice: exact `SLICE_LEN`. Last slice: `<= SLICE_LEN`. `(num_slices - 1) * SLICE_LEN + last_len <= MAX_LARGE_LEN`. |
+| `7` | `SliceAck` | `[7: u8][token: u64][chunk_id: u16][received: ceil(num_slices/8) B]` | `11` B (`SLICE_ACK_HEADER_LEN`) | Bitfield LSB-first: slice `i` is byte `i / 8`, bit `i % 8`. Max bitfield 111 B for `MAX_SLICES`. |
+| `8` | `Fragment` | `[8: u8][token: u64][group: u16][index: u8][count: u8][data]` | `13` B (`FRAGMENT_HEADER_LEN`) | `1 <= count <= MAX_FRAGMENTS`, `index < count`. Non-last fragment: exact `FRAGMENT_LEN`. Last fragment: `<= FRAGMENT_LEN`. Total `<= MAX_FRAGMENT_LEN`. |
 
 ## 2. Constants & Invariants
 
