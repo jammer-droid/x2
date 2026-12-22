@@ -94,13 +94,12 @@ sequenceDiagram
 
 ### 자체 UDP 링크
 
-모든 게임 경로(클라이언트↔`gw`, `gw`↔`hub`, `hub`↔`node`)는 메시지 성격별로 전달 보장을 고르고 TCP head-of-line blocking을 피하기 위해 자체 UDP 링크를 쓴다. 상세 설계는 [자체 UDP 링크](docs/specs/udp-link/README.md)에, 실측 성능과 트러블슈팅 수치는 [벤치마크·트러블슈팅](docs/benchmarks/README.md)에 정리했다.
+컨트롤러와 `hub` 사이를 제외한 모든 게임 경로에는 메시지의 전달 성격에 따라 자체 UDP 링크를 사용한다. 세부 설계는 [자체 UDP 링크](docs/specs/udp-link/README.md)에서, 실측 성능과 트러블슈팅 수치는 [벤치마크·트러블슈팅](docs/benchmarks/README.md)에서 확인할 수 있다.
 
-| 축 | 내용 |
+| 항목 | 내용 |
 | --- | --- |
-| 무상태 4단계 handshake·검증 | `Request` → `Challenge` → `Response` → `Accept` 무상태 검증, 1,024 B 고정 패딩 증폭 방지, `PROTOCOL_ID` CRC32·`token` 검사, `gw`의 `max_peers` 상한 |
-| 5채널 → 3개 독립 파이프라인 | `DataLink`(`Ordered`·`Unordered`·`Unreliable`), `LargeLink`(`Large`, 최대 1 MiB), `FragmentLink`(`Fragment`, 최대 4 KiB)로 `seq`·ACK 공간을 분리해 대용량 전송이 일반 신뢰 패킷의 ACK 창을 밀어내지 않게 함 |
-| 송수신 경로 최적화 | 배치 flush·선택적 `flush`, 엔벨로프 헤드 분리(`encode_head`), `send_many` 일괄 전달, Linux `sendmmsg`·`recvmmsg`, 4 MiB 수신 버퍼 |
+| virtual connection | `Request` → `Challenge` → `Response` → `Accept` |
+| 3링크-5채널 | `DataLink`(`Ordered`·`Unordered`·`Unreliable`), `LargeLink`(`Large`, 최대 1 MiB), `FragmentLink`(`Fragment`, 최대 4 KiB) |
 
 ## 로컬 실행 및 테스트 환경
 
@@ -149,7 +148,7 @@ cargo test --workspace
 | [배포](docs/guide/deploy.md) | 운영 호스트에 배포할 때, 운영 TUI에 붙을 때 |
 | [모니터링](docs/guide/monitoring.md) | 운영 로그·지표를 볼 때, 로컬 지표 화면을 띄울 때 |
 | [호스트 로그](deploy/JOURNALD.md) | 운영 호스트에서 서비스 로그를 직접 볼 때 |
-| [자체 UDP 링크](docs/specs/udp-link/README.md) | UDP 링크 구조·파이프라인·와이어 포맷·지표를 볼 때 |
+| [기술 명세](docs/specs/) | 서브시스템별 구조·설계·와이어 포맷·지표를 볼 때 |
 | [메시지 스키마](docs/adr/0003-protobuf-messages.md) | 메시지를 더하거나 패킷 송신 코드를 바꿀 때 |
 | [용어](GLOSSARY.md), [설계 결정](docs/adr/) | 용어의 뜻이나 설계를 택한 이유를 찾을 때 |
 | [작업 규칙](AGENTS.md) | 에이전트의 작업 진행·검증·보고 규칙을 볼 때 |

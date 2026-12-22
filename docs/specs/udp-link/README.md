@@ -1,50 +1,77 @@
 # 자체 UDP 링크
 
-`x2`의 게임 경로(클라이언트↔`gw`, `gw`↔`hub`, `hub`↔`node`)가 쓰는 자체 UDP 전송 계층의 설계 의도와 동작 흐름을 정리한 문서다. 와이어 포맷·상수·불변식·지표·모듈 매핑은 [reference.md](reference.md)에, 실측 성능과 트러블슈팅 수치는 [벤치마크·트러블슈팅](../../benchmarks/README.md)에 둔다.
+`x2`의 게임 경로(클라이언트↔`gw`, `gw`↔`hub`, `hub`↔`node`)가 사용하는 자체 UDP 전송 계층의 설계 의도와 동작 흐름을 정리한 문서다.
 
-## 1. 게임 경로에 UDP를 쓰는 이유
+세부 스펙은 [reference.md](reference.md)에서, 관련 테스트 기록은 [벤치마크·트러블슈팅](../../benchmarks/README.md)에서 확인할 수 있다.
 
-실시간 게임 서버는 메시지 성격에 따라 신뢰성·순서 보장·크기 처리 방식을 다르게 골라야 한다. 이동 입력이나 상태 스냅샷은 손실돼도 다음 tick의 최신 패킷이 앞지르면 되지만, TCP는 앞선 패킷 하나가 재전송되는 동안 뒤 스트림 전체를 막는다(head-of-line blocking).
+## 1. UDP를 사용하는 이유
 
-`x2`는 모든 게임 경로에 UDP를 쓰고 필요한 신뢰·순서·분할 계층을 직접 구현한다([ADR 0001](../../adr/0001-udp-only-game-links.md)). 컨트롤러의 구역 변경 요청 등 게임 경로 밖에서만 TCP를 쓰며, 앱(`gw`·`hub`·`node`)은 전송 구현을 가린 공통 인터페이스(`Event`, `PeerSender`, `PeerId`, `Channel`)만 본다([ADR 0002](../../adr/0002-net-common-interface.md)).
+TCP를 사용하면 패킷의 재전송, 중복 제거, 혼잡 제어 등을 커널에서 제공하기 때문에 애플리케이션에서는 네트워크 통신의 세부 내용을 신경쓰지 않아도 된다. 대신 바이트 스트림의 경계를 구분하기 위한 프레이밍 작업과 HOL(head-of-line) 블로킹은 피할 수 없다.
 
-## 2. 무상태 4단계 Handshake와 패킷 검증
+게임과 같이 매 tick마다 갱신되는 최신 상태가 이전 상태를 덮어도 되는 유형의 애플리케이션에서는 TCP의 안락함이 UX 관점에서 불필요하다고 볼 수 있다. 그래서 `x2`에서는 UDP/TCP를 모두 지원하되, 게임 경로에서는 자체 UDP 링크를 사용한다.
+
+- 필요한 신뢰·순서·분할 계층은 직접 구현한다([ADR 0001](../../adr/0001-udp-only-game-links.md)).
+- 컨트롤러의 구역 변경 요청 등 비게임 경로에서만 TCP를 사용한다.
+- 애플리케이션(`gw`·`hub`·`node`)은 공통 인터페이스(`Event`, `PeerSender`, `PeerId`, `Channel`)를 사용한다([ADR 0002](../../adr/0002-net-common-interface.md)).
+
+## 2. virtual connection을 위한 4단계 handshake와 패킷 검증
 
 ```mermaid
 sequenceDiagram
-    participant C as 클라이언트 / 발신 측
+    participant C as 클라이언트
     participant S as 서버 (gw / hub)
 
-    C->>S: Request (client_salt, 1024 B 고정 패딩)
-    Note over S: server_salt = hash(secret, epoch, addr, client_salt)<br/>연결 상태 저장 안 함
+    C->>S: Request (client_salt, 1024 B)
+    Note over S: server_salt = hash(secret, epoch, addr, client_salt) 생성
     S-->>C: Challenge (client_salt, server_salt, 21 B)
-    C->>S: Response (client_salt, server_salt, 1024 B 고정 패딩)
-    Note over S: 현재·직전 epoch 재검증 · max_peers 확인 후 Peer 생성
+    C->>S: Response (client_salt, server_salt, 1024 B)
+    Note over S: epoch 검증 · max_peers 확인 후 Peer 생성
     S-->>C: Accept (token = client_salt ^ server_salt, 13 B)
 ```
 
-- **무상태 검증**: 서버는 `Request`와 `Response` 사이에 대기 테이블을 두지 않는다. 시작 시 만든 비밀값과 `(epoch, addr, client_salt)` 해시로 `server_salt`를 다시 계산해 위조 주소의 메모리 소모를 막는다([ADR 0005](../../adr/0005-stateless-handshake.md)).
+- **무상태 검증**
+    - 서버는 `secret`과 `(epoch, addr, client_salt)`를 해싱해 `server_salt`를 만들어 `Challenge`로 클라이언트에게 전달하고, `Response`에서 받은 `client_salt`를 이용해 다시 `server_salt`를 계산한다. 이 값을 `Response`의 `server_salt`와 비교해 무상태로 virtual connection 검증을 수행한다.
+    - 현재·직전 `epoch`(5초 단위 구간)로 클라이언트의 virtual connection 요청이 유효 구간에 포함되는지 검증한다.
 - **증폭 방지**: `Request`와 `Response`는 1,024 B 고정 패딩을 강제해 서버 응답(`Challenge` 21 B, `Accept` 13 B)보다 항상 크게 만든다.
 - **프로토콜·세션 검증**: 모든 datagram은 앞 4 B에 `PROTOCOL_ID`를 포함한 CRC32를 싣는다. 연결 후 패킷은 `token`(`client_salt ^ server_salt`)이 일치할 때만 처리하고 생존 시각(`last_seen`)을 갱신한다.
-- **상한 제어**: 공개 노출되는 `gw`의 클라이언트 수신 경로는 `max_peers` 상한(1,024)을 두어 초과 `Response`를 버린다. 사설망 안의 `hub` 경로는 상한을 두지 않는다.
+- **상한 제어**: `gw`에 연결되는 클라이언트 상한값 `max_peers`를 초과하면 `Response`를 버린다.
 
-## 3. 5채널과 3개 독립 파이프라인
+```text
+# virtual connection 이전(Request/Challenge/Response)
+[crc32: 4 B][type: 1 B][salt... (padding)]
 
-앱은 5개 `Channel`로 메시지를 보내고, `net::udp`는 연결 하나 안에서 이를 3개 독립 파이프라인으로 나눠 처리한다([ADR 0004](../../adr/0004-udp-links.md)). 세 파이프라인은 소켓·`token`·timeout·CRC32를 공유하되 시퀀스와 ACK 공간을 분리한다.
+# virtual connection 이후(Accept/이후 통신)
+[crc32: 4 B][type: 1 B][token: 8 B][...]
+```
 
-| 파이프라인 | 담당 `Channel` | 전달 보장 | 최대 크기 | 전송·재전송 방식 |
+`Request`·`Challenge`·`Response`는 연결 전이라 `token` 없이 `salt`만 싣고, `Accept`부터 이후 모든 패킷(`Data`·`Slice`·`SliceAck`·`Fragment`·`Disconnect`)은 `type` 바로 뒤에 `token`(8 B)을 붙인다.
+
+## 3. 3링크-5채널
+
+애플리케이션은 5개의 `Channel`을 사용해 메시지를 보내고, `net::udp` 레이어에서는 이를 3개의 독립 파이프라인(링크)로 나누어 처리한다.
+
+| 링크 | 담당 `Channel` | 전달 보장 | 최대 크기 | 전송·재전송 방식 |
 | --- | --- | --- | --- | --- |
-| `DataLink` | `Ordered`, `Unordered`, `Unreliable` | 신뢰+순서 / 신뢰+중복 제거 / 비신뢰 | 1,174 B | 한 datagram(최대 1,200 B)에 여러 메시지를 묶어 전송, 32비트 `ack_bits` 창·지수 백오프 재전송 |
+| `DataLink` | `Ordered`, `Unordered`, `Unreliable` | 신뢰+순서 / 신뢰+중복 제거 / 비신뢰 | 1,174 B | 한 datagram(최대 1,200 B)에 여러 메시지를 묶어 전송, 32비트 `ack_bits` 윈도우·지수 백오프 재전송 |
 | `LargeLink` | `Large` | 신뢰+순서 | 1 MiB | 10 ms 별도 tick으로 슬라이스 예산만큼 분할 전송, `SliceAck` 비트필드·독립 RTT/RTO |
 | `FragmentLink` | `Fragment` | 비신뢰 (1조각 손실 시 폐기) | 4 KiB | 최대 4조각 분할, 수신 측은 최신 `group` 하나만 조립 |
 
-**파이프라인을 분리한 이유**: `Large` 슬라이스나 `Fragment` 조각은 datagram 하나를 가득 채워 `DataLink`의 `seq`를 빠르게 소진한다. 같은 `seq` 공간을 쓰면 일반 `Ordered`·`Unordered` 패킷이 32칸 `ack_bits` 창 밖으로 밀려 불필요한 재전송을 유발한다. `DataLink` 안에서도 수신 `latest`가 마지막 헤더 송신보다 창 절반(16칸) 이상 앞서면 즉시 ACK 전용 패킷을 보내 창 밀림을 막는다.
+```text
+# 모든 패킷 공통 부분
+[crc32: 4 B][type: 1 B][token: 8 B]
 
-## 4. 송수신 경로 최적화
+# DataLink
+[공통][seq: 2 B][ack: 2 B][ack_bits: 4 B][메시지 묶음...]
 
-게임 루프의 hop당 지연과 시스템 호출 비용을 줄이기 위해 송수신 경로에 다음 기법을 적용한다.
+# LargeLink
+[공통][chunk_id: 2 B][slice_id: 2 B][num_slices: 2 B][slice]
+# LargeLink SliceAck
+[공통][chunk_id: 2 B][received 비트필드]
 
-- **배치 flush와 선택적 `flush`**: 앱은 이벤트 묶음(최대 1,024건)을 처리한 뒤 `flush()`를 한 번 호출해 대기 메시지를 하나의 datagram으로 묶어 즉시 보낸다. net tick(50 ms)은 재전송·heartbeat·timeout만 맡는다. 마지막 poll 이후 새 메시지가 없는 peer는 `flush` 시 poll을 건너뛴다.
-- **엔벨로프 헤드 분리**: `Update`·`EntityState`·`FromClient`·`ToClient`·`ToClients`처럼 하위 바이트를 감싸는 메시지는 `encode_head`와 `send_with_head`로 헤드와 본문을 분리해 넘긴다. `DataLink`가 datagram 조립 시 둘을 바로 이어 써 재인코딩과 복사를 없앤다.
-- **일괄 큐 전달(`send_many`)**: `gw`는 `hub`에서 받은 묶음을 클라이언트별 `Arc<[(Channel, Bytes)]>` 하나로 모아 소켓 task에 한 번에 넘겨 채널 경합과 송신 큐 적체를 줄인다.
-- **OS 일괄 I/O와 4 MiB 수신 버퍼**: Linux에서는 `recvmmsg`·`sendmmsg`(배치 64)로 다수 peer의 datagram을 한 시스템 호출로 처리한다(비-Linux는 단건 호출). 소켓 생성 시 수신 버퍼를 4 MiB로 키워 burst 수신 드롭을 막는다.
+# FragmentLink
+[공통][group: 2 B][index: 1 B][count: 1 B][data]
+```
+
+`DataLink`와 `LargeLink`·`FragmentLink`가 같은 `seq`를 공유하면 대용량 슬라이스나 조각이 32비트 `ack_bits` 윈도우를 빠르게 밀어내 불필요한 재전송을 유발한다. 이를 방지하기 위해 링크를 분리했다.
+
+`DataLink` 안에서도 마지막으로 ACK를 보낸 뒤 최신 수신 `seq`가 윈도우의 절반 이상 전진해 있다면 ACK 전용 패킷을 즉시 보내, 수신 기록이 윈도우 밖으로 밀려나기 전에 다시 송신측에 알린다.
