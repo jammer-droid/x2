@@ -1,4 +1,4 @@
-//! visualizer 게임. node 바이너리가 게임을, map 바이너리가 맵을 여기서 가져다 쓴다(docs/adr/0015, 0017).
+//! visualizer 게임. node 바이너리가 게임을, map 바이너리가 맵을 여기서 가져다 쓴다(docs/specs/architecture.md, docs/specs/game/map.md).
 
 mod behavior;
 mod combat;

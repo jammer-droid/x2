@@ -1,5 +1,5 @@
 # 시나리오 1-2: 봇이 붙은 동안 컨트롤러가 사람 요청 없이 분할을 거듭해 node 수가 max_nodes(8)에 닿으면 멈추고, 부하를 거두면 병합을 거듭해 구역 한 개로 돌아오는지 본다(X2-178, X2-224).
-# 컨트롤러는 대기 node가 둘 이상일 때만 분할하고, hub는 소유 node 수 + 2를 띄우되 max_nodes를 넘기지 않는다(ADR 0025).
+# 컨트롤러는 대기 node가 둘 이상일 때만 분할하고, hub는 소유 node 수 + 2를 띄우되 max_nodes를 넘기지 않는다(docs/specs/world/node-lifecycle.md).
 # 그래서 소유 node 7, 대기 node 1에서 분할이 멈춘다. entity 2400이면 구역 일곱의 평균이 256을 넘어 컨트롤러는 끝까지 분할하려 한다.
 # 부하는 부하 전용 클라이언트(load N, load off)로 만들고 거둔다. 거두면 spawn 목록 70, Unity 1, 봇 10의 81개만 남아 어느 두 구역의 합도 병합 임계(115)보다 작다.
 # 봇이 50개면 121개가 남아 마지막 병합이 일어나지 않는다.
@@ -167,7 +167,7 @@ unit = "개/초"
 aggregation = "평균"
 target = "gw → 클라이언트"
 
-# 봇의 관심 범위 안의 entity 수 × 20이다(ADR 0031).
+# 봇의 관심 범위 안의 entity 수 × 20이다(docs/specs/world/interest.md).
 [metrics."봇 하나가 받은 상태"]
 expr = "rate(bot_entity_states_received_total[$window]) / (avg_over_time(bots_ready[$window]) > 0)"
 unit = "개/초"

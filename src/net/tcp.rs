@@ -155,7 +155,7 @@ async fn connection(
             res = reader.read_frame() => {
                 match res {
                     Ok(Some(frame)) => {
-                        // frame에는 채널이 없다. TCP가 주는 보장대로 Ordered로 올린다 (ADR 0002).
+                        // frame에는 채널이 없다. TCP가 주는 보장대로 Ordered로 올린다 (docs/specs/networking/transport.md).
                         let msg = Event::Message { peer: PeerId::Tcp(addr), channel: Channel::Ordered, payload: frame.freeze() };
                         // 앱이 events를 닫았다. Disconnected도 받을 곳이 없다.
                         if events.send(msg).is_err() {

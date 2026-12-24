@@ -7,7 +7,7 @@ spawns = "config/spawns.bin"    # 시작할 때 읽을 spawn 목록 파일. `car
 halo = 16                       # halo의 폭. node는 Welcome으로 받는다
 interest = 20                   # 관심 범위의 절반 폭. 클라이언트는 플레이어를 가운데 둔 이 정사각형 안의 게임 상태를 받는다
 
-# 대기 node를 채울 process-compose(docs/adr/0025). 빼면 hub는 node를 띄우지 않는다.
+# 대기 node를 채울 process-compose(docs/specs/world/node-lifecycle.md). 빼면 hub는 node를 띄우지 않는다.
 [launcher]
 mode = "process-compose"
 addr = "127.0.0.1:8080" # process-compose REST 주소

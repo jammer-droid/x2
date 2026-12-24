@@ -18,14 +18,14 @@ const HUB_TIMEOUT: Duration = Duration::from_secs(10);
 const HUB_NET_TICK: Duration = Duration::from_millis(50);
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(10);
 const CLIENT_NET_TICK: Duration = Duration::from_millis(50);
-/// 동시에 붙는 클라이언트 수 상한 (ADR 0005).
+/// 동시에 붙는 클라이언트 수 상한 (docs/specs/networking/connection.md).
 const MAX_CLIENTS: usize = 1024;
 
 /// `--config`로 읽는 gw 설정. 빠진 값은 기본값이다.
 #[derive(Deserialize)]
 #[serde(default)]
 struct Config {
-    hubs: Vec<String>, // 붙을 hub 주소들. hub 샤딩의 이음매로, 지금은 1개다(ADR 0008).
+    hubs: Vec<String>, // 붙을 hub 주소들. hub 샤딩의 이음매로, 지금은 1개다(docs/specs/deployment.md).
     client_addr: String, // 클라이언트가 붙는 bind 주소
     metrics_addr: Option<SocketAddr>, // `/metrics`를 여는 주소. 없으면 열지 않는다.
     map: Option<String>, // 클라이언트가 붙으면 보낼 맵 파일. 없으면 보내지 않는다(0017).

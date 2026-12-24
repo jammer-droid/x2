@@ -20,7 +20,7 @@ VM의 단조 시계가 호스트의 단조 시계보다 약 1.5% 빨리 간다. 
 
 1. 클라이언트는 5초마다 offset을 다시 재고(`RESYNC_EVERY`), 잰 값을 다음 묶음을 보낼 때에야 쓴다(`src/clock.rs`의 `close`). 쓰는 offset은 5~10초 묵은 값이고, 클라이언트가 아는 hub tick은 1.5~3.5 tick 뒤처진다.
 2. 입력이 앞서는 양은 `ceil((RTT/2 + sim tick) / sim tick)`이고(`Prediction.Run`), 이 환경에서는 2 tick이다. 뒤처짐이 이를 넘으면 입력이 그 tick이 지난 뒤에 node에 닿는다.
-3. node는 지난 tick의 입력을 버리고 직전 방향으로 걷는다(`src/world.rs`의 `Body::Input`, ADR 0018).
+3. node는 지난 tick의 입력을 버리고 직전 방향으로 걷는다(`src/world.rs`의 `Body::Input`, [input](../../specs/world/input.md)).
 4. 서버 상태의 tick `n`이 내 로직 tick `t`보다 커서 `Prediction.Reconcile`이 쓰지 않고 버린다. 예측과 서버가 갈라진 채로 간다.
 5. 재동기화가 offset을 당기면 `t`가 `n`을 따라잡아 그때까지 쌓인 오차를 한 번에 고친다.
 

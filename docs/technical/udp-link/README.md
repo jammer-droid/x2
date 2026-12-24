@@ -10,9 +10,9 @@ TCP를 사용하면 패킷의 재전송, 중복 제거, 혼잡 제어 등을 커
 
 게임과 같이 매 tick마다 갱신되는 최신 상태가 이전 상태를 덮어도 되는 유형의 애플리케이션에서는 TCP의 안락함이 UX 관점에서 불필요하다고 볼 수 있다. 그래서 `x2`에서는 UDP/TCP를 모두 지원하되, 게임 경로에서는 자체 UDP 링크를 사용한다.
 
-- 필요한 신뢰·순서·분할 계층은 직접 구현한다([ADR 0001](../../adr/0001-udp-only-game-links.md)).
+- 필요한 신뢰·순서·분할 계층은 직접 구현한다([전송 경로](../../specs/networking/transport.md)).
 - 컨트롤러의 구역 변경 요청 등 비게임 경로에서만 TCP를 사용한다.
-- 애플리케이션(`gw`·`hub`·`node`)은 공통 인터페이스(`Event`, `PeerSender`, `PeerId`, `Channel`)를 사용한다([ADR 0002](../../adr/0002-net-common-interface.md)).
+- 애플리케이션(`gw`·`hub`·`node`)은 공통 인터페이스(`Event`, `PeerSender`, `PeerId`, `Channel`)를 사용한다([전송 경로](../../specs/networking/transport.md)).
 
 ## 2. virtual connection을 위한 4단계 handshake와 패킷 검증
 

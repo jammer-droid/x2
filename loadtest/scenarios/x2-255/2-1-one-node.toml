@@ -1,6 +1,6 @@
 # 시나리오 2-1: 구역 하나와 소유 node 하나에서 봇 10개가 붙은 동안 NPC를 단계마다 더 spawn해, 판정 기준을 처음 어기기 직전의 전체 entity 수를 잰다.
 # 판정 기준은 자리마다 하나다: node는 예산을 넘긴 tick, hub와 gw는 수신 버퍼 넘침, 클라이언트는 봇 동접. 처음 어긴 기준이 먼저 한계에 닿은 자리다.
-# 봇은 10개다. gw는 클라이언트마다 관심 범위 안의 상태만 보내, 보내는 양이 클라이언트 수 × 관심 범위 안의 entity 수로 는다(ADR 0031).
+# 봇은 10개다. gw는 클라이언트마다 관심 범위 안의 상태만 보내, 보내는 양이 클라이언트 수 × 관심 범위 안의 entity 수로 는다(docs/specs/world/interest.md).
 # spawn은 부하 전용 클라이언트(load N)가 한다. Unity에 시키면 entity 15,000개 안팎에서 Unity가 서버보다 5~10초 뒤처져 spawn 요청에 10초 안에 답하지 못했다(X2-255).
 name = "시나리오 2-1: node 하나의 최대 수량"
 question = "봇 10개가 붙은 동안 node 하나의 최대 수량은 얼마이고, 어느 자리가 먼저 한계에 닿는가?"
@@ -216,7 +216,7 @@ unit = "개/초"
 aggregation = "평균"
 target = "gw → 클라이언트"
 
-# 봇의 관심 범위 안의 entity 수 × 20이다(ADR 0031).
+# 봇의 관심 범위 안의 entity 수 × 20이다(docs/specs/world/interest.md).
 [metrics."봇 하나가 받은 상태"]
 expr = "rate(bot_entity_states_received_total[$window]) / (avg_over_time(bots_ready[$window]) > 0)"
 unit = "개/초"

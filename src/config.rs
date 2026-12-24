@@ -1,4 +1,4 @@
-//! 프로세스 설정. 인스턴스마다 `--config <path>`로 TOML 파일 하나를 읽는다(ADR 0008).
+//! 프로세스 설정. 인스턴스마다 `--config <path>`로 TOML 파일 하나를 읽는다(docs/specs/deployment.md).
 
 use std::io;
 use std::net::SocketAddr;

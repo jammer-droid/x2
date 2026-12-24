@@ -1,4 +1,4 @@
-//! proto/의 스키마에서 서버(Rust)와 Unity(C#) 메시지 코드를 생성한다 (docs/adr/0003).
+//! proto/의 스키마에서 서버(Rust)와 Unity(C#) 메시지 코드를 생성한다 (docs/specs/architecture.md).
 //! 사용: cargo run -p protogen
 
 use std::fmt::Write;
@@ -22,7 +22,7 @@ fn main() {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let root = here.join("../..");
     let proto_dir = here.join("proto");
-    // x2.proto는 월드 계층, 나머지는 게임마다 하나다(docs/adr/0009).
+    // x2.proto는 월드 계층, 나머지는 게임마다 하나다(docs/specs/architecture.md).
     let schemas = [
         proto_dir.join("x2.proto"),
         proto_dir.join("visualizer.proto"),
@@ -45,7 +45,7 @@ fn main() {
     let heads = heads(&fds);
     config.compile_fds(fds).unwrap();
     fs::write(rust_out.join("x2.heads.rs"), heads).unwrap();
-    // prost는 스키마들을 out_dir 하나에 쓴다. 게임의 메시지는 게임 crate로 옮긴다(docs/adr/0015).
+    // prost는 스키마들을 out_dir 하나에 쓴다. 게임의 메시지는 게임 crate로 옮긴다(docs/specs/architecture.md).
     let game_out = root.join("game/src/proto");
     fs::create_dir_all(&game_out).unwrap();
     fs::rename(

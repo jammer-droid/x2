@@ -94,7 +94,7 @@ sequenceDiagram
 
 ### 자체 UDP 링크
 
-컨트롤러와 `hub` 사이를 제외한 모든 게임 경로에는 메시지의 전달 성격에 따라 자체 UDP 링크를 사용한다. 세부 설계는 [자체 UDP 링크](docs/specs/udp-link/README.md)에서, 실측 성능과 트러블슈팅 수치는 [벤치마크·트러블슈팅](docs/benchmarks/README.md)에서 확인할 수 있다.
+컨트롤러와 `hub` 사이를 제외한 모든 게임 경로에는 메시지의 전달 성격에 따라 자체 UDP 링크를 사용한다. 세부 설계는 [자체 UDP 링크](docs/technical/udp-link/README.md)에서, 실측 성능과 트러블슈팅 수치는 [벤치마크·트러블슈팅](docs/benchmarks/README.md)에서 확인할 수 있다.
 
 | 항목 | 내용 |
 | --- | --- |
@@ -148,9 +148,9 @@ cargo test --workspace
 | [배포](docs/guide/deploy.md) | 운영 호스트에 배포할 때, 운영 TUI에 붙을 때 |
 | [모니터링](docs/guide/monitoring.md) | 운영 로그·지표를 볼 때, 로컬 지표 화면을 띄울 때 |
 | [호스트 로그](deploy/JOURNALD.md) | 운영 호스트에서 서비스 로그를 직접 볼 때 |
-| [기술 명세](docs/specs/) | 서브시스템별 구조·설계·와이어 포맷·지표를 볼 때 |
-| [메시지 스키마](docs/adr/0003-protobuf-messages.md) | 메시지를 더하거나 패킷 송신 코드를 바꿀 때 |
-| [용어](GLOSSARY.md), [설계 결정](docs/adr/) | 용어의 뜻이나 설계를 택한 이유를 찾을 때 |
+| [기술 문서](docs/technical/) | 서브시스템별 구조·설계·와이어 포맷·지표를 볼 때 |
+| [메시지 스키마](docs/specs/architecture.md) | 메시지를 더하거나 패킷 송신 코드를 바꿀 때 |
+| [용어](GLOSSARY.md), [스펙](docs/specs/) | 용어의 뜻과 기능별 동작·제약·설계 이유를 찾을 때 |
 | [작업 규칙](AGENTS.md) | 에이전트의 작업 진행·검증·보고 규칙을 볼 때 |
 
 ## 사용한 에셋

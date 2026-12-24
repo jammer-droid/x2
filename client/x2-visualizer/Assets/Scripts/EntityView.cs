@@ -7,7 +7,7 @@ using X2.Visualizer;
 public class EntityView
 {
     const int BlinkTicks = 4; // 무적인 동안 본체를 숨기거나 보이는 한 구간
-    const int StaleTicks = 10; // 이만큼의 sim tick 동안 EntityState가 오지 않으면 관심 범위를 벗어난 것으로 본다(docs/adr/0031).
+    const int StaleTicks = 10; // 이만큼의 sim tick 동안 EntityState가 오지 않으면 관심 범위를 벗어난 것으로 본다(docs/specs/world/interest.md).
     readonly MapView view;
     (float x, float y) from, to;
     float at; // to를 받은 시각(초)
@@ -27,7 +27,7 @@ public class EntityView
     public (float x, float y) LatestPosition => to;
 
     /// now(초)에 받은 EntityState. player는 그 게임 상태를 푼 것이다. 받아들인 것보다 tick이 크지 않으면 버린다.
-    /// gw와 운영자 입구 두 길로 같은 상태가 겹쳐 와도 하나만 받는다(docs/adr/0031).
+    /// gw와 운영자 입구 두 길로 같은 상태가 겹쳐 와도 하나만 받는다(docs/specs/world/interest.md).
     /// 더 최신인 상태에서 HP가 줄었으면 true다. 되살아나면 되살아난 자리에 바로 놓는다.
     public bool Receive(X2.EntityState state, Player player, float now)
     {

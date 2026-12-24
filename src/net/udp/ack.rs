@@ -6,7 +6,7 @@ use bytes::{Bytes, BytesMut};
 use super::packet::{MAX_BATCH_BYTES, Msg, MsgChannel, PacketHeader};
 use crate::util::seq_gt;
 
-/// 마지막으로 헤더를 보낸 뒤 latest가 이만큼 전진하면 ack만 담은 패킷을 보낸다 (ADR 0004).
+/// 마지막으로 헤더를 보낸 뒤 latest가 이만큼 전진하면 ack만 담은 패킷을 보낸다 (docs/specs/networking/transport.md).
 const ACK_EVERY: u32 = 16;
 
 struct RecvAck {

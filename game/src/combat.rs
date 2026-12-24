@@ -11,7 +11,7 @@ use crate::proto::{
 };
 use crate::visualizer::{MAX_HP, NPC_ROAM, xorshift};
 
-/// 플레이어와 NPC의 공격이 닿는 반경. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다(docs/adr/0022).
+/// 플레이어와 NPC의 공격이 닿는 반경. 월드 뷰를 읽는 반경이라 halo의 폭보다 좁다(docs/specs/world/interest.md).
 pub(crate) const REACH: f32 = 2.0;
 pub(crate) const KNOCKBACK_DISTANCE: f32 = 1.0;
 /// 몬스터 한 마리를 잡은 플레이어가 얻는 경험치

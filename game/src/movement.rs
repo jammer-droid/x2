@@ -3,7 +3,7 @@ use x2::world::{View, WORLD_MAX};
 use crate::map::blocked;
 use crate::proto::{Direction, Player, player::Kind};
 
-/// 캐릭터를 놓을 자리를 찾는 칸 수. 몸까지 포함한 조회 범위가 halo보다 좁아야 한다(docs/adr/0022).
+/// 캐릭터를 놓을 자리를 찾는 칸 수. 몸까지 포함한 조회 범위가 halo보다 좁아야 한다(docs/specs/world/interest.md).
 pub(crate) const PLACE_RANGE: u32 = 8;
 
 /// 걷는 속도. 1초에 가는 타일 수다. 맵 파일에 실어 클라이언트도 이 값으로 예측한다.

@@ -1,4 +1,4 @@
-//! hub 시계 맞추기(docs/adr/0006). node와 Unity 플러그인이 같은 코드로 맞춘다(docs/adr/0019).
+//! hub 시계 맞추기(docs/specs/world/clock.md). node와 Unity 플러그인이 같은 코드로 맞춘다(docs/specs/world/clock.md).
 
 use std::time::Duration;
 

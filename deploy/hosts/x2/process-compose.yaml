@@ -17,7 +17,7 @@ processes:
 
   node:
     command: /opt/x2/bin/node --config /opt/x2/config/node.toml
-    replicas: 2 # 처음 구역 배치의 구역 수. 대기 node는 hub가 더 띄운다(docs/adr/0025).
+    replicas: 2 # 처음 구역 배치의 구역 수. 대기 node는 hub가 더 띄운다(docs/specs/world/node-lifecycle.md).
     depends_on:
       hub:
         condition: process_log_ready

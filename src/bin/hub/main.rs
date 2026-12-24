@@ -313,7 +313,7 @@ fn send(
 }
 
 /// 입구의 events가 깨우면 그쪽에 쌓인 이벤트를 `MAX_EVENT_BATCH`까지 처리한 뒤 모든 UDP 연결에 flush한다.
-/// 타이머에서 flush하지 않아 묶어도 늦어지지 않고, ZoneOwner가 소유 변경이 정해진 묶음에서 떠난다(docs/adr/0010).
+/// 타이머에서 flush하지 않아 묶어도 늦어지지 않고, ZoneOwner가 소유 변경이 정해진 묶음에서 떠난다(docs/specs/world/zone-handoff.md).
 /// 구역 소유와 그 변경 절차는 zones가, entity table은 entities가 맡는다.
 async fn run(
     mut zones: Zones,
@@ -452,7 +452,7 @@ async fn run(
                             }) => {
                                 send(entities.client_message(&zones, (peer, client), m, now_tick()), &nodes, &gws, &operators);
                             }
-                            // 클라이언트도 node처럼 hub 시계에 맞춘다(docs/adr/0019). 받는 즉시 시각을 적고 그 클라이언트에 보낸다.
+                            // 클라이언트도 node처럼 hub 시계에 맞춘다(docs/specs/world/clock.md). 받는 즉시 시각을 적고 그 클라이언트에 보낸다.
                             Ok(Packet {
                                 body: Some(Body::TimeSync(sync)),
                             }) => {
@@ -540,7 +540,7 @@ async fn main() -> Result<()> {
         x2::metrics::init(addr)?;
     }
     let zones = Zones::new(config.zones, config.halo)?;
-    // 게임이 정한 spawn 요청은 요청한 클라이언트 없이 쥐고 시작해, 구역의 소유 node가 정해지면 넘긴다(docs/adr/0021).
+    // 게임이 정한 spawn 요청은 요청한 클라이언트 없이 쥐고 시작해, 구역의 소유 node가 정해지면 넘긴다(docs/specs/world/entity-lifecycle.md).
     let held = match &config.spawns {
         Some(path) => {
             Spawns::decode(Bytes::from(std::fs::read(path)?))
@@ -561,7 +561,7 @@ async fn main() -> Result<()> {
         operator = config.operator_addr,
         "hub listening"
     );
-    // hub는 사설망에만 있어 두 serve 모두 peer 수에 상한을 두지 않는다 (ADR 0007).
+    // hub는 사설망에만 있어 두 serve 모두 peer 수에 상한을 두지 않는다 (docs/specs/deployment.md).
     let node_serve = tokio::spawn(udp::serve(
         node_socket,
         "node",

@@ -446,7 +446,7 @@ pub async fn bind(addr: impl tokio::net::ToSocketAddrs) -> std::io::Result<UdpSo
 /// 연결되지 않은 주소의 데이터와 형식이 틀린 datagram은 버린다.
 ///
 /// 송신은 tick과 앱의 flush에서 한다. 앱이 send할 때는 상태만 바꾼다.
-/// Data 패킷을 받을 때는 받은 기록이 ack 창 밖으로 밀리기 전에 ack만 담은 패킷을 보낸다 (ADR 0004).
+/// Data 패킷을 받을 때는 받은 기록이 ack 창 밖으로 밀리기 전에 ack만 담은 패킷을 보낸다 (docs/specs/networking/transport.md).
 /// flush는 마지막 송신 뒤 Data 채널이나 Fragment에 새 메시지가 들어온 peer에만 한다.
 /// 새 메시지와 함께 RTO가 지난 신뢰 메시지, 받은 패킷의 ack를 바로 보내고, 새 메시지가 없으면 아무것도 보내지 않는다.
 /// Data tick은 같은 일을 모든 peer에 하고, 보낼 메시지가 없는 peer에는 ack만 담은 패킷을 보내 heartbeat를 겸한다.
@@ -645,7 +645,7 @@ pub async fn serve<F: Future>(
                 socket.send_batch(&mut outbox).await;
             }
             _ = &mut shutdown => {
-                // 남은 peer에 disconnect를 보내고, TCP처럼 앱에도 Disconnected를 보낸다 (ADR 0002).
+                // 남은 peer에 disconnect를 보내고, TCP처럼 앱에도 Disconnected를 보낸다 (docs/specs/networking/transport.md).
                 // disconnect가 모두 유실되면 상대는 자기 timeout으로 끊는다.
                 for (addr, peer) in &table.peers {
                     socket.send_disconnect(*addr, peer.token).await;
@@ -834,7 +834,7 @@ pub async fn connect<F: Future>(
             }
             _ = &mut shutdown => {
                 // 앱이 끝나기 전에 넣어 둔 메시지(node가 넘겨주며 hub로 되돌린 entity 메시지 등)를 한 번 보내고, 루프를 나가 disconnect를 보낸다.
-                // ack을 기다리지 않으니 유실되면 그 메시지는 잃는다(docs/adr/0023). disconnect가 모두 유실되면 서버는 자기 timeout으로 끊는다.
+                // ack을 기다리지 않으니 유실되면 그 메시지는 잃는다(docs/specs/world/simulation.md). disconnect가 모두 유실되면 서버는 자기 timeout으로 끊는다.
                 while let Ok((_, _, out)) = out_rx.try_recv() {
                     out.apply(&mut peer);
                 }

@@ -1,4 +1,4 @@
-//! 대기 node가 모자라면 설정한 방식으로 더 띄운다(docs/adr/0025, 0026).
+//! 대기 node가 모자라면 설정한 방식으로 더 띄운다(docs/specs/world/node-lifecycle.md).
 
 use std::{io, mem, time::Duration};
 

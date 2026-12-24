@@ -1,22 +1,15 @@
-# Domain Docs
+# 스펙과 용어
 
-How the engineering skills should consume this repo's domain documentation when exploring the codebase.
+[용어집](../../GLOSSARY.md)은 개념의 뜻을, [스펙](../specs/README.md)은 기능별 동작·제약과 그 이유를 관리한다. 작업자는 관련 스펙만 읽고 테스트·타입·스키마·모듈 경계와 대조한다. 시스템을 이해하기 위해 과거 이슈를 조회할 필요는 없다.
 
-## Before exploring, read these
+## 설계와 기록
 
-- **`GLOSSARY.md`** at the repo root.
-- **`docs/adr/README.md`**: scan the index first, then read only the active ADRs touching the area you're about to work in.
+- 그릴링 중간 답변은 대화에 둔다. 이슈 없이 이전 논의를 이어 갈 때는 이 프로젝트의 대화에서 최종 제안과 수락·정정을 확인한다. 과거 합의가 현재 쓰기 권한을 대신하지 않는다.
+- 합의된 동작, 예외, 중요한 선택의 이유와 감수한 비용은 해당 스펙에서 함께 갱신한다. 독립된 책임이 생길 때만 파일을 나누고 색인에 연결한다. 별도 결정 번호·상태·변경 이력이나 코드로 충분한 구현 절차는 적지 않는다.
+- `main`의 스펙은 현행 동작이다. 변경안은 승인된 작업 브랜치의 같은 경로에 쓴다. [Linear](issue-tracker.md)는 작업을 추적하며, [기술 문서](../technical/README.md)는 외부 독자를 위한 설명이다.
 
-If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill creates them lazily when terms or decisions actually get resolved.
+## 구현과 리뷰
 
-## Use the glossary's vocabulary
+구현자와 리뷰어는 작업 브랜치의 스펙을 기준 브랜치와 비교하고 변경할 조건과 유지할 조건을 구분한다. 스펙이 달라지지 않는 작업은 문서를 억지로 고치지 않는다. 누락되거나 충돌하는 중요 조건은 구현 전에 해소한다.
 
-When your output names a domain concept (in an issue title, a refactor proposal, a hypothesis, a test name), use the term as defined in `GLOSSARY.md`. Don't drift to synonyms the glossary explicitly avoids.
-
-If the concept you need isn't in the glossary yet, that's a signal: either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `/domain-modeling`).
-
-## Flag ADR conflicts
-
-If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
-
-> _Contradicts ADR-0007 (event-sourced orders), but worth reopening because…_
+동작 변경은 스펙·구현·검증을 함께 병합한다. 리뷰어는 합의와 실제 동작을 대조하고 기존 제약이나 결정 근거가 사라지지 않았는지 확인한다. 공개 설명이 틀려진 경우에만 해당 부분을 바로잡는다.

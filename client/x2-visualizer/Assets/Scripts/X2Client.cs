@@ -434,7 +434,7 @@ public partial class X2Client : MonoBehaviour
         return "주" + Convert.ToBase64String(BitConverter.GetBytes(id)).TrimEnd('=');
     }
 
-    /// 자리마다 NPC 하나를 spawn 요청한다. 내용에는 종류만 적고 게임 상태는 게임이 만든다(docs/adr/0021).
+    /// 자리마다 NPC 하나를 spawn 요청한다. 내용에는 종류만 적고 게임 상태는 게임이 만든다(docs/specs/world/entity-lifecycle.md).
     void SpawnNpcs(int count, bool point)
     {
         var npc = new Player { Npc = new Npc() }.ToByteArray();
@@ -610,12 +610,12 @@ public partial class X2Client : MonoBehaviour
                     FillAround(new Vector2(view.Start.x, view.Start.y));
                     break;
                 case Packet.BodyOneofCase.EntityState:
-                    // 맵을 받기 전에는 게임 화면이 없다(docs/adr/0017). node가 tick마다 모든 entity의 상태를 보내니 버려도 다음 것이 채운다.
+                    // 맵을 받기 전에는 게임 화면이 없다(docs/specs/game/map.md). node가 tick마다 모든 entity의 상태를 보내니 버려도 다음 것이 채운다.
                     if (view != null)
                         Receive(packet.EntityState);
                     break;
                 case Packet.BodyOneofCase.Spawned:
-                    // hub는 소유 node가 없는 구역의 spawn을 쥐었다가 소유 node가 생기면 Spawned를 보내므로(docs/adr/0012) Spawned는 요청 순서로 오지 않는다.
+                    // hub는 소유 node가 없는 구역의 spawn을 쥐었다가 소유 node가 생기면 Spawned를 보내므로(docs/specs/world/entity-lifecycle.md) Spawned는 요청 순서로 오지 않는다.
                     // 그래서 내 플레이어의 Spawned를 받기 전에는 NPC를 spawn하지 않는다.
                     if (mine == null)
                     {
@@ -664,7 +664,7 @@ public partial class X2Client : MonoBehaviour
             }
             return;
         }
-        // 맵을 받기 전에는 게임 화면에 들어가지 않는다(docs/adr/0017).
+        // 맵을 받기 전에는 게임 화면에 들어가지 않는다(docs/specs/game/map.md).
         if (view == null)
             return;
         ForgetStale();
@@ -820,7 +820,7 @@ public partial class X2Client : MonoBehaviour
     }
 
     /// 운영자 입구에 붙어 있지 않으면 붙고, packet이 있으면 보낸다. 동시에 누른 요청의 frame이 섞이지 않게 쓴다.
-    /// 로그인할 때 붙어 월드 전체의 EntityState를 받는다(docs/adr/0031). 입구에 닿지 않는 클라이언트는 gw로 관심 범위의 것만 받는다.
+    /// 로그인할 때 붙어 월드 전체의 EntityState를 받는다(docs/specs/world/interest.md). 입구에 닿지 않는 클라이언트는 gw로 관심 범위의 것만 받는다.
     async void Request(Packet packet = null)
     {
         await operatorWrite.WaitAsync();
@@ -948,7 +948,7 @@ public partial class X2Client : MonoBehaviour
         }
     }
 
-    /// EntityState가 끊긴 entity를 지운다(EntityView.Stale). despawned에는 넣지 않아, 관심 범위에 다시 들어와 받은 EntityState가 다시 만든다(docs/adr/0031).
+    /// EntityState가 끊긴 entity를 지운다(EntityView.Stale). despawned에는 넣지 않아, 관심 범위에 다시 들어와 받은 EntityState가 다시 만든다(docs/specs/world/interest.md).
     void ForgetStale()
     {
         foreach (var (id, e) in entities)
@@ -959,7 +959,7 @@ public partial class X2Client : MonoBehaviour
         stale.Clear();
     }
 
-    /// 내 플레이어에게 공격 메시지를 Unordered로 보내고, 그 로직 tick부터 공격하는 그림을 그린다(docs/adr/0023).
+    /// 내 플레이어에게 공격 메시지를 Unordered로 보내고, 그 로직 tick부터 공격하는 그림을 그린다(docs/specs/world/simulation.md).
     /// 공격이 끝나기 전이나 죽어 있을 때는 서버도 무시하므로 보내지 않고 false다(Prediction.Attack). 피해는 예측하지 않는다.
     bool Attack()
     {

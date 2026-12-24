@@ -77,7 +77,7 @@ public class Prediction
             Reconcile(update.Tick, at, player.Direction);
     }
 
-    /// 공격을 누르면 그 로직 tick부터 공격한다. 공격이 끝나기 전이나 죽어 있을 때 누른 것은 서버도 무시하므로 false다(docs/adr/0023).
+    /// 공격을 누르면 그 로직 tick부터 공격한다. 공격이 끝나기 전이나 죽어 있을 때 누른 것은 서버도 무시하므로 false다(docs/specs/world/simulation.md).
     public bool Attack()
     {
         if (logicTick is not ulong t || (attackHitAt is ulong hit && t < hit + view.AttackTicks) || received is { hp: 0 })

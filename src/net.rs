@@ -127,7 +127,7 @@ impl PeerSender {
         Self(Route::Udp { addr, token, tx })
     }
 
-    /// 크기 상한은 채널이 정한다. TCP는 channel을 무시하지만 같은 상한으로 검사한다 (ADR 0002).
+    /// 크기 상한은 채널이 정한다. TCP는 channel을 무시하지만 같은 상한으로 검사한다 (docs/specs/networking/transport.md).
     pub fn send(&self, channel: Channel, payload: Bytes) -> Result<()> {
         self.push(channel, Bytes::new(), payload, false)
     }

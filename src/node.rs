@@ -1,5 +1,5 @@
 //! node 프로세스에서 게임을 뺀 나머지. 설정을 읽고 hub에 붙어 `world::run`을 돌리고, 끝난 이유로 종료 코드를 정한다.
-//! node 바이너리는 게임 crate에 있다(docs/adr/0015).
+//! node 바이너리는 게임 crate에 있다(docs/specs/architecture.md).
 
 use std::net::SocketAddr;
 use std::time::Duration;

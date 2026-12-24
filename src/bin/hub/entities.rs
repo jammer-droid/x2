@@ -40,7 +40,7 @@ struct SpawnRequest {
 pub enum To {
     Node(PeerId),
     Gw(PeerId),
-    /// 모든 운영자. 관측용 Unity가 월드 전체를 그리도록 모든 EntityState를 보낸다(docs/adr/0031).
+    /// 모든 운영자. 관측용 Unity가 월드 전체를 그리도록 모든 EntityState를 보낸다(docs/specs/world/interest.md).
     Operators,
     /// 모든 node와 gw와 운영자. Despawn을 보낸다.
     All,
@@ -110,7 +110,7 @@ pub struct Entities {
     // EntityState의 머리를 앞에서부터 잘라 쓴다. 잘라 준 Bytes가 모두 drop되면 같은 메모리를 처음부터 다시 쓴다.
     heads: BytesMut,
     receivers: Vec<PeerId>, // Update 하나의 새 위치를 받을 node. Update마다 비우고 다시 쓴다.
-    interest: f32,          // 관심 범위의 절반 폭(docs/adr/0031)
+    interest: f32,          // 관심 범위의 절반 폭(docs/specs/world/interest.md)
     // 클라이언트 → 그 플레이어의 id. 클라이언트가 처음 spawn한 entity다. 플레이어가 스스로 despawn해도 클라이언트가 떠날 때까지 남겨, 다음 spawn이 플레이어가 되지 않게 한다.
     players: HashMap<(PeerId, u32), u32>,
     // 플레이어의 위치와 클라이언트를 담은 격자 칸 색인. hub tick indexed에 entity table의 최신 위치로 만들었다. None이면 다음 Update가 다시 만든다.
@@ -173,7 +173,7 @@ impl Entities {
     }
 
     /// 클라이언트 client(gw, gw가 매긴 클라이언트 번호)의 spawn 요청을 구역 zone의 소유 node owner(peer, node id)에 넘긴다.
-    /// 소유 node가 없으면 쥐고 있는다. hub는 게임 상태를 만들 수 없어 id도 넘길 때 매긴다(docs/adr/0012).
+    /// 소유 node가 없으면 쥐고 있는다. hub는 게임 상태를 만들 수 없어 id도 넘길 때 매긴다(docs/specs/world/entity-lifecycle.md).
     /// 그 클라이언트의 첫 요청이면 layout이 낸 구역 배치 Packet을 그 클라이언트에 먼저 보낸다. 늦게 붙은 클라이언트는 다음 변경까지 구역 배치를 받지 못하기 때문이다.
     pub fn spawn(
         &mut self,
@@ -297,7 +297,7 @@ impl Entities {
     }
 
     /// node peer가 보낸 Update u를 받는다. payload는 u를 담아 받은 Packet 바이트다. 버리면 그 이유(`updates_dropped_total`의 `reason` 라벨 값)를 돌려준다.
-    /// 받아들이면 받을 node에 넘기고, EntityState는 관심 범위가 새 위치를 담는 플레이어의 클라이언트와 그 entity를 spawn한 클라이언트, 모든 운영자에 넘긴다(docs/adr/0031).
+    /// 받아들이면 받을 node에 넘기고, EntityState는 관심 범위가 새 위치를 담는 플레이어의 클라이언트와 그 entity를 spawn한 클라이언트, 모든 운영자에 넘긴다(docs/specs/world/interest.md).
     pub fn update(
         &mut self,
         zones: &Zones,
@@ -373,7 +373,7 @@ impl Entities {
             y = u.y,
             "update"
         );
-        // 받은 바이트를 다시 인코딩하지 않고, 구역+halo가 새 위치를 담는 node에 넘긴다(docs/adr/0022). 권한 node는 빼고 넘긴다.
+        // 받은 바이트를 다시 인코딩하지 않고, 구역+halo가 새 위치를 담는 node에 넘긴다(docs/specs/world/interest.md). 권한 node는 빼고 넘긴다.
         // 구역을 넘는 Update를 잃으면 어느 node도 이 entity를 움직이지 않으므로 Ordered로 넘긴다.
         // 직전 위치만 담던 node에는 벗어나는 이 Update를 Ordered로 넘긴다. 잃으면 그 node에 ghost가 마지막 위치에 남는다.
         let staying = if to == from {
@@ -452,8 +452,8 @@ impl Entities {
     }
 
     /// node의 step이 보낸 entity 메시지와, 권한 node가 아니라서 node가 되돌린 것. payload는 entity id에게 가는 그 메시지를 담아 받은 Packet 바이트다.
-    /// hub가 아는 최신 위치를 hub tick now_tick의 다음 tick에 맡은 권한 node에 받은 바이트 그대로 넘긴다. despawn된 entity에게 가는 것은 버린다(docs/adr/0023).
-    /// 받는 node는 다음 tick 시작에 적용하고, 조금 앞선 node가 이양 tick에 되돌린 것은 hub tick 이양 tick−1에 닿는다(docs/adr/0006).
+    /// hub가 아는 최신 위치를 hub tick now_tick의 다음 tick에 맡은 권한 node에 받은 바이트 그대로 넘긴다. despawn된 entity에게 가는 것은 버린다(docs/specs/world/simulation.md).
+    /// 받는 node는 다음 tick 시작에 적용하고, 조금 앞선 node가 이양 tick에 되돌린 것은 hub tick 이양 tick−1에 닿는다(docs/specs/world/clock.md).
     pub fn node_message(
         &self,
         zones: &Zones,
@@ -491,7 +491,7 @@ impl Entities {
 
     /// 권한 node의 step이 보낸 자기 despawn 요청 d. payload는 d를 담아 받은 Packet 바이트다.
     /// id가 table에 있을 때만 지우고 id만 실은 Despawn을 모든 node와 gw에 보내며, 실려 온 entity 메시지를 node_message처럼 넘긴다.
-    /// 없으면 요청과 메시지를 모두 버린다. 이양 중 두 node가 같은 entity를 각자 지워도 먼저 닿은 요청 하나만 효과를 낸다(docs/adr/0030).
+    /// 없으면 요청과 메시지를 모두 버린다. 이양 중 두 node가 같은 entity를 각자 지워도 먼저 닿은 요청 하나만 효과를 낸다(docs/specs/world/entity-lifecycle.md).
     pub fn node_despawn(
         &mut self,
         zones: &Zones,
@@ -557,7 +557,7 @@ impl Entities {
 
     /// 요청에 id를 매겨 entity table에 적고, 요청한 클라이언트가 있으면 Spawned를, 구역 zone의 소유 node(peer, node id)에 Spawn을 보낼 것에 더한다.
     /// 요청한 클라이언트의 첫 entity면 그 클라이언트의 플레이어로 적는다.
-    /// Spawn에는 요청한 클라이언트가 있는지를 from_client로 적는다. 클라이언트가 적은 값은 쓰지 않는다(docs/adr/0021).
+    /// Spawn에는 요청한 클라이언트가 있는지를 from_client로 적는다. 클라이언트가 적은 값은 쓰지 않는다(docs/specs/world/entity-lifecycle.md).
     fn place(
         &mut self,
         SpawnRequest {
@@ -650,7 +650,7 @@ impl Entities {
             .and_then(|e| Self::authority(zones, e, tick))
     }
 
-    /// 클라이언트 client가 entity id에게 보낸 입력 payload를, hub가 아는 위치를 담은 구역을 입력의 tick에 맡은 node에 받은 바이트 그대로 넘긴다(docs/adr/0018).
+    /// 클라이언트 client가 entity id에게 보낸 입력 payload를, hub가 아는 위치를 담은 구역을 입력의 tick에 맡은 node에 받은 바이트 그대로 넘긴다(docs/specs/world/input.md).
     /// 이양은 미래 tick으로 미리 정해져 있어, 이양 tick 뒤의 입력은 새 소유 node로 간다.
     /// 없는 entity나 남의 entity를 가리킨 입력, 권한 node가 없는 구역의 입력은 버린다.
     pub fn input(
@@ -671,7 +671,7 @@ impl Entities {
     }
 
     /// 클라이언트 client가 보낸 entity 메시지 m도 입력처럼 그 entity를 spawn한 클라이언트의 것만, tick의 권한 node에 넘긴다.
-    /// 클라이언트가 from_client에 무엇을 적었든 켜서, 게임이 클라이언트가 보낼 수 있는 내용만 받게 한다(docs/adr/0023).
+    /// 클라이언트가 from_client에 무엇을 적었든 켜서, 게임이 클라이언트가 보낼 수 있는 내용만 받게 한다(docs/specs/world/simulation.md).
     pub fn client_message(
         &self,
         zones: &Zones,

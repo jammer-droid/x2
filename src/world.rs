@@ -1,4 +1,4 @@
-//! 월드 계층의 node 쪽: sim tick 루프. hub 시계는 `clock`이 맞춘다. 게임은 `Game`으로 꽂는다(docs/adr/0009).
+//! 월드 계층의 node 쪽: sim tick 루프. hub 시계는 `clock`이 맞춘다. 게임은 `Game`으로 꽂는다(docs/specs/architecture.md).
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
@@ -20,7 +20,7 @@ use crate::proto::{Despawn, EntityMessage, Join, Packet, Spawn, Update};
 
 /// 월드의 한 변. 좌표는 x, y 모두 0 이상 WORLD_MAX 이하다.
 pub const WORLD_MAX: f32 = 1000.0;
-// 지금 tick보다 이만큼 넘게 앞선 tick의 입력 내용은 버린다. 잘못된 시계가 node에 내용을 쌓지 않는다(docs/adr/0018).
+// 지금 tick보다 이만큼 넘게 앞선 tick의 입력 내용은 버린다. 잘못된 시계가 node에 내용을 쌓지 않는다(docs/specs/world/input.md).
 const MAX_INPUT_LEAD: u64 = 10;
 // Update를 쓰는 버퍼 덩어리. net의 송수신 버퍼 덩어리와 같은 크기다.
 const UPDATE_BUF: usize = 64 * 1024;
@@ -30,13 +30,13 @@ pub fn within([a, b]: [f32; 2], p: f32) -> bool {
     p >= a && (p < b || b == WORLD_MAX)
 }
 
-/// 두 구역이 한 변을 통째로 맞대어 병합할 수 있는가(docs/adr/0020).
+/// 두 구역이 한 변을 통째로 맞대어 병합할 수 있는가(docs/specs/world/zones.md).
 pub fn adjacent(ax: [f32; 2], ay: [f32; 2], bx: [f32; 2], by: [f32; 2]) -> bool {
     let touch = |u: [f32; 2], v: [f32; 2]| u[1] == v[0] || v[1] == u[0];
     ay == by && touch(ax, bx) || ax == bx && touch(ay, by)
 }
 
-/// (x, y)가 x 범위 xs와 y 범위 ys의 사각형을 상하좌우로 halo만큼 넓힌 사각형 안인가. hub와 node가 구역+halo를 이 뜻으로 읽는다(docs/adr/0022).
+/// (x, y)가 x 범위 xs와 y 범위 ys의 사각형을 상하좌우로 halo만큼 넓힌 사각형 안인가. hub와 node가 구역+halo를 이 뜻으로 읽는다(docs/specs/world/interest.md).
 /// 월드 밖으로 넓힌 몫은 월드 안의 위치를 더 담지 않는다.
 pub fn reaches(xs: [f32; 2], ys: [f32; 2], halo: f32, x: f32, y: f32) -> bool {
     let near = |[a, b]: [f32; 2], p| within([a - halo, b + halo], p);
@@ -86,7 +86,7 @@ pub struct StepOutput {
 
 impl StepOutput {
     /// 자기 despawn을 요청한 step의 entity 메시지는 따로 보내지 않고 Despawn에 실어, hub가 지운 요청의 것만 넘기게 한다.
-    /// 이양 중 두 node가 같은 entity를 각자 지워도 효과는 한 번이다. 묶음은 다른 메시지와 순서가 필요 없어 Unordered다(docs/adr/0030).
+    /// 이양 중 두 node가 같은 entity를 각자 지워도 효과는 한 번이다. 묶음은 다른 메시지와 순서가 필요 없어 Unordered다(docs/specs/world/entity-lifecycle.md).
     fn take_requests(
         &mut self,
         id: u32,
@@ -132,13 +132,13 @@ pub trait Game {
         from_client: bool,
         nickname: String,
     ) -> Self::State;
-    /// 클라이언트가 보낸 그 tick의 입력 내용을 entity의 게임 상태에 적는다. 권한 node가 step 앞에 부른다(docs/adr/0018).
+    /// 클라이언트가 보낸 그 tick의 입력 내용을 entity의 게임 상태에 적는다. 권한 node가 step 앞에 부른다(docs/specs/world/input.md).
     fn input(&mut self, state: &mut Self::State, content: Bytes);
-    /// entity 메시지의 내용을 entity의 게임 상태에 적용한다. 권한 node가 tick 번호 tick의 시작에 step 앞에서 부른다(docs/adr/0023).
+    /// entity 메시지의 내용을 entity의 게임 상태에 적용한다. 권한 node가 tick 번호 tick의 시작에 step 앞에서 부른다(docs/specs/world/simulation.md).
     /// from_client면 클라이언트가 보낸 것이다(hub가 표시한다). 게임은 클라이언트가 보내도 되는 내용만 받는다.
     fn message(&mut self, state: &mut Self::State, content: Bytes, from_client: bool, tick: u64);
-    /// entity id 하나를 sim tick 하나만큼 움직인다. 쓰는 것은 자기 위치와 게임 상태뿐이고, 다른 entity는 view에서 읽는다(docs/adr/0013).
-    /// 월드 계층은 out의 요청을 hub로 보낸다(docs/adr/0023, 0030).
+    /// entity id 하나를 sim tick 하나만큼 움직인다. 쓰는 것은 자기 위치와 게임 상태뿐이고, 다른 entity는 view에서 읽는다(docs/specs/world/simulation.md).
+    /// 월드 계층은 out의 요청을 hub로 보낸다(docs/specs/world/simulation.md, docs/specs/world/entity-lifecycle.md).
     fn step(
         &mut self,
         id: u32,
@@ -187,7 +187,7 @@ fn cell(v: f32) -> usize {
 const SLACK: f32 = 0.01;
 
 /// 격자 칸 색인: 항목을 위치의 격자 칸 순서로 늘어놓아, 사각형 하나가 걸치는 격자 칸의 항목만 보게 한다.
-/// node의 월드 뷰와 hub의 관심 범위가 함께 쓴다(docs/adr/0031).
+/// node의 월드 뷰와 hub의 관심 범위가 함께 쓴다(docs/specs/world/interest.md).
 pub struct Grid<T> {
     // 격자 칸 번호 y * CELLS + x 순서로 늘어놓은 항목. 한 행에서 이웃한 격자 칸들은 by_cell에서도 이웃한다.
     by_cell: Vec<T>,
@@ -234,7 +234,7 @@ impl<T> Grid<T> {
     }
 }
 
-/// 월드 뷰: tick 번호 tick이 시작할 때 node가 든 entity들. 맡은 구역의 entity와 halo의 ghost다(docs/adr/0013, 0022).
+/// 월드 뷰: tick 번호 tick이 시작할 때 node가 든 entity들. 맡은 구역의 entity와 halo의 ghost다(docs/specs/world/simulation.md, docs/specs/world/interest.md).
 /// 반경 조회가 반경이 걸치는 격자 칸의 entity만 보도록, 만들 때 entity를 격자 칸 색인에 늘어놓는다.
 pub struct View<'a, S> {
     tick: u64,
@@ -257,7 +257,7 @@ impl<'a, S> View<'a, S> {
     }
 
     /// (x, y)에서 반경 r 안의 entity들의 id, 위치, 게임 상태. 찾는 쪽 자신도 든다. 순서는 정하지 않는다.
-    /// node는 halo까지만 들므로 r은 halo의 폭보다 좁게 잡는다(docs/adr/0022).
+    /// node는 halo까지만 들므로 r은 halo의 폭보다 좁게 잡는다(docs/specs/world/interest.md).
     pub fn near(&self, x: f32, y: f32, r: f32) -> impl Iterator<Item = (u32, f32, f32, &'a S)> {
         self.grid
             .around(x, y, r + SLACK)
@@ -266,7 +266,7 @@ impl<'a, S> View<'a, S> {
     }
 }
 
-/// 맡은 구역에서 node가 있는 단계. ZoneOwner가 바꾸고, tick마다 step할지와 끝낼지를 정한다(docs/adr/0010).
+/// 맡은 구역에서 node가 있는 단계. ZoneOwner가 바꾸고, tick마다 step할지와 끝낼지를 정한다(docs/specs/world/zone-handoff.md).
 #[derive(Clone, Copy)]
 enum Phase {
     /// Join을 보냈고 내 ZoneOwner를 기다린다.
@@ -382,7 +382,7 @@ pub async fn run<G: Game>(
     let mut zone = None; // Welcome이 정한 구역 번호
     let mut me = None; // Welcome이 알려 준 내 node id
     let mut phase = Phase::Joining;
-    let mut range = None; // 맡은 구역의 x 범위와 y 범위와 halo의 폭. Welcome을 반영하면 정해진다. 구역+halo 밖의 entity는 들지 않는다(docs/adr/0022).
+    let mut range = None; // 맡은 구역의 x 범위와 y 범위와 halo의 폭. Welcome을 반영하면 정해진다. 구역+halo 밖의 entity는 들지 않는다(docs/specs/world/interest.md).
     let mut despawned = Despawned::default();
     let mut entities: HashMap<u32, Entity<G::State>> = HashMap::new(); // 맡은 구역의 entity와 halo의 ghost의 최신 상태
     let mut sent_ticks: HashMap<u32, u64> = HashMap::new(); // entity id → hub가 이 node에 보낸 그 entity의 Update 가운데 가장 큰 tick. Despawn이 지운다.
@@ -444,15 +444,15 @@ pub async fn run<G: Game>(
                         }
                         // hub와 node 사이의 UDP가 순서를 바꾸면 hub가 앞서 보낸 것보다 옛 Update가 늦게 닿는다. 지운 ghost를 되살리면
                         // hub는 그 node에 그 entity의 Update를 더 보내지 않아 Despawn까지 남으므로 버린다. 든 상태의 tick은 이 node가 움직인
-                        // tick일 수 있어 견주지 않는다(docs/adr/0022).
+                        // tick일 수 있어 견주지 않는다(docs/specs/world/interest.md).
                         Body::Update(u) if sent_ticks.get(&u.id).map_or_else(|| despawned.contains(u.id), |&t| u.tick <= t) => {}
-                        // hub는 구역+halo를 벗어나는 Update를 넘겨 알린다. 그 ghost를 지운다(docs/adr/0022).
+                        // hub는 구역+halo를 벗어나는 Update를 넘겨 알린다. 그 ghost를 지운다(docs/specs/world/interest.md).
                         Body::Update(u) if range.is_some_and(|(xs, ys, halo)| !reaches(xs, ys, halo, u.x, u.y)) => {
                             debug!(id = u.id, x = u.x, y = u.y, tick = n, "ghost dropped");
                             sent_ticks.insert(u.id, u.tick);
                             entities.remove(&u.id);
                         }
-                        // 다른 node가 움직인 상태다. 넘겨받을 tick의 입력 내용을 먼저 받아 두었으면 그대로 둔다(docs/adr/0018).
+                        // 다른 node가 움직인 상태다. 넘겨받을 tick의 입력 내용을 먼저 받아 두었으면 그대로 둔다(docs/specs/world/input.md).
                         // 지운 ghost의 것이면 다시 들어온 것이다.
                         Body::Update(u) => {
                             let id = u.id;
@@ -465,7 +465,7 @@ pub async fn run<G: Game>(
                             }
                         }
                         // 내용은 오래된 것부터 i.tick의 것까지 한 tick에 하나다. 지난 tick과 너무 먼 tick의 것은 버리고,
-                        // 같은 tick의 것이 다시 오면 앞서 받은 것을 둔다(docs/adr/0018).
+                        // 같은 tick의 것이 다시 오면 앞서 받은 것을 둔다(docs/specs/world/input.md).
                         Body::Input(i) => {
                             if let Some(e) = entities.get_mut(&i.id) {
                                 for (t, content) in (0..=i.tick).rev().zip(i.contents.into_iter().rev()) {
@@ -497,7 +497,7 @@ pub async fn run<G: Game>(
                 let inside = |x: f32, y: f32| range.is_some_and(|(xs, ys, _)| within(xs, x) && within(ys, y));
                 let moves = |e: &Entity<G::State>| steps && inside(e.x, e.y) && e.tick < n;
                 // entity 메시지는 tick 시작에 step 앞에서 게임 상태에 적용한다. 이 tick에 그 entity를 움직이지 않으면
-                // 받은 그대로 hub로 되돌려, hub가 아는 최신 위치의 권한 node로 다시 넘기게 한다(docs/adr/0023).
+                // 받은 그대로 hub로 되돌려, hub가 아는 최신 위치의 권한 node로 다시 넘기게 한다(docs/specs/world/simulation.md).
                 for (m, payload) in messages.drain(..) {
                     match entities.get_mut(&m.id) {
                         Some(e) if moves(e) => game.message(&mut e.state, m.content, m.from_client, n),
@@ -526,7 +526,7 @@ pub async fn run<G: Game>(
                             game.input(&mut e.state, content);
                         }
                     }
-                    // 모두 같은 월드 뷰를 읽도록, 움직인 결과는 모두 움직인 뒤에 적는다. 도는 순서가 결과를 바꾸지 않는다(docs/adr/0013).
+                    // 모두 같은 월드 뷰를 읽도록, 움직인 결과는 모두 움직인 뒤에 적는다. 도는 순서가 결과를 바꾸지 않는다(docs/specs/world/simulation.md).
                     let view = View::new(&entities, n);
                     for (&id, e) in &entities {
                         if moves(e) {
@@ -1121,7 +1121,7 @@ mod tests {
         }
     }
 
-    /// 구역을 넘겨주는 tick 직전에 받은 entity 메시지는 끝나는 node가 받은 그대로 hub로 되돌려, 새 권한 node가 적용한다(docs/adr/0023).
+    /// 구역을 넘겨주는 tick 직전에 받은 entity 메시지는 끝나는 node가 받은 그대로 hub로 되돌려, 새 권한 node가 적용한다(docs/specs/world/simulation.md).
     #[tokio::test(start_paused = true)]
     async fn an_entity_message_received_before_the_handoff_tick_goes_back_to_hub() {
         let (mut hub, to_node) = start(Witness);
@@ -1156,7 +1156,7 @@ mod tests {
     }
 
     /// 구역+halo를 벗어나는 Update(tick k+1) 뒤에 늦게 닿은 Update(tick k)는 지운 ghost를 되살리지 않고,
-    /// 그보다 큰 tick의 Update는 다시 들어온 것이라 ghost를 만든다(docs/adr/0022). ghost는 월드 뷰에 들면 entity 메시지를 받는 것으로 본다.
+    /// 그보다 큰 tick의 Update는 다시 들어온 것이라 ghost를 만든다(docs/specs/world/interest.md). ghost는 월드 뷰에 들면 entity 메시지를 받는 것으로 본다.
     #[tokio::test(start_paused = true)]
     async fn a_late_update_does_not_bring_back_a_dropped_ghost() {
         let (mut hub, to_node) = start(Greeter);
@@ -1195,7 +1195,7 @@ mod tests {
         }
     }
 
-    /// Welcome 전에 받은 벗어나는 Update(tick 6)도 적어 두어, Welcome 뒤에 늦게 닿은 halo 안의 Update(tick 5)는 ghost를 만들지 않는다(docs/adr/0022).
+    /// Welcome 전에 받은 벗어나는 Update(tick 6)도 적어 두어, Welcome 뒤에 늦게 닿은 halo 안의 Update(tick 5)는 ghost를 만들지 않는다(docs/specs/world/interest.md).
     #[tokio::test(start_paused = true)]
     async fn an_exit_before_welcome_keeps_a_late_update_from_making_a_ghost() {
         let (mut hub, to_node) = start(Greeter);
@@ -1237,7 +1237,7 @@ mod tests {
     }
 
     /// node가 몇 tick 움직인 entity라도, hub가 그 entity에 보낸 적 없는 tick의 벗어나는 Update는 node의 tick 이하여도 그 entity를 지운다.
-    /// 든 상태의 tick은 node 자신의 step일 수 있어 hub가 보낸 Update와 견주지 않는다(docs/adr/0022).
+    /// 든 상태의 tick은 node 자신의 step일 수 있어 hub가 보낸 Update와 견주지 않는다(docs/specs/world/interest.md).
     #[tokio::test(start_paused = true)]
     async fn an_exit_at_or_below_the_local_tick_removes_an_entity_the_node_stepped() {
         let (mut hub, to_node) = start(Greeter);

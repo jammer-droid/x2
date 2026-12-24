@@ -1,4 +1,4 @@
-//! 구역 배치와 구역별 소유 node, 그리고 구역 배치와 소유 node를 tick 번호 하나에서 바꾸는 절차(분할, 병합, node 교체, docs/adr/0010).
+//! 구역 배치와 구역별 소유 node, 그리고 구역 배치와 소유 node를 tick 번호 하나에서 바꾸는 절차(분할, 병합, node 교체, docs/specs/world/zone-handoff.md).
 //! 소켓과 시계를 쓰지 않는다. hub의 run이 이벤트와 시각을 넣고, 돌려받은 것을 보낸다.
 
 use std::collections::VecDeque;
@@ -18,7 +18,7 @@ const RTT_FACTOR: u64 = 3;
 // tick 위상도 hub와 조금 어긋나 여유가 tick 한두 개로 줄어든다.
 const MIN_RTT: u64 = TICK_US;
 
-/// 구역 하나. x와 y 범위를 가진 직사각형이다(docs/adr/0016).
+/// 구역 하나. x와 y 범위를 가진 직사각형이다(docs/specs/world/zones.md).
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 pub struct Zone {
     pub x: [f32; 2], // a 이상 b 미만. b가 WORLD_MAX면 그것도 포함한다.
@@ -255,8 +255,8 @@ impl Zones {
         self.slots[zone as usize].owner.node
     }
 
-    /// tick에 (x, y)의 Update를 받을 node. 구역+halo가 (x, y)를 담는 구역마다 그 소유 node와 그 구역으로 join 중인 node다(docs/adr/0022).
-    /// 소유 변경이 정해졌으면 from_tick 전까지 옛 소유 node와 새 소유 node가 함께 받는다. join 중인 node는 from_tick 전부터 받아 이어 움직인다(docs/adr/0010).
+    /// tick에 (x, y)의 Update를 받을 node. 구역+halo가 (x, y)를 담는 구역마다 그 소유 node와 그 구역으로 join 중인 node다(docs/specs/world/interest.md).
+    /// 소유 변경이 정해졌으면 from_tick 전까지 옛 소유 node와 새 소유 node가 함께 받는다. join 중인 node는 from_tick 전부터 받아 이어 움직인다(docs/specs/world/zone-handoff.md).
     pub fn receivers(&self, x: f32, y: f32, tick: u64) -> impl Iterator<Item = PeerId> + '_ {
         let owners = self
             .slots
@@ -584,7 +584,7 @@ impl Zones {
         }
     }
 
-    /// 절차 i를 끝내고 소유를 바꾼다. from_tick은 now(µs)와 그 절차의 RTT로 정한다(docs/adr/0010).
+    /// 절차 i를 끝내고 소유를 바꾼다. from_tick은 now(µs)와 그 절차의 RTT로 정한다(docs/specs/world/zone-handoff.md).
     /// 옛 구역은 from_tick부터 구역 배치에서 빠지고 새 구역이 든다. node 교체는 같은 구역의 소유 node만 바뀐다.
     fn decide(&mut self, i: usize, now: u64) -> Handoff {
         let p = self.procedures.swap_remove(i);
