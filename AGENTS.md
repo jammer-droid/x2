@@ -6,3 +6,4 @@
 - In ADRs, issues, `GLOSSARY.md` and code comments, add usage, examples or background only when requested.
 - Human-facing docs (`README.md`, `docs/benchmarks/README.md`, `docs/specs/**/README.md`): see `docs/agents/human-docs.md`.
 - Running, building, deploying, observing: follow the matching guide in the `README.md` task table (`작업별 문서`).
+- For player-facing changes, verify the affected gameplay outcome. Reuse existing evidence where sufficient; for live Unity checks, see `docs/guide/agent-control-api.md`.

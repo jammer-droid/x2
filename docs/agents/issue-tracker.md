@@ -10,7 +10,7 @@
 - **sub-issue**: `save_issue`의 `parentId`에 부모 ID(예: `X2-3`).
 - **댓글**: `save_comment`에 `issueId`, `body`.
 - **라벨 붙이기/떼기**: `save_issue`의 `addLabels` / `removeLabels`. `labels`는 전체를 바꾸므로 쓰지 않는다.
-- **닫기**: `save_comment`로 이유를 남기고 `state: "Done"`(했음) 또는 `"Canceled"`(안 함).
+- **닫기**: 목표 달성 근거를 `save_comment`로 남기고 `state: "Done"`으로 옮긴다. 사용자가 목표를 더 이상 추구하지 않기로 결정하면 이유와 확보한 근거를 남기고 `"Canceled"`로 옮긴다.
 
 ## 작업과 이슈
 
@@ -18,8 +18,9 @@
 - 단계는 하위 이슈(`parentId`)로 만들고, 순서는 `blockedBy`로 묶는다. 본문에는 할 일, 확인(체크리스트), 그 단계에만 걸린 정할 내용과 알아 둘 내용을 적는다.
 - 같은 내용은 한 이슈에만 적는다. 오래 갈 결정은 ADR, 용어는 `GLOSSARY.md`에 두고 이슈에서는 가리키기만 한다.
 - 작업을 시작하면 부모를, 단계를 시작하면 하위 이슈를 `In Progress`로 옮긴다. 단계가 끝나면 확인 출력과 만들면서 정한 값(포트 등)을 하위 이슈에 댓글로 남기고 `Done`으로 옮긴다.
-- 하위 이슈가 모두 `Done`이면 부모를 `Done`으로 옮긴다. 남는 일은 새 `Backlog` 이슈로 만든다.
-- 커밋 본문에 magic word와 이슈 ID를 넣으면 GitHub webhook이 커밋을 이슈에 붙인다. 단계 커밋은 하위 이슈에 `Part of X2-n`(상태를 자동으로 닫지 않음), 작업을 닫는 커밋은 부모에 `Fixes X2-n`(push되면 Done), 상태를 건드리지 않는 참조는 `Related to X2-n`. ID만 쓰면 붙지 않는다.
+- 부모 이슈의 `Done` 기준은 하위 이슈의 완료가 아니라 전체 목표 달성이다. 실험으로 가설을 기각했다면 실험은 완료하되 개선 목표는 별도로 판정한다.
+- 목표 달성에 필요한 작업과 검증은 부모 이슈에 남긴다. 독립적인 개선은 구체적인 필요가 있을 때만 별도 `Backlog` 이슈로 관리한다.
+- 커밋 본문에 magic word와 이슈 ID를 넣으면 GitHub webhook이 커밋을 이슈에 붙인다. 단계 커밋은 하위 이슈에 `Part of X2-n`, 상태를 건드리지 않는 참조는 `Related to X2-n`을 쓴다. `Fixes X2-n`은 push 시 부모가 `Done`으로 바뀌므로 목표 달성 근거를 남긴 뒤에만 쓴다. ID만 쓰면 붙지 않는다.
 
 ## When a skill says "publish to the issue tracker"
 
