@@ -1,0 +1,827 @@
+{
+  "$defs": {
+    "Action": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "actor": {
+          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+          "title": "Actor",
+          "type": "string"
+        },
+        "input": {
+          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+          "title": "Input",
+          "type": "string"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End"
+        },
+        "cancel": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cancel"
+        },
+        "states": {
+          "$ref": "#/$defs/ActionStates"
+        },
+        "duration": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+              "type": "string"
+            }
+          ],
+          "title": "Duration"
+        },
+        "priority": {
+          "title": "Priority",
+          "type": "integer"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/Event"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "parameters": {
+          "items": {
+            "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+            "type": "string"
+          },
+          "title": "Parameters",
+          "type": "array"
+        },
+        "concepts": {
+          "items": {
+            "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Concepts",
+          "type": "array"
+        },
+        "sources": {
+          "anyOf": [
+            {
+              "items": {
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sources"
+        }
+      },
+      "required": [
+        "id",
+        "actor",
+        "input",
+        "states",
+        "duration",
+        "priority",
+        "events",
+        "concepts"
+      ],
+      "title": "Action",
+      "type": "object"
+    },
+    "ActionStates": {
+      "additionalProperties": false,
+      "properties": {
+        "entry": {
+          "patternProperties": {
+            "^[a-z0-9]+(?:[-_][a-z0-9]+)*$": {
+              "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "title": "Entry",
+          "type": "object"
+        },
+        "running": {
+          "patternProperties": {
+            "^[a-z0-9]+(?:[-_][a-z0-9]+)*$": {
+              "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "title": "Running",
+          "type": "object"
+        },
+        "finish": {
+          "patternProperties": {
+            "^[a-z0-9]+(?:[-_][a-z0-9]+)*$": {
+              "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "title": "Finish",
+          "type": "object"
+        },
+        "cancel": {
+          "anyOf": [
+            {
+              "patternProperties": {
+                "^[a-z0-9]+(?:[-_][a-z0-9]+)*$": {
+                  "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cancel"
+        }
+      },
+      "required": [
+        "entry",
+        "running",
+        "finish"
+      ],
+      "title": "ActionStates",
+      "type": "object"
+    },
+    "Actor": {
+      "additionalProperties": false,
+      "properties": {
+        "states": {
+          "minProperties": 1,
+          "patternProperties": {
+            "^[a-z0-9]+(?:[-_][a-z0-9]+)*$": {
+              "items": {
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "title": "States",
+          "type": "object"
+        },
+        "initial": {
+          "patternProperties": {
+            "^[a-z0-9]+(?:[-_][a-z0-9]+)*$": {
+              "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "title": "Initial",
+          "type": "object"
+        }
+      },
+      "required": [
+        "states",
+        "initial"
+      ],
+      "title": "Actor",
+      "type": "object"
+    },
+    "ConceptParameter": {
+      "additionalProperties": false,
+      "properties": {
+        "concept": {
+          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+          "title": "Concept",
+          "type": "string"
+        },
+        "parameter": {
+          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+          "title": "Parameter",
+          "type": "string"
+        }
+      },
+      "required": [
+        "concept",
+        "parameter"
+      ],
+      "title": "ConceptParameter",
+      "type": "object"
+    },
+    "Design": {
+      "additionalProperties": false,
+      "properties": {
+        "request": {
+          "pattern": "\\S",
+          "title": "Request",
+          "type": "string"
+        },
+        "intents": {
+          "items": {
+            "$ref": "#/$defs/Intent"
+          },
+          "minItems": 1,
+          "title": "Intents",
+          "type": "array"
+        },
+        "actors": {
+          "minProperties": 1,
+          "patternProperties": {
+            "^[a-z0-9]+(?:[-_][a-z0-9]+)*$": {
+              "$ref": "#/$defs/Actor"
+            }
+          },
+          "title": "Actors",
+          "type": "object"
+        },
+        "signals": {
+          "minProperties": 1,
+          "patternProperties": {
+            "^[a-z0-9]+(?:[-_][a-z0-9]+)*$": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "title": "Signals",
+          "type": "object"
+        },
+        "tick_rate_hz": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            }
+          ],
+          "title": "Tick Rate Hz"
+        },
+        "parameters": {
+          "items": {
+            "$ref": "#/$defs/DesignParameter"
+          },
+          "title": "Parameters",
+          "type": "array"
+        },
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "minItems": 1,
+          "title": "Actions",
+          "type": "array"
+        },
+        "interactions": {
+          "items": {
+            "$ref": "#/$defs/Interaction"
+          },
+          "title": "Interactions",
+          "type": "array"
+        },
+        "measurements": {
+          "items": {
+            "$ref": "#/$defs/Measurement"
+          },
+          "minItems": 1,
+          "title": "Measurements",
+          "type": "array"
+        },
+        "unresolved": {
+          "items": {
+            "$ref": "#/$defs/Unresolved"
+          },
+          "title": "Unresolved",
+          "type": "array"
+        }
+      },
+      "required": [
+        "request",
+        "intents",
+        "actors",
+        "signals",
+        "tick_rate_hz",
+        "parameters",
+        "actions",
+        "interactions",
+        "measurements",
+        "unresolved"
+      ],
+      "title": "Design",
+      "type": "object"
+    },
+    "DesignParameter": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "unit": {
+          "minLength": 1,
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Value"
+        },
+        "min": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Min"
+        },
+        "max": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Max"
+        },
+        "provenance": {
+          "discriminator": {
+            "mapping": {
+              "experiment": "#/$defs/ExperimentValue",
+              "source": "#/$defs/SourceValue"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/SourceValue"
+            },
+            {
+              "$ref": "#/$defs/ExperimentValue"
+            }
+          ],
+          "title": "Provenance"
+        },
+        "concept_parameter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConceptParameter"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "unit",
+        "value",
+        "min",
+        "max",
+        "provenance"
+      ],
+      "title": "DesignParameter",
+      "type": "object"
+    },
+    "Event": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "window": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "type": "string"
+              }
+            ]
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Window",
+          "type": "array"
+        },
+        "description": {
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "window",
+        "description"
+      ],
+      "title": "Event",
+      "type": "object"
+    },
+    "ExperimentValue": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "experiment",
+          "title": "Kind",
+          "type": "string"
+        },
+        "rationale": {
+          "minLength": 1,
+          "title": "Rationale",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "rationale"
+      ],
+      "title": "ExperimentValue",
+      "type": "object"
+    },
+    "Intent": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "targets": {
+          "items": {
+            "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Targets",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "targets"
+      ],
+      "title": "Intent",
+      "type": "object"
+    },
+    "Interaction": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "actions": {
+          "items": {
+            "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Actions",
+          "type": "array"
+        },
+        "policy": {
+          "enum": [
+            "concurrent",
+            "exclusive",
+            "after"
+          ],
+          "title": "Policy",
+          "type": "string"
+        },
+        "description": {
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "actions",
+        "policy",
+        "description"
+      ],
+      "title": "Interaction",
+      "type": "object"
+    },
+    "Measurement": {
+      "additionalProperties": false,
+      "properties": {
+        "scenario": {
+          "minLength": 1,
+          "title": "Scenario",
+          "type": "string"
+        },
+        "observe": {
+          "$ref": "#/$defs/Observation"
+        },
+        "expected": {
+          "minLength": 1,
+          "title": "Expected",
+          "type": "string"
+        },
+        "question": {
+          "minLength": 1,
+          "title": "Question",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scenario",
+        "observe",
+        "expected",
+        "question"
+      ],
+      "title": "Measurement",
+      "type": "object"
+    },
+    "Observation": {
+      "additionalProperties": false,
+      "properties": {
+        "events": {
+          "items": {
+            "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+            "type": "string"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "states": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "States",
+          "type": "array"
+        },
+        "parameters": {
+          "items": {
+            "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+            "type": "string"
+          },
+          "title": "Parameters",
+          "type": "array"
+        }
+      },
+      "title": "Observation",
+      "type": "object"
+    },
+    "SourceValue": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "source",
+          "title": "Kind",
+          "type": "string"
+        },
+        "source_id": {
+          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "locator": {
+          "minLength": 1,
+          "title": "Locator",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "source_id",
+        "locator"
+      ],
+      "title": "SourceValue",
+      "type": "object"
+    },
+    "Unresolved": {
+      "additionalProperties": false,
+      "properties": {
+        "question": {
+          "minLength": 1,
+          "title": "Question",
+          "type": "string"
+        },
+        "critical": {
+          "title": "Critical",
+          "type": "boolean"
+        },
+        "intents": {
+          "items": {
+            "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+            "type": "string"
+          },
+          "title": "Intents",
+          "type": "array"
+        },
+        "actions": {
+          "items": {
+            "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+            "type": "string"
+          },
+          "title": "Actions",
+          "type": "array"
+        },
+        "tools": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Tools",
+          "type": "array"
+        }
+      },
+      "required": [
+        "question",
+        "critical"
+      ],
+      "title": "Unresolved",
+      "type": "object"
+    },
+    "Visual": {
+      "additionalProperties": false,
+      "properties": {
+        "dimension": {
+          "enum": [
+            "undecided",
+            "2d",
+            "2.5d",
+            "3d"
+          ],
+          "title": "Dimension",
+          "type": "string"
+        },
+        "art_style": {
+          "minLength": 1,
+          "title": "Art Style",
+          "type": "string"
+        },
+        "camera": {
+          "minLength": 1,
+          "title": "Camera",
+          "type": "string"
+        },
+        "motion": {
+          "minLength": 1,
+          "title": "Motion",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dimension",
+        "art_style",
+        "camera",
+        "motion"
+      ],
+      "title": "Visual",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "base_prototype": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Base Prototype"
+    },
+    "hypothesis": {
+      "minLength": 1,
+      "title": "Hypothesis",
+      "type": "string"
+    },
+    "preserve": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Preserve",
+      "type": "array"
+    },
+    "change": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Change",
+      "type": "array"
+    },
+    "visual": {
+      "$ref": "#/$defs/Visual"
+    },
+    "constraints": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Constraints",
+      "type": "array"
+    },
+    "generation_inputs": {
+      "items": {
+        "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+        "type": "string"
+      },
+      "title": "Generation Inputs",
+      "type": "array"
+    },
+    "commercial_use": {
+      "default": false,
+      "title": "Commercial Use",
+      "type": "boolean"
+    },
+    "id": {
+      "default": "design-draft",
+      "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+      "title": "Id",
+      "type": "string"
+    },
+    "design": {
+      "$ref": "#/$defs/Design"
+    }
+  },
+  "required": [
+    "hypothesis",
+    "preserve",
+    "change",
+    "visual",
+    "constraints",
+    "design"
+  ],
+  "title": "DesignInput",
+  "type": "object"
+}

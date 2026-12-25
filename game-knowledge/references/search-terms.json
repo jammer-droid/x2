@@ -1,0 +1,11 @@
+[
+  {"triggers":["가볍", "묵직", "무게감", "타격감"],"terms":["히트스톱", "넉백", "카메라 흔들림"]},
+  {"triggers":["점프", "착지", "절벽"],"terms":["입력 버퍼", "코요테 타임"]},
+  {"triggers":["쏘", "쏜", "쏴", "활로", "궁수", "활시위", "양궁", "archer", "shoot"],"terms":["투사체", "projectile"]},
+  {"triggers":["도트", "프레임마다", "발 위치", "픽셀", "스프라이트"],"terms":["스프라이트 피벗", "프레임 정렬", "sprite pivot"]},
+  {"triggers":["미끄러", "발 접지", "발이 바닥"],"terms":["루트 모션", "root motion"]},
+  {"triggers":["가독성", "알아보기 어렵", "때리기 전", "예고"],"terms":["실루엣", "준비 동작", "anticipation"]},
+  {"triggers":["행동 트리", "behavior tree", "bt"],"terms":["행동 트리", "behavior tree"]},
+  {"triggers":["취소", "캔슬"],"terms":["animation cancel", "히트박스"]},
+  {"triggers":["체력 표시", "배경에 묻", "정보 우선"],"terms":["HUD 정보 위계"]}
+]

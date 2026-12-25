@@ -1,0 +1,223 @@
+{
+  "$defs": {
+    "License": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "License",
+      "type": "object"
+    },
+    "Permissions": {
+      "additionalProperties": false,
+      "properties": {
+        "analysis": {
+          "enum": [
+            "allowed",
+            "denied",
+            "unknown"
+          ],
+          "title": "Analysis",
+          "type": "string"
+        },
+        "local_storage": {
+          "enum": [
+            "allowed",
+            "denied",
+            "unknown"
+          ],
+          "title": "Local Storage",
+          "type": "string"
+        },
+        "generation_input": {
+          "enum": [
+            "allowed",
+            "denied",
+            "unknown"
+          ],
+          "title": "Generation Input",
+          "type": "string"
+        },
+        "commercial_use": {
+          "enum": [
+            "allowed",
+            "denied",
+            "unknown"
+          ],
+          "title": "Commercial Use",
+          "type": "string"
+        },
+        "modification": {
+          "enum": [
+            "allowed",
+            "denied",
+            "unknown"
+          ],
+          "title": "Modification",
+          "type": "string"
+        },
+        "redistribution": {
+          "enum": [
+            "allowed",
+            "denied",
+            "unknown"
+          ],
+          "title": "Redistribution",
+          "type": "string"
+        }
+      },
+      "required": [
+        "analysis",
+        "local_storage",
+        "generation_input",
+        "commercial_use",
+        "modification",
+        "redistribution"
+      ],
+      "title": "Permissions",
+      "type": "object"
+    },
+    "Rights": {
+      "additionalProperties": false,
+      "properties": {
+        "license": {
+          "$ref": "#/$defs/License"
+        },
+        "evidence_url": {
+          "minLength": 1,
+          "title": "Evidence Url",
+          "type": "string"
+        },
+        "checked_at": {
+          "minLength": 1,
+          "title": "Checked At",
+          "type": "string"
+        },
+        "permitted_uses": {
+          "$ref": "#/$defs/Permissions"
+        },
+        "attribution": {
+          "title": "Attribution",
+          "type": "string"
+        }
+      },
+      "required": [
+        "license",
+        "evidence_url",
+        "checked_at",
+        "permitted_uses",
+        "attribution"
+      ],
+      "title": "Rights",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "minLength": 1,
+          "title": "Kind",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "author": {
+          "minLength": 1,
+          "title": "Author",
+          "type": "string"
+        },
+        "url": {
+          "minLength": 1,
+          "title": "Url",
+          "type": "string"
+        },
+        "locator": {
+          "minLength": 1,
+          "title": "Locator",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "title",
+        "author",
+        "url",
+        "locator"
+      ],
+      "title": "Source",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+      "title": "Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "Reference",
+      "title": "Type",
+      "type": "string"
+    },
+    "source_id": {
+      "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+      "title": "Source Id",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    },
+    "rights": {
+      "$ref": "#/$defs/Rights"
+    },
+    "observations": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Observations",
+      "type": "array"
+    },
+    "hypotheses": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Hypotheses",
+      "type": "array"
+    },
+    "transferable_principles": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Transferable Principles",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "source_id",
+    "source",
+    "rights",
+    "observations",
+    "hypotheses",
+    "transferable_principles"
+  ],
+  "title": "Reference",
+  "type": "object"
+}

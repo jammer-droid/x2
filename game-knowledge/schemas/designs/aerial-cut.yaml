@@ -1,0 +1,110 @@
+hypothesis: 공격이 점프 궤적을 유지하고 착지가 남은 공격을 취소하면 플레이어가 착지 직전까지 공격 결과를 예측할 수 있다.
+preserve: [도약 입력과 중력, 표적 위치와 판정 도형]
+change: [공중에서 새로 누른 공격의 준비 시간]
+visual:
+  dimension: undecided
+  art_style: 기본 도형
+  camera: 고정 카메라 후보
+  motion: 이동과 공격 포즈를 별도 기록
+constraints:
+  - Python으로 입력과 판정 로그를 대조한다. 엔진과 캡처 도구를 정한 뒤 같은 조건에서 사람이 평가한다.
+  - 실험은 키보드 한 번의 도약만 허용한다. 도약기가 hold_ms 동안 상승 입력에 반응하고 중력과 접지를 계속 처리한다.
+  - 이 실험의 tick 주파수와 시간 제한은 비교 조건이다. 게임 실행과 감각 평가는 아직 하지 않았다.
+generation_inputs: []
+commercial_use: false
+design:
+  request: 점프하면서 공격하게 해 줘. 착지하면 남은 공격은 취소하고 싶어.
+  intents:
+    - {id: leap, text: 플레이어가 지상에서 도약한다., targets: [aerial_step]}
+    - {id: strike, text: 플레이어가 공중에서 새 공격을 시작할 수 있다., targets: [rising_cut]}
+    - {id: landing, text: 착지가 그 tick의 접촉보다 먼저 공격을 취소한다., targets: [leap_and_cut]}
+  actors:
+    player:
+      states: {motion: [grounded, airborne], combat: [idle, attacking]}
+      initial: {motion: grounded, combat: idle}
+  signals:
+    leap_pressed: 플레이어가 도약 버튼을 새로 누른다.
+    strike_pressed: 플레이어가 공격 버튼을 새로 누른다.
+    landed: 이동기가 지면 접촉을 감지한다.
+    reset_scene: 실험자가 장면을 초기화한다.
+    interrupt_cut: 이동기가 착지하거나 실험자가 장면을 초기화한다.
+  tick_rate_hz: 60
+  parameters:
+    - id: hold_ms
+      unit: ms
+      value: 150
+      min: 0
+      max: 200
+      concept_parameter: {concept: variable-jump, parameter: hold-duration}
+      provenance: {kind: source, source_id: ex-walking-06, locator: L112-L115}
+    - id: leap_ticks
+      unit: tick
+      value: 60
+      min: 30
+      max: 120
+      provenance: {kind: experiment, rationale: 실험자가 착지 신호 누락을 구별하도록 도약의 상한을 둔다.}
+    - id: cut_ticks
+      unit: tick
+      value: 8
+      min: 5
+      max: 15
+      provenance: {kind: experiment, rationale: 실험자가 판정 뒤 복귀하는 시점을 구별할 시간을 둔다.}
+    - id: startup
+      unit: tick
+      value: 2
+      min: 0
+      max: 4
+      concept_parameter: {concept: melee-attack, parameter: startup}
+      provenance: {kind: experiment, rationale: 실험자가 준비 구간의 유무에 따른 첫 접촉을 비교한다.}
+  actions:
+    - id: aerial_step
+      actor: player
+      input: leap_pressed
+      end: landed
+      cancel: reset_scene
+      states:
+        entry: {motion: grounded}
+        running: {motion: airborne}
+        finish: {motion: grounded}
+        cancel: {motion: grounded}
+      duration: leap_ticks
+      priority: 1
+      events: []
+      parameters: [hold_ms]
+      concepts: [variable-jump]
+      sources: [ex-walking-06]
+    - id: rising_cut
+      actor: player
+      input: strike_pressed
+      cancel: interrupt_cut
+      states:
+        entry: {motion: airborne, combat: idle}
+        running: {combat: attacking}
+        finish: {combat: idle}
+        cancel: {combat: idle}
+      duration: cut_ticks
+      priority: 2
+      events:
+        - id: cut_contact
+          window: [startup, 5]
+          description: 판정기가 같은 공격과 대상의 첫 접촉만 기록한다.
+      concepts: [airborne-attack, melee-attack, hit-detection]
+      sources: [rivals2-howto-attack, gd-frame-specific-attacks, saltmire-hitbox]
+  interactions:
+    - id: leap_and_cut
+      actions: [aerial_step, rising_cut]
+      policy: concurrent
+      description: 이동기는 도약을 계속한다. 착지 tick에 판정기는 접촉 검사 전에 공격을 취소하고 과거 공격의 예약도 버린다.
+  measurements:
+    - scenario: 실험자가 같은 도약 입력을 재생하고 상승 중에만 공격을 추가한다. 표적은 준비 시작부터 복귀까지 접촉한다.
+      observe:
+        states: [player.motion, player.combat]
+        events: [cut_contact]
+        parameters: [hold_ms, startup, cut_ticks]
+      expected: 이동기는 같은 tick에 착지한다. 판정기는 착지 전 활성 창에서 대상당 첫 접촉만 기록한다.
+      question: 플레이어가 도약 궤적을 유지하며 공격의 시작과 끝을 읽을 수 있는가?
+    - scenario: 실험자가 첫 활성 tick에 착지와 접촉을 겹치고 이전 공격의 늦은 접촉을 재생한다.
+      observe: {events: [cut_contact], states: [player.combat]}
+      expected: 판정기가 해당 tick부터 접촉을 기록하지 않고 공격 상태가 idle로 돌아온다.
+      question: 플레이어가 착지로 인해 공격이 취소된 이유를 이해하는가?
+  unresolved: []

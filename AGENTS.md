@@ -7,3 +7,5 @@
 - Human-facing docs (`README.md`, `docs/benchmarks/README.md`, `docs/technical/**`): see `docs/agents/human-docs.md`.
 - Running, building, deploying, observing: follow the matching guide in the `README.md` task table (`작업별 문서`).
 - For player-facing changes, verify the affected gameplay outcome. Reuse existing evidence where sufficient; for live Unity checks, see `docs/guide/agent-control-api.md`.
+
+- For game-development research, start with `game-knowledge/README.md` and follow `game-knowledge/AGENTS.md`; repository specs remain authoritative for project behavior.

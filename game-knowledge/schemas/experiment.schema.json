@@ -1,0 +1,137 @@
+{
+  "$defs": {
+    "Decision": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "accepted",
+            "rejected",
+            "deferred"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "reason": {
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "reason"
+      ],
+      "title": "Decision",
+      "type": "object"
+    },
+    "ExperimentResult": {
+      "additionalProperties": false,
+      "properties": {
+        "observations": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Observations",
+          "type": "array"
+        },
+        "artifacts": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Artifacts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "observations",
+        "artifacts"
+      ],
+      "title": "ExperimentResult",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+      "title": "Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "Experiment",
+      "title": "Type",
+      "type": "string"
+    },
+    "goal": {
+      "minLength": 1,
+      "title": "Goal",
+      "type": "string"
+    },
+    "baseline": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Baseline"
+    },
+    "candidate": {
+      "minLength": 1,
+      "title": "Candidate",
+      "type": "string"
+    },
+    "fixed_conditions": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Fixed Conditions",
+      "type": "array"
+    },
+    "result": {
+      "$ref": "#/$defs/ExperimentResult"
+    },
+    "decision": {
+      "$ref": "#/$defs/Decision"
+    },
+    "scope": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Scope",
+      "type": "array"
+    },
+    "remaining_questions": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Remaining Questions",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "goal",
+    "baseline",
+    "candidate",
+    "fixed_conditions",
+    "result",
+    "decision",
+    "scope",
+    "remaining_questions"
+  ],
+  "title": "Experiment",
+  "type": "object"
+}

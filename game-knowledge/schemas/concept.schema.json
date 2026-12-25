@@ -1,0 +1,188 @@
+{
+  "$defs": {
+    "Parameter": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "unit": {
+          "minLength": 1,
+          "title": "Unit",
+          "type": "string"
+        },
+        "description": {
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "unit",
+        "description"
+      ],
+      "title": "Parameter",
+      "type": "object"
+    },
+    "Relation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "uses",
+            "requires",
+            "enhances",
+            "conflicts_with",
+            "implemented_by",
+            "visualized_by",
+            "alternative_to",
+            "validated_by",
+            "inspired_by",
+            "supported_by"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "target": {
+          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "target"
+      ],
+      "title": "Relation",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+      "title": "Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "Concept",
+      "title": "Type",
+      "type": "string"
+    },
+    "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "aliases": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Aliases",
+      "type": "array"
+    },
+    "dimensions": {
+      "items": {
+        "enum": [
+          "any",
+          "2d",
+          "2.5d",
+          "3d"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Dimensions",
+      "type": "array"
+    },
+    "genres": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Genres",
+      "type": "array"
+    },
+    "goals": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Goals",
+      "type": "array"
+    },
+    "applicable_when": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Applicable When",
+      "type": "array"
+    },
+    "avoid_when": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Avoid When",
+      "type": "array"
+    },
+    "related": {
+      "items": {
+        "$ref": "#/$defs/Relation"
+      },
+      "title": "Related",
+      "type": "array"
+    },
+    "parameters": {
+      "items": {
+        "$ref": "#/$defs/Parameter"
+      },
+      "title": "Parameters",
+      "type": "array"
+    },
+    "validation": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Validation",
+      "type": "array"
+    },
+    "evidence": {
+      "items": {
+        "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Evidence",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "title",
+    "aliases",
+    "dimensions",
+    "genres",
+    "goals",
+    "applicable_when",
+    "avoid_when",
+    "related",
+    "parameters",
+    "validation",
+    "evidence"
+  ],
+  "title": "Concept",
+  "type": "object"
+}

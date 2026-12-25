@@ -1,0 +1,21 @@
+type: Experiment
+id: contract-example-review
+goal: 표현 미확정 명세와 변경 명세의 구조 및 권한 계약을 확인한다.
+baseline: null
+candidate: undecided-action
+fixed_conditions:
+  - 현재 로컬 카탈로그의 권리 정보를 사용한다.
+  - 게임 플레이 테스트는 실행하지 않는다.
+result:
+  observations:
+    - 두 예시는 플레이 결과가 아닌 제작 전 명세다.
+    - 원본을 제작 입력으로 지정하는 경우 교육용 지식 참조와 별도 권한 검사를 거친다.
+  artifacts:
+    - schemas/examples/undecided-action.yaml
+    - schemas/examples/variation.yaml
+decision:
+  status: deferred
+  reason: 실행 가능한 기준 프로토타입과 동일 입력의 플레이 증거가 없어 타격감 개선 여부를 판단하지 않는다.
+scope: [계약 예시, 제작 전 권한 검사]
+remaining_questions:
+  - 실제 플레이에서 접촉 순간의 가독성이 개선되는가?

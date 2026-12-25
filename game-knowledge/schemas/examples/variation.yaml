@@ -1,0 +1,63 @@
+type: Specification
+id: hitstop-variation
+base_prototype: undecided-action
+hypothesis: 표시 자세를 50ms 유지하면 기존 판정과 입력 계약을 유지하면서 접촉 순간을 더 쉽게 읽을 수 있을 것이다.
+preserve:
+- 입력·행동 상태와 공격 판정
+- 대시 거리와 시간
+- 표현 차원·아트·카메라 후보
+- 제작 입력과 상업 사용 조건
+change:
+- visual-hold를 0ms에서 50ms로 변경한다.
+capabilities:
+- tool: Python 3.13
+  available: true
+  required: true
+  evidence: 프로젝트의 uv 환경에서 계약 검증기를 실행한다.
+gameplay:
+  core_loop:
+  - 접근
+  - 공격
+  - 회복
+  - 위치 재조정
+  inputs:
+  - 이동 방향
+  - 대시 누름
+  - 공격 누름
+  states:
+  - 대기
+  - 대시
+  - 공격 준비
+  - 공격 판정
+  - 공격 회복
+  rules:
+  - 한 공격 인스턴스는 같은 대상에게 한 번 피해를 적용한다.
+  - 대시의 이동 종료와 무적 종료는 별도로 관리한다.
+  parameters:
+  - id: dash-duration
+    unit: s
+    value: 0.16
+    description: 비교 실험의 시작 제안값이며 현재 프로젝트의 구현값이 아니다.
+  - id: visual-hold
+    unit: ms
+    value: 50
+    description: 타격 뒤 표시 자세를 유지할 실험값. 게임 판정 시간은 유지한다.
+visual:
+  dimension: undecided
+  art_style: 미정
+  camera: 고정 카메라 후보
+  motion: 스프라이트 또는 뼈대 애니메이션 후보
+constraints:
+- 표현 방식과 게임 실행 도구는 제작 전에 결정한다.
+knowledge_refs:
+- dash
+- melee-attack
+- hit-detection
+- hitstop
+- representation
+generation_inputs: []
+commercial_use: false
+acceptance:
+- 공격 준비·판정·회복의 순서를 이벤트 기록으로 구별할 수 있다.
+- 같은 공격이 같은 대상에게 중복 피해를 주지 않는다.
+- 사람은 타격 순간과 다음 입력 가능 시점을 구별할 수 있는지 평가한다.
